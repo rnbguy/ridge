@@ -8,7 +8,7 @@ out=$(mktemp -d "$ROOT/runs/check.XXXXXXXX")
 echo "Results in $out"
 blood pkg fetch --frozen
 blood check --frozen
-blood lint --frozen
+blood lint --frozen --dead
 blood test ridge parity qcheck qtla qtrace qir qwasm bundle --engine vm --frozen
 distribution/build.sh
 distribution/smoke.sh
