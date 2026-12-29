@@ -34,4 +34,20 @@ The core accepts `--key=value`. The launcher also accepts separate values for kn
 
 The Blood core resolves sTLA+ XML, checks types and translates expressions into incremental Z3 queries. Scalar and structured programs can take different paths. See [design decisions](adr/README.md), [algorithm notes](../ALGORITHMS.md) and [experiments](../research/README.md).
 
-For development, follow [setup](../SETUP.md) and [contribution guidance](../CONTRIBUTING.md). Pull requests and main run CI. Main deploys the editor to GitHub Pages. Version tags publish Linux alpha prereleases.
+For development, follow [setup](../SETUP.md) and [contribution guidance](../CONTRIBUTING.md). Pull requests and main run CI. Main deploys the editor to GitHub Pages. Version tags publish native alpha prereleases.
+
+## Using more than one CPU core
+
+Native Z3 runs default to one solver thread and one path at a time. Try one option per invocation.
+
+```sh
+ridge check --solver-threads=2 --inv=Coherent --length=12 research/SharedChoice.tla
+ridge simulate --workers=2 --max-run=64 --length=12 --inv=Coherent research/SharedChoice.tla
+ridge check --portfolio --profiling=true --out-dir="$(mktemp -d)" --inv=Coherent research/SharedChoice.tla
+```
+
+- `--solver-threads=N` sets both SAT and SMT thread counts. Use `--tuning-options=z3.sat.threads=2` or `--tuning-options=z3.smt.threads=2` to change one. Extra threads can make incremental queries slower.
+- `--workers=N` batches simulation paths in seed order. The Blood pool determines actual concurrency. Only the coordinator writes traces. Sampling cannot establish safety.
+- `--portfolio` races the adaptive and threshold plans for bounded state invariants. Each uses its own Z3 context. The first complete result wins. A losing solver call can delay shutdown. Ineligible expressions can give both workers the same default encoding.
+
+Counts range from 1 to 64. Use one parallel mode at a time. These options target the native checker. The browser continues to run one solver per check.

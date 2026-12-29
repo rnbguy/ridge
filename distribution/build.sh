@@ -33,19 +33,28 @@ if [[ $(uname -s) == Darwin ]]; then
   test -n "$old"
   install_name_tool -change "$old" '@loader_path/../lib/libz3.dylib' "$core"
   codesign --force --sign - "$core"
-  cp distribution/{main.blood,cli.blood,package.blood,payload.blood} "$tmp/launcher/"
-  (cd "$tmp/launcher" && blood pkg lock --offline && blood build --frozen --release --opt 3 --lto full -o "$p/ridge")
-  mv "$p" "$tmp/ridge-macos-arm64"
-  COPYFILE_DISABLE=1 tar -C "$tmp" -czf runs/ridge-macos-arm64.tar.gz ridge-macos-arm64
-  exit 0
+  COPYFILE_DISABLE=1 tar -C "$p" -cf - bin lib modules licenses | gzip -n >"$tmp/data.gz"
+else
+  cp -L tools/z3py/z3/lib/libz3.so.4.14 "$p/lib/"
+  tar --sort=name --mtime=@0 --owner=0 --group=0 -C "$p" -cf - bin lib modules licenses | gzip -n >"$tmp/data.gz"
 fi
-cp -L tools/z3py/z3/lib/libz3.so.4.14 "$p/lib/"
-tar --sort=name --mtime=@0 --owner=0 --group=0 -C "$p" -cf - bin lib modules licenses | gzip -n >"$tmp/data.gz"
-size=$(stat -c%s "$tmp/data.gz")
-id=$(sha256sum "$tmp/data.gz" | cut -d' ' -f1)
+size=$(wc -c <"$tmp/data.gz" | tr -d ' ')
+id=$(shasum -a 256 "$tmp/data.gz" | cut -d' ' -f1)
+printf 'RIDGE1:%s:' "$id" >"$tmp/section"
+cat "$tmp/data.gz" >>"$tmp/section"
 cp distribution/{main.blood,cli.blood,package.blood} "$tmp/launcher/"
-printf 'namespace bundle\nfn archiveSize()->str {"%s"}\nfn archiveId()->str {"%s"}\n' "$size" "$id" >"$tmp/launcher/payload.blood"
+printf 'namespace bundle\nfn archiveSize()->u64 {%s}\nfn archiveId()->str {"%s"}\n' "$size" "$id" >"$tmp/launcher/payload.blood"
+if [[ $(uname -s) == Darwin ]]; then
+  # Add the payload before the Apple linker creates its ad hoc signature.
+  export RIDGE_SECTION="$tmp/section"
+  export BLOOD_CC="$ROOT/distribution/ridge-clang"
+fi
 (cd "$tmp/launcher" && blood pkg lock --offline && blood build --frozen --release --opt 3 --lto full -o "$tmp/stub")
-cat "$tmp/stub" "$tmp/data.gz" >"$tmp/ridge"
-chmod 755 "$tmp/ridge"
-mv "$tmp/ridge" runs/ridge
+if [[ $(uname -s) == Darwin ]]; then
+  codesign --verify --strict "$tmp/stub"
+  mv "$tmp/stub" runs/ridge
+else
+  cat "$tmp/stub" "$tmp/section" >"$tmp/ridge"
+  chmod 755 "$tmp/ridge"
+  mv "$tmp/ridge" runs/ridge
+fi

@@ -13,14 +13,16 @@ fn install(base:str,dir:str) -> bool needs {std.sys.Fs,std.sys.Process} fails {s
     if made.status!=(.Code {code:0}) || !stage.starts_with("$base/tmp.") || stage.len()!=base.len()+17 {return false}
     defer clean(stage)
     let archive="$stage/payload.gz"
-    let tail=std.sys.command("/usr/bin/tail")
-    tail.args=["-c",archiveSize(),"--",std.sys.Process.self_path()?]
-    tail.stdout=.File {path:archive.clone()}
-    if std.sys.Process.run_status(tail)?.status!=(.Code {code:0}) {return false}
-    let sum=std.sys.command("/usr/bin/sha256sum")
-    sum.args=[archive.clone()]
-    let check=std.sys.Process.run_status(sum)?
-    if check.status!=(.Code {code:0}) || !check.stdout.starts_with("${archiveId()} ") {return false}
+    // ELF carries a trailer. Mach-O carries the same bytes in a signed section.
+    let image=std.sys.Fs.read_regular_bounded(std.sys.Process.self_path()?,268435456)?
+    let bytes=image.view_of()
+    let marker="RIDGE1:${archiveId()}:"
+    let .Some(offset)=std.bytes.rfind(bytes,marker) else {return false}
+    let start=offset+marker.len()
+    if archiveSize()>bytes.len-start {return false}
+    let payload=bytes[start..start+archiveSize()]
+    if std.enc.hex_32(std.crypto.sha256(payload))!=archiveId() {return false}
+    std.sys.Fs.write_atomic(archive,payload)?
     let tar=std.sys.command("/usr/bin/tar")
     tar.args=["-xzf",archive.clone(),"-C",stage.clone()]
     tar.env=.Some(["PATH=/usr/bin:/bin"])
@@ -39,13 +41,9 @@ pub fn main()->u8 fails {std.sys.IoError} {
             std.sys.Stdio.eprintln("Ridge requires HOME or an absolute XDG_CACHE_HOME")
             return 1
         }
-        let dir=if archiveId()=="unpacked" {
-            let path=std.sys.Process.self_path()?
-            if !path.ends_with("/ridge") {return 1}
-            path[0..path.len()-6].clone()
-        } else {"$base/${archiveId()}"}
+        let dir="$base/${archiveId()}"
         let core="$dir/bin/ridge-core"
-        if !std.sys.Fs.exists(core)? && (archiveId()=="unpacked" || !install(base,dir)?) {
+        if !std.sys.Fs.exists(core)? && !install(base,dir)? {
             std.sys.Stdio.eprintln("Ridge payload verification or extraction failed")
             return 1
         }

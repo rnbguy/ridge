@@ -1,6 +1,6 @@
-# Ridge on Linux
+# Native Ridge packages
 
-This build produces one Linux x86-64 executable. It targets the subset of Apalache 0.63.0 in [COVERAGE.md](../COVERAGE.md). Use a temporary alias in a shell that can tolerate experimental results. Keep upstream available for comparison.
+Each target ships one self-extracting executable for Linux x86-64, Linux ARM64 or Apple silicon. It targets the subset of Apalache 0.63.0 in [COVERAGE.md](../COVERAGE.md). Use a temporary alias in a shell that can tolerate experimental results. Keep upstream available for comparison.
 
 ```bash
 alias apalache="$HOME/.local/bin/ridge"
@@ -17,11 +17,14 @@ Bash expands aliases in interactive shells. For a script use the absolute path o
 
 The `test` command checks a postcondition at depth one and retains initial deadlock checking. Exact deadlock support is limited to scalar encodings. It does not duplicate Apalache’s random witness choices or every output file.
 
-The optimized Blood launcher includes a compressed tar archive with the core checker, RPC server, sTLA+ 1.13.0, TLA+ modules, Z3 4.14.1, cvc5 and selected shared libraries, and dependency notices. Blood 0.0.26 resolves xml, verify, grpc, proto, http and jsonrpc through the checked-in manifests and locks. The sTLA+ binary is pinned separately in [setup](../SETUP.md) and verified again during packaging. The Z3 C API and cvc5 executable remain native dependencies. Running the bundle does not require the checkout, a JRE, Node, Python, Blood, or internet access.
+The optimized launcher includes a compressed tar archive with the core checker, RPC server, sTLA+ 1.13.0, TLA+ modules, Z3 4.14.1, cvc5 and selected shared libraries, and dependency notices. Blood 0.0.26 resolves xml, verify, grpc, proto, http and jsonrpc through the checked-in manifests and locks. The sTLA+ binary is pinned separately in [setup](../SETUP.md) and verified again during packaging. The Z3 C API and cvc5 executable remain native dependencies. Running the bundle does not require the checkout, a JRE, Node, Python, Blood, or internet access.
 
-Use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, GMP, coreutils, gzip and GNU tar. Use a private, writable, executable HOME or absolute XDG_CACHE_HOME on a trusted local filesystem. Avoid colons in the cache path. The first run verifies the archived SHA-256 digest and atomically installs about 93 MiB into a content-addressed directory under `$XDG_CACHE_HOME/ridge` or `$HOME/.cache/ridge`. The digest detects accidental corruption. It does not authenticate the publisher. Later launches trust the private cache. Remove the corresponding cache directory while Ridge is stopped to force re-extraction. Do not redistribute before reviewing the bundled licenses and source obligations.
+On Linux, use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, GMP, coreutils, gzip and GNU tar. Use a private, writable, executable HOME or absolute XDG_CACHE_HOME on a trusted local filesystem. Avoid colons in the cache path. The first run verifies the archived SHA-256 digest and atomically installs about 93 MiB into a content-addressed directory under `$XDG_CACHE_HOME/ridge` or `$HOME/.cache/ridge`. The digest detects accidental corruption. It does not authenticate the publisher. Later launches trust the private cache. Remove the corresponding cache directory while Ridge is stopped to force re-extraction. Do not redistribute before reviewing the bundled licenses and source obligations.
 
 ## Reproduce
+
+On ARM64, run `distribution/arm.sh`, `distribution/build.sh` and `distribution/arm-smoke.sh` in a fresh checkout. The ARM packages use static cvc5 1.5.0. The macOS package uses a relative library path and ad hoc signing.
+
 
 After [provisioning](../SETUP.md), run these commands at the repository root.
 

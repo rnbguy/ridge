@@ -79,7 +79,7 @@ jobs:
         include:
           - runner: ubuntu-24.04-arm
             platform: linux-arm64
-          - runner: macos-15
+          - runner: macos-26
             platform: macos-arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -133,4 +133,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64.tar.gz
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64

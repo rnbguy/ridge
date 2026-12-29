@@ -1,6 +1,6 @@
 # Ridge
 
-[Open the editor](https://ranadeep.in/ridge/) · [Linux downloads](https://github.com/rnbguy/ridge/releases) · [Supported features](COVERAGE.md)
+[Open the editor](https://ranadeep.in/ridge/) · [Downloads](https://github.com/rnbguy/ridge/releases) · [Supported features](COVERAGE.md)
 
 Ridge checks TLA+ specifications for counterexamples. The symbolic checker is written in Blood. The browser editor also supports a subset of Quint and explicit checking with sTLA+.
 
@@ -10,12 +10,21 @@ Ridge checks TLA+ specifications for counterexamples. The symbolic checker is wr
 
 Open the editor, choose **Countdown** and run the check. Follow the values in the trace to find the first state that breaks the invariant. The editor runs locally in your browser.
 
-On Linux x86-64, download `ridge-linux-x86_64` and `SHA256SUMS` from the same release. From the download directory, run
+Download the [alpha package](https://github.com/rnbguy/ridge/releases) for your machine. GitHub lists a SHA-256 digest alongside each asset.
+
+| Platform | Download |
+|---|---|
+| Linux x86-64 | `ridge-linux-x86_64` |
+| Linux ARM64 | `ridge-linux-arm64` |
+| macOS Apple silicon | `ridge-macos-arm64` |
+
+On Linux, use the matching filename in this command.
 
 ```sh
-sha256sum -c SHA256SUMS
 install -Dm755 ridge-linux-x86_64 "$HOME/.local/bin/ridge"
 ```
+
+On macOS, run `chmod +x ridge-macos-arm64` and move it to a directory on your PATH as `ridge`. The alpha uses local ad hoc signing without Apple notarization.
 
 With Ridge on your PATH, try [NatCounter.tla](examples/NatCounter.tla) from this repository.
 

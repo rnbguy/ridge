@@ -4,14 +4,9 @@ cd "$(dirname "$0")/.."
 mkdir -p release
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-if [[ $(uname -s) == Darwin ]]; then
-  cp runs/ridge-macos-arm64.tar.gz release/
-  tar -xzf runs/ridge-macos-arm64.tar.gz -C "$work"
-  exe="$work/ridge-macos-arm64/ridge"
-else
-  cp runs/ridge release/ridge-linux-arm64
-  exe="$PWD/release/ridge-linux-arm64"
-fi
+if [[ $(uname -s) == Darwin ]]; then asset=ridge-macos-arm64; else asset=ridge-linux-arm64; fi
+cp runs/ridge "release/$asset"
+exe="$PWD/release/$asset"
 distribution/parallel.sh "$exe"
 cp examples/NatCounter.tla "$work/"
 cd "$work"

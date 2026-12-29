@@ -1,4 +1,4 @@
 namespace bundle
 // The packager replaces these values in an isolated build directory.
-fn archiveSize()->str {"0"}
+fn archiveSize()->u64 {0}
 fn archiveId()->str {"unpacked"}

@@ -1,5 +1,7 @@
 # Representation experiments
 
+See [multicore measurements and reproduction steps](multicore.md).
+
 Ridge can keep an entire map behind a selector or use that selector to guard its individual entries. An experimental planner chooses at each frame. It keeps past frames intact.
 
 ## Try one check

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Keep compiler queries and object compilation untouched.
+set -eu
+for arg in "$@"; do
+  case "$arg" in
+    -c|-E|-S|-###|--version) exec /usr/bin/clang "$@" ;;
+  esac
+done
+for arg in "$@"; do
+  if [[ "$arg" == -o ]]; then
+    exec /usr/bin/clang "$@" -Xlinker -sectcreate -Xlinker __RIDGE -Xlinker __payload -Xlinker "$RIDGE_SECTION"
+  fi
+done
+exec /usr/bin/clang "$@"

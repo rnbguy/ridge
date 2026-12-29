@@ -12,5 +12,5 @@ Once a private channel is established, send the affected version, platform, impa
 
 - Run untrusted specifications in an isolated environment with CPU, memory and time limits. Keep RPC on loopback.
 - Treat traces and share links as sensitive. Anyone with a link can recover its contents.
-- Check release checksums. A checksum downloaded beside a binary detects corruption but does not independently authenticate the publisher.
+- Compare the file with the SHA-256 digest on GitHub. This detects corruption. It does not independently authenticate the publisher.
 - Independently validate safety-critical conclusions. A bounded pass and an exhaustive proof have different scopes.
