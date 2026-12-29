@@ -1,5 +1,6 @@
 namespace ridge
 struct Options {
+    satThreads:u64=1,smtThreads:u64=1,workers:u64=1,portfolio:bool=false,
     representation:str="default",
     cli:Vec<str>=[],postOnly:bool=false,
     prefix:Prefix=Prefix {}, pathFile:str="",
@@ -206,11 +207,12 @@ fn initEncoder()->Encoder {
     let _=m.pool.put("Bool","true",[])
     m
 }
-fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std.sys.Env,Z3 } fails { Problem, std.Malformed, std.sys.IoError, xml.Error,std.json.Bad,NotFound } {
+fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std.sys.Env,std.tasks.Tasks,Z3 } fails { Problem, std.Malformed, std.sys.IoError, xml.Error,std.json.Bad,NotFound } {
     let o=input.clone()
     if o.cmd=="highlight" {std.sys.Stdio.write_out(paint(std.sys.Fs.read_text(o.file)?))?;return 0}
     if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
     if o.cmd=="check" || o.cmd=="simulate" {settings(mut o)?}
+    validateParallel(o,false)?
     if o.prop=="" && o.live!="" && o.config=="" {o.prop=o.live.clone();o.live="";o.temporal=true}
     if o.pathFile!="" {
         if !o.atDepth || !o.outputTraces || o.cvc || o.cmd!="check" {fail Problem {why:"Invalid exploration mode"}}
@@ -305,7 +307,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
     execute(t,tree,o,source,types,extra)?
 }
-priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
+priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
     let o=input.clone()
     if o.runDir!="" || o.intermediate {
         std.sys.Fs.make_dir_all(o.dir)?
@@ -322,29 +324,37 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
     if o.cmd=="simulate" {
         if o.cvc || o.temporal || o.exact || o.maxErrors!=1 || o.maxRuns==0 {fail Problem {why:"Unsupported simulation options"}}
         let initial=std.num.parse_u64(o.seed) ?? 0
-        for j in 0..o.maxRuns {
-            o.seed="${(initial%2147483647+j%2147483647)%2147483647}"
-            let sample=solve(t,tree,o,source,types,false)?
-            if sample.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init.\n")?;return 12}
-            if sample.trace!="" {
-                std.sys.Fs.make_dir_all(o.dir)?
-                let file="${o.dir}/violation.itf.json"
-                if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
-                std.sys.write_text(file,sample.trace)?
-                std.sys.Stdio.write_out("Violation at ${sample.depth}. $file\n")?
-                return 12
-            }
-            if o.outputTraces {
-                std.sys.Fs.make_dir_all(o.dir)?
-                let file="${o.dir}/example${j+1}.itf.json"
-                if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
-                std.sys.write_text(file,sample.example)?
+        let start=0u64
+        while start<o.maxRuns {
+            let samples:Vec<Sample>=if o.workers==1 {
+                o.seed=sampleSeed(initial,start)
+                [Sample {report:.Some(solve(t,tree,o,source,types,false)?)}]
+            } else {batch(t,tree,o,source,types,start,initial)}
+            for outcome in samples {
+                let j=start
+                start+=1
+                let .Some(sample)=outcome.report else {fail Problem {why:outcome.error.clone()}}
+                if sample.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init.\n")?;return 12}
+                if sample.trace!="" {
+                    std.sys.Fs.make_dir_all(o.dir)?
+                    let file="${o.dir}/violation.itf.json"
+                    if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
+                    std.sys.write_text(file,sample.trace)?
+                    std.sys.Stdio.write_out("Violation at ${sample.depth}. $file\n")?
+                    return 12
+                }
+                if o.outputTraces {
+                    std.sys.Fs.make_dir_all(o.dir)?
+                    let file="${o.dir}/example${j+1}.itf.json"
+                    if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
+                    std.sys.write_text(file,sample.example)?
+                }
             }
         }
         std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths through depth ${o.bound}. No violation observed.\n")?
         return 0
     }
-    let report=if o.cvc {cvcSolve(t,tree,o,source,types)?} else {solve(t,tree,o,source,types,false)?}
+    let report=if o.portfolio {portfolio(t,tree,o,source,types)?} else if o.cvc {cvcSolve(t,tree,o,source,types)?} else {solve(t,tree,o,source,types,false)?}
     if report.inductive {std.sys.Stdio.write_out("Inductive map bound established. Checked one reachable path through the bound.\n")?}
     if !report.initialEmpty && report.trace=="" && o.live!="" {
         o.prop=o.live.clone()
@@ -358,7 +368,7 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
         std.sys.Fs.make_dir_all(o.dir)?
         let dest="${o.dir}/profile.tsv"
         if std.sys.Fs.exists(dest)? {fail Problem {why:"Profile already exists"}}
-        if o.representation!="default" {
+        if o.portfolio || o.representation!="default" {
             std.sys.Stdio.write_out("Plan ${report.plan.mode} · ${report.plan.merges} merges · ${report.plan.switches} changes\n")?
         }
         std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\n${report.depth}\t${t.nodes.len()}\t${report.cells}\t${report.guards}\t${report.bytes}\n")?
@@ -402,6 +412,14 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
     let o=Options {cmd:a[0].clone()}
     for j in 1..a.len() {
         if a[j].starts_with("--") {o.cli.push(a[j].split("=")[0].clone())}
+        if a[j]=="--portfolio" {o.portfolio=true;continue}
+        if a[j].starts_with("--tuning-options=z3.sat.threads=") || a[j].starts_with("--tuning-options=z3.smt.threads=") {
+            let parts=a[j].split("=")
+            if parts.len()!=3 {fail Problem {why:"Invalid solver tuning option"}}
+            let n=concurrency(parts[2])?
+            if parts[1]=="z3.sat.threads" {o.satThreads=n} else {o.smtThreads=n}
+            continue
+        }
         if a[j]=="--ridge-at-depth" {o.atDepth=true;continue}
         if a[j]=="--exact-deadlock" {o.exact=true;continue}
         if o.cmd=="parse" && (a[j]=="--features=rows" || a[j]=="--features=no-rows") {continue}
@@ -429,6 +447,8 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
         if pair.len()!=2 { fail Problem {why:a[j].clone()} }
         let v=pair[1].clone()
         match pair[0] {
+            "--workers"=>o.workers=concurrency(v)?,
+            "--solver-threads"=>{let n=concurrency(v)?;o.satThreads=n;o.smtThreads=n},
             "--ridge-path"=>o.pathFile=v,
             "--representation"=>{if v!="default" && v!="fixed" && v!="threshold" && v!="adaptive" {fail Problem {why:"Unknown representation plan"}};o.representation=v},
             "--smt-encoding"=>{if v!="arrays" && v!="funArrays" && v!="oopsla19" {fail Problem {why:"Configuration error: unsupported SMT encoding"}};o.encoding=v},
@@ -462,7 +482,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
 }
 pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.Bad } {
     provide { std.sys.Host } {
-        provide { Z3 } {
+        provide { std.tasks.PoolTasks, Z3 } {
             let argv=std.os.args()
             if !argv.is_empty() && argv[0]=="config" {
                 for j in 1..argv.len() {
@@ -478,7 +498,7 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.B
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }

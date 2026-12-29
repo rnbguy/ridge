@@ -75,29 +75,39 @@ fn protocols(study:Study) ->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} 
         let prop=parts[2].clone()
         let bound=parts[3].clone()
         for engine in engines.split(",") {
-            let valid:Vec<str>=["default","fixed","adaptive","threshold","tlc","stla","apalache"]
+            let valid:Vec<str>=["default","fixed","adaptive","threshold","threads","portfolio","sim1","sim2","sim-tlc","sim-stla","sim-apalache","tlc","stla","apalache"]
             if !valid.contains(engine) {return 2}
             let dir="$out/$model-$variant-$prop-$bound/$engine"
             std.sys.Fs.make_dir_all(dir)?
             if !protocolInput(root,dir,Protocol {model:model.clone(),prop:prop.clone(),variant:variant.clone()})? {return 2}
             let cmd:Vec<str>=["timeout","-k","2","45"]
-            if engine=="tlc" || engine=="stla" {
-                if engine=="tlc" {
+            let simulate=engine.starts_with("sim")
+            let backend=engine.replace("sim-","")
+            if backend=="tlc" || backend=="stla" {
+                if backend=="tlc" {
                     for opt in ["$root/tools/jre/bin/java","-Xmx1500m","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"] {cmd.push(opt.clone())}
                 } else {cmd.push("$root/tools/stla/stla");cmd.push("tlc")}
+                if simulate {for opt in ["-simulate","num=64","-depth",bound.clone(),"-seed","42"] {cmd.push(opt.clone())}}
                 for opt in ["-deadlock","-workers","1",model.clone()] {cmd.push(opt.clone())}
             } else {
-                cmd.push(if engine=="apalache" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()})
-                cmd.push("check")
+                cmd.push(if backend=="apalache" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()})
+                cmd.push(if simulate {"simulate"} else {"check"})
+                if simulate {cmd.push("--max-run=64");cmd.push("--tuning-options=smt.randomSeed=42")}
+                if engine=="sim2" {cmd.push("--workers=2")}
                 if model=="RaftBound" || model=="RaftSchedule" {cmd.push("--init=Start");cmd.push("--next=Advance");cmd.push("--config=$model.cfg")}
-                if engine!="apalache" {cmd.push("--representation=$engine");cmd.push("--profiling=true")}
+                if backend!="apalache" && !simulate {
+                    if engine=="portfolio" {cmd.push("--portfolio")}
+                    else if engine=="threads" {cmd.push("--representation=adaptive");cmd.push("--solver-threads=2")}
+                    else {cmd.push("--representation=$engine")}
+                    cmd.push("--profiling=true")
+                }
                 cmd.push("--length=$bound")
                 cmd.push("--inv=$prop")
                 cmd.push("$model.tla")
             }
             let run=child(dir,cmd,"check")?
             let code=match run.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
-            let summary=if code==124 {"timeout"} else if code==0 && (run.stdout.contains("No violation through") || run.stdout.contains("Checker reports no error") || run.stdout.contains("No error has been found")) {"pass"} else if code==12 && (run.stdout.contains("Violation at ") || run.stdout.contains("invariant 0 violated") || run.stdout.contains("Invariant $prop is violated")) {"witness"} else {"inspect"}
+            let summary=if code==124 {"timeout"} else if simulate && code==0 {"completed"} else if code==0 && (run.stdout.contains("No violation through") || run.stdout.contains("Checker reports no error") || run.stdout.contains("No error has been found")) {"pass"} else if code==12 && (run.stdout.contains("Violation at ") || run.stdout.contains("invariant 0 violated") || run.stdout.contains("Invariant $prop is violated")) {"witness"} else {"inspect"}
             std.sys.Stdio.write_out("$model\t$variant\t$prop\t$bound\t$engine\t${run.elapsed_ms}\t$code\t$summary\n")?
         }
     }

@@ -1,0 +1,82 @@
+namespace ridge
+
+// Bound per-invocation fan-out. Each parallel task owns its Z3 context.
+fn concurrency(value:str)->u64 fails {Problem} {
+    let n=std.num.parse_u64(value) ?? fail Problem {why:"Expected a thread count"}
+    if n==0 || n>64 {fail Problem {why:"Thread count must be between 1 and 64"}}
+    n
+}
+fn validateParallel(o:Options,web:bool) fails {Problem} {
+    let solver=o.satThreads>1 || o.smtThreads>1
+    if !solver && !o.portfolio && o.workers==1 {return}
+    if web || o.cvc || (o.cmd!="check" && o.cmd!="simulate") {fail Problem {why:"Parallel execution requires native Z3 checking or simulation"}}
+    if solver && (o.portfolio || o.workers>1) {fail Problem {why:"Choose solver threads or independent workers"}}
+    if o.workers>1 && o.cmd!="simulate" {fail Problem {why:"--workers requires simulate"}}
+    if o.portfolio && (o.cmd!="check" || o.representation!="default" || o.temporal || o.live!="" || o.exact || o.maxErrors!=1 || o.outputTraces || o.pathFile!="" || o.view!="" || o.prop=="") {
+        fail Problem {why:"Portfolio requires a single bounded invariant check without an explicit plan"}
+    }
+}
+
+fn tuneThreads(ctx:u64,o:Options) needs {Z3} fails {Problem,std.Malformed} {
+    for name in ["sat","smt"] {
+        let n=if name=="sat" {o.satThreads} else {o.smtThreads}
+        if n>1 {
+            let response=query(ctx,"(set-option :$name.threads $n)\n(get-option :$name.threads)")?
+            if response.trim()!="$n" {fail Problem {why:"Z3 rejected $name.threads=$n"}}
+        }
+    }
+}
+
+fn sampleSeed(base:u64,index:u64)->str {
+    let n=(base%2147483647+index%2147483647)%2147483647
+    "$n"
+}
+struct Sample { report:Option<Report>=.None, error:str="" }
+fn batch(t:Task,tree:Tree,o:Options,source:str,types:str,start:u64,base:u64)->Vec<Sample> needs {Z3,std.tasks.Tasks} {
+    let seeds=Vec.new<str>()
+    for offset in 0..o.workers {
+        if offset>=o.maxRuns-start {break}
+        seeds.push(sampleSeed(base,start+offset))
+    }
+    std.tasks.par_map(seeds, |seed| {
+        let local=o.clone()
+        local.seed=seed.clone()
+        try {
+            Sample {report:.Some(solve(t,tree,local,source,types,false)?)}
+        } catch {
+            Problem {why}=>Sample {error:why},
+            NotFound {..}=>Sample {error:"Unresolved binding in simulation"},
+            std.Malformed {..}=>Sample {error:"Malformed simulation response"}
+        }
+    })
+}
+
+priv fn contender(t:Task,tree:Tree,o:Options,source:str,types:str,mode:str)->Report needs {Z3} fails {Problem,NotFound,std.Malformed} {
+    let local=o.clone()
+    local.representation=mode.clone()
+    let r=solve(t,tree,local,source,types,false)?
+    if r.initialEmpty || (r.trace=="" && r.depth!=t.bound) {fail Problem {why:"Inconclusive portfolio result"}}
+    r
+}
+fn portfolio(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {Z3,std.tasks.Tasks} fails {Problem,NotFound,std.Malformed} {
+    race_ok {
+        contender(t,tree,o,source,types,"adaptive")?,
+        contender(t,tree,o,source,types,"threshold")?
+    }
+}
+
+test "parallel limits and independent solver settings" {
+    let o=arguments(["check","--tuning-options=z3.sat.threads=2","--tuning-options=z3.smt.threads=3","M.tla"])?
+    assert o.satThreads==2 && o.smtThreads==3
+    for invalid in ["0","65","-1","no"] {
+        let rejected=try {let _=concurrency(invalid)?;false} catch {Problem {..}=>true}
+        assert rejected
+    }
+    let nested=arguments(["simulate","--workers=2","--solver-threads=2","M.tla"])?
+    let refused=try {validateParallel(nested,false)?;false} catch {Problem {..}=>true}
+    assert refused
+}
+test "seeds wrap without overflowing even at the last run" {
+    assert sampleSeed(2147483646,1)=="0"
+    assert sampleSeed(18446744073709551615,18446744073709551615)=="6"
+}

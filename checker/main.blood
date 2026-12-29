@@ -1,5 +1,5 @@
 namespace ridge
-extern service Z3 {
+shareable extern service Z3 {
     fn config() -> u64 = "Z3_mk_config"
     fn new_context(cfg:u64) -> u64 = "Z3_mk_context"
     fn free_config(cfg:u64) = "Z3_del_config"

@@ -3,7 +3,7 @@ namespace bundle
 // Normalize only known value-taking options. Keep unknown flags intact so
 // the checker can diagnose them instead of silently consuming an input file.
 fn cli(args:Vec<str>)->Vec<str> {
-    let values:Vec<str>=["--out-dir","--run-dir","--config-file","--config","--init","--next","--inv","--temporal","--length","--cinit","--view","--output","--trace","--max-error","--max-run","--representation","--smt-encoding","--smt-solver","--timeout-smt","--tuning-options","--tuning-options-file","--features","--expressions","--enable-stats","--port","--server-type","--write-intermediate"]
+    let values:Vec<str>=["--out-dir","--run-dir","--config-file","--config","--init","--next","--inv","--temporal","--length","--cinit","--view","--output","--trace","--max-error","--max-run","--solver-threads","--workers","--representation","--smt-encoding","--smt-solver","--timeout-smt","--tuning-options","--tuning-options-file","--features","--expressions","--enable-stats","--port","--server-type","--write-intermediate"]
     let out=Vec.new<str>()
     let command=""
     let skip=false

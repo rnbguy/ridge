@@ -53,6 +53,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     let ctx=Z3.new_context(cfg)
     Z3.free_config(cfg)
     defer Z3.drop_context(ctx)
+    if !web {tuneThreads(ctx,o)?}
     if !web {let _=query(ctx,"(set-option :timeout ${o.timeoutMs})")?}
     if o.seed!="" {let _=query(ctx,"(set-option :smt.random_seed ${o.seed})")?}
     if probe && o.cmd=="check" && !o.temporal && o.prop!="" && !t.temporal && t.view.is_empty() {m.certificate=t.inductive(ctx)?}
@@ -62,6 +63,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     let latest=0u64
     let example=""
     for d in 0..=t.bound {
+        if o.portfolio && std.tasks.scope_cancelled() {fail Problem {why:"Portfolio search cancelled"}}
         if probe && !m.certificate && d>2 && o.prop!="" && !needsIndexing {fail Problem {why:"Preliminary search limit"}}
         let f=if compact is .Some(p) {
             let frame=if o.prefix.synthetic.contains(d) {
@@ -217,6 +219,7 @@ struct Request { xml:str, source:str, extra:str, args:Vec<str> }
 fn webRun(input:[u8])->str needs { Z3 } fails {Problem,NotFound,std.Malformed,xml.Error,std.json.Bad} {
     let req=std.json.decode<Request>(std.text.from_utf8_slice(input)?)?
     let opts=arguments(req.args)?
+    validateParallel(opts,true)?
     let tree=parse(req.xml)?
     validateModule(tree)?
     let t=prepare(tree,opts)?
