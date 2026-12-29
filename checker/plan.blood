@@ -184,3 +184,31 @@ test "unused recursive placeholders cannot disable a finite plan" {
     t.prop=placeholder
     assert !eligiblePlan(t)
 }
+
+// A state-level predicate with one observed finite map can be evaluated
+// once per whole map. Keep each selector on the result, including undefined
+// reads. This avoids independent expansions for repeated projections.
+fn Encoder.statePredicate(mut m:Encoder,t:Task,d:u64,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    if !m.packed && !m.symbolic && !m.probe && m.tables.is_empty() {
+        let vars=t.observations()
+        if vars.len()==1 {
+            let name=vars[0].clone()
+            let options=m.states[d].get(name)?
+            if options.len()>1 && options.len()<=256 && m.pool.cells[options[0].v].op=="Map" {
+                let previous=m.path.clone()
+                let result="false"
+                for opt in options {
+                    m.states[d].insert(name.clone(),[Alt {v:opt.v}])
+                    m.path=m.gate("and",previous,opt.g)
+                    let ok=truth(m.values(t,t.prop,d,env)?)?
+                    let selected=m.gate("and",opt.g,ok)
+                    result=m.gate("or",result,selected)
+                }
+                m.states[d].insert(name,move options)
+                m.path=previous
+                return result
+            }
+        }
+    }
+    truth(m.values(t,t.prop,d,env)?)?
+}

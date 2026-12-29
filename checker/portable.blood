@@ -134,7 +134,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         if compact.is_none() && d<t.bound && !t.temporal && !o.exact && !t.vars.is_empty() && (((o.prop=="" || m.certificate) && probe) || o.cmd=="simulate") && !m.witnessOnly {
             let block=m.pin(t,d,ctx)?
             let _=query(ctx,block)?
-        } else if compact.is_none() && d<t.bound && !t.temporal && !o.exact && (m.recordChoices || (t.bound>=4 && (m.invalid!="false" || f.before!="false" || m.symbolic || needsIndexing))) && !probe {
+        } else if compact.is_none() && d<t.bound && !t.temporal && !o.exact && (m.recordChoices || (m.packed && needsIndexing && d>0 && !m.products) || (t.bound>=4 && (m.invalid!="false" || f.before!="false" || m.symbolic || needsIndexing))) && !probe {
             let _=m.prune(t,d,ctx)?
             if o.outputTraces {let _=query(ctx,"(check-sat)")?}
         }
@@ -216,7 +216,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
                 m.states[d].insert(name.clone(),move kept)
             }
         }
-        if m.plan.mode=="default" && m.packed && d<t.bound && ((t.vars.len()<=4 && d>0) || (m.recordChoices && d==0)) {
+        if m.plan.mode=="default" && m.packed && d<t.bound && ((d>0 && (t.vars.len()<=4 || needsIndexing)) || (m.recordChoices && d==0)) {
             for name in t.vars {
                 let opts=m.states[d].get(name)?
                 if opts.len()==1 && opts[0].g=="true" {

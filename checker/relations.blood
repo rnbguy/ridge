@@ -358,7 +358,7 @@ fn Encoder.frame(mut m:Encoder,t:Task,d:u64)->Frame fails { Problem,NotFound } {
         m.defs.push("(define-fun ridge_loop_$d () Int $start)\n")
     } else {
         let isAction=actionProperty(t,t.prop)
-        if !isAction || d>0 {bad=neg(truth(m.values(t,t.prop,if isAction {d-1} else {d},env)?)?)}
+        if !isAction {bad=neg(m.statePredicate(t,d,env)?)} else if d>0 {bad=neg(truth(m.values(t,t.prop,d-1,env)?)?)}
     }
     m.caching=false
     Frame {before,extend:m.defs.clone(),bad:"(assert $bad)",read}
