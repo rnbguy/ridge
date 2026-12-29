@@ -67,6 +67,8 @@ priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.
 pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
     provide {std.sys.Host} {
         let args=std.os.args()
+        if args.len()==4 && args[0]=="differential" {return differential(args[1],args[2],args[3])?}
+        if args.len()==5 && args[0]=="graphs" {return graphs(args[1],args[2],std.num.parse_u64(args[3]) ?? return 2,std.num.parse_u64(args[4]) ?? return 2)?}
         if args.len()==4 && args[0]=="protocol-replay" {return protocolReplay(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="controls" {return controls(args[1],args[2],args[3])?}
         if args.len()==6 && args[0]=="upstream" {return upstream(Study {root:args[1].clone(),bin:args[2].clone(),out:args[3].clone(),manifest:args[4].clone(),engines:args[5].clone()})?}

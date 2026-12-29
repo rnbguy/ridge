@@ -586,7 +586,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
                 continue
             }
         }
-        if m.packed && m.pool.cells[val].op=="Choice" {
+        if (m.packed || m.searching) && m.pool.cells[val].op=="Choice" {
             for a in m.pool.items(val) {
                 let g=m.gate("and",r.g,a.g)
                 m.add(mut out,a.v,g)

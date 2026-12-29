@@ -90,7 +90,7 @@ fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
             "SPECIFICATION"=>spec=value,
             "INVARIANT"|"INVARIANTS"=>{for v in value.split(" ") {if v!="" {inv.push(v.clone())}}},
             "PROPERTY"=>{if o.live!="" {fail Problem {why:"Multiple temporal config properties"}};o.live=value},
-            "CHECK_DEADLOCK"=>{if value!="TRUE" && value!="FALSE" {fail Problem {why:"Invalid CHECK_DEADLOCK"}};o.exact=value=="TRUE";o.skipDeadlock=value=="FALSE"},
+            "CHECK_DEADLOCK"=>{if value!="TRUE" && value!="FALSE" {fail Problem {why:"Invalid CHECK_DEADLOCK"}};if !o.cli.contains("--exact-deadlock") && !o.cli.contains("--no-deadlock") {o.exact=value=="TRUE";o.skipDeadlock=value=="FALSE"}},
             _=>fail Problem {why:"Invalid config"}
         }
     }
@@ -138,4 +138,11 @@ test "CHECK_DEADLOCK FALSE suppresses both exact and guarded queries" {
     assert o.skipDeadlock && !o.exact
     configure(t,mut o,"CHECK_DEADLOCK TRUE")?
     assert !o.skipDeadlock && o.exact
+}
+
+test "CLI deadlock mode takes precedence over TLC configuration" {
+    let t=Tree {nodes:[],refs:Map.new<str,u64>()}
+    let o=arguments(["check","--exact-deadlock","M.tla"])?
+    configure(t,mut o,"CHECK_DEADLOCK FALSE")?
+    assert o.exact && !o.skipDeadlock
 }

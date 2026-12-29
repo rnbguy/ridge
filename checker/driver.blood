@@ -427,7 +427,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             continue
         }
         if a[j]=="--ridge-at-depth" {o.atDepth=true;continue}
-        if a[j]=="--exact-deadlock" {o.exact=true;continue}
+        if a[j]=="--exact-deadlock" {o.exact=true;o.skipDeadlock=false;continue}
         if a[j]=="--features=rows" || a[j]=="--features=no-rows" {o.legacyRecords=a[j]=="--features=no-rows";continue}
         if a[j]=="--infer-missing" {o.inferMissing=true;continue}
         if a[j]=="--tuning-options=cvc5.smt.logic=QF_UFNIA" {
@@ -505,7 +505,7 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.B
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --exact-deadlock    check every reachable source for a successor\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }

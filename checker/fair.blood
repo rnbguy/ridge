@@ -21,6 +21,7 @@ fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u6
     local.states=m.states.slice(0,d+1).clone()
     local.typeInfo=m.typeInfo.clone()
     local.searching=true
+    if sub is .Some(view) {ordered=ordered && try {t.requireBound(view,bound,true)?;true} catch {Problem {..}=>false}}
     if !ordered {return local.relationalEnabled(t,k,d,sub,env)?}
     let edge=local.rel(t,k,d+1,env)?
     if edge=="false" && local.invalid=="false" {return "false"}
@@ -41,36 +42,6 @@ fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u6
     "(exists (${std.text.join(names," ")}) $edge)"
 }
 
-// An action queried by ENABLED is a relation, even when it cannot generate
-// successors in assignment order. Quantify typed scalars in a private arena.
-// The main transition still goes through Task.order.
-fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
-    let names=Vec.new<str>()
-    for v in t.vars {
-        let name="successor_${local.level}_$v"
-        if local.typeInfo.contains("\"$v\":\"Int\"") {
-            let value=local.pool.put("Sym",name,[])
-            local.next.insert(v.clone(),[Alt {v:value}])
-            names.push("($name Int)")
-        } else if local.typeInfo.contains("\"$v\":\"Bool\"") {
-            local.next.insert(v.clone(),bools(name))
-            names.push("($name Bool)")
-        } else {fail Problem {why:"Inconclusive: relational ENABLED requires Int or Bool state"}}
-    }
-    let edge=truth(local.values(t,k,d,env)?)?
-    if sub is .Some(view) {
-        let before=local.values(t,view,d,env)?
-        let after=local.values(t,view,d+1,env)?
-        let same=local.equalValues(before,after)?
-        edge=local.gate("and",edge,neg(same))
-    }
-    if local.defs!="" || local.invalid!="false" || local.witnessOnly || !local.symbols.is_empty() {
-        fail Problem {why:"Inconclusive: unresolved relational successor"}
-    }
-    if names.is_empty() {return edge}
-    "(exists (${std.text.join(names," ")}) $edge)"
-}
-
 test "relational enabledness binds an integer successor instead of reusing the trace" {
     let p=Pool {}
     let x=p.put("Var","x",[])
@@ -85,4 +56,85 @@ test "relational enabledness binds an integer successor instead of reusing the t
     let result=m.enabledAt(t,guard,0,.None,Map.new<str,u64>())?
     assert result.contains("(exists ((successor_1_x Int))") && result.contains("(> successor_1_x 7)")
     assert m.defs=="" && !m.next.contains("x")
+}
+// Allocate independent leaves once per quantified successor. Repeated
+// projections of a Boolean field must always share the same guard.
+fn Encoder.freshSuccessor(mut m:Encoder,typ:str,name:str,mut names:Vec<str>,fuel:u64)->Vec<Alt> fails {Problem} {
+    if fuel==0 {fail Problem {why:"Inconclusive: successor type nesting limit"}}
+    if typ=="Int" || typ=="Bool" {
+        names.push("($name $typ)")
+        if typ=="Bool" {return bools(name)}
+        return [Alt {v:m.pool.put("Sym",name,[])}]
+    }
+    let record=typ.starts_with("{") && typ.ends_with("}")
+    let tuple=typ.starts_with("<<") && typ.ends_with(">>")
+    if !record && !tuple {fail Problem {why:"Inconclusive: no complete successor domain for $typ"}}
+    let offset=if record {1u64} else {2u64}
+    let parts=splitType(typ[offset..typ.len()-offset],",")
+    let fields=Vec.new<u64>()
+    for i in 0..parts.len() {
+        let field=parts[i].clone()
+        if record {
+            let pair=splitType(field,":")
+            if pair.len()!=2 {fail Problem {why:"Inconclusive: unknown record field type"}}
+            fields.push(m.pool.put("Str",pair[0],[]))
+            field=pair[1].clone()
+        }
+        let items=m.freshSuccessor(field,"${name}_$i",mut names,fuel-1)?
+        fields.push(if items.len()==1 {items[0].v} else {m.pack("Choice",items)})
+    }
+    let value=if record {m.pool.obj("Record",fields)?} else {m.pool.put("TUPLE","",move fields)}
+    [Alt {v:value}]
+}
+
+// A top-level conjunct restricts every successor. Use a state-only generator
+// even when references precede it, then check the full original predicate.
+fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let names=Vec.new<str>()
+    let parts=Vec.new<u64>()
+    initParts(t,k,mut parts)
+    let domain="true"
+    for i in 0..t.vars.len() {
+        let v=t.vars[i].clone()
+        for part in parts {
+            let n=t.nodes[part].clone()
+            if n.op!="EQ" && n.op!="SET_IN" {continue}
+            let lhs=t.nodes[n.xs[0]].clone()
+            if lhs.op!="PRIME" || t.nodes[lhs.xs[0]].op!="Var" || t.nodes[lhs.xs[0]].text!=v || actionProperty(t,n.xs[1]) || t.nodes[n.xs[1]].op=="Universe" {continue}
+            let g=local.rel(t,part,d+1,env)?
+            domain=local.gate("and",domain,g)
+            names.push("(v_${v}_${d+1} (_ BitVec 32))")
+            break
+        }
+        if local.next.contains(v) {continue}
+        if !t.readsSuccessor(k,v,false) && !(sub is .Some(view) && t.readsSuccessor(view,v,true)) {continue}
+        let label="\"$v\":\""
+        if !local.typeInfo.contains(label) {fail Problem {why:"Inconclusive: missing successor type for $v"}}
+        let typ=local.typeInfo.split(label)[1].split("\"")[0].clone()
+        let name=if typ=="Int" || typ=="Bool" {"successor_${local.level}_$v"} else {"fieldSuccessor_${local.level}_$i"}
+        let values=local.freshSuccessor(typ,name,mut names,32)?
+        local.next.insert(v.clone(),move values)
+    }
+    let predicate=truth(local.values(t,k,d,env)?)?
+    let edge=local.gate("and",domain,predicate)
+    if sub is .Some(view) {
+        let before=local.values(t,view,d,env)?
+        let after=local.values(t,view,d+1,env)?
+        let same=local.equalValues(before,after)?
+        edge=local.gate("and",edge,neg(same))
+    }
+    if local.defs!="" || local.invalid!="false" || local.witnessOnly {
+        fail Problem {why:"Inconclusive: unresolved relational successor"}
+    }
+    for sym in local.symbols {names.push("($sym Int)")}
+    if names.is_empty() {return edge}
+    "(exists (${std.text.join(names," ")}) $edge)"
+}
+
+fn Task.readsSuccessor(t:Task,k:u64,v:str,prime:bool)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="ENABLED" {return false}
+    if n.op=="Var" {return prime && n.text==v}
+    for child in n.xs {if t.readsSuccessor(child,v,prime || n.op=="PRIME" || n.op=="UNCHANGED") {return true}}
+    false
 }

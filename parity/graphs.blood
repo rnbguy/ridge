@@ -1,0 +1,88 @@
+namespace parity
+
+// Four nodes, one bit per edge. An odd multiplier permutes all 65536
+// matrices. Compute the shortest reachable sink independently of the SMT
+// encoding, then validate each returned path against the original bits.
+fn edge(mask:u64,a:u64,b:u64)->bool {
+    let v=mask
+    for i in 0..(4*a+b) {v=v/2}
+    v%2==1
+}
+fn sink(mask:u64,start:u64)->u64 {
+    let frontier:Vec<u64>=[start]
+    let seen:Vec<u64>=[start]
+    for depth in 0..4 {
+        let next=Vec.new<u64>()
+        for i in frontier {
+            let live=false
+            for j in 0..4 {
+                if !edge(mask,i,j) {continue}
+                live=true
+                if !seen.contains(j) {next.push(j);seen.push(j)}
+            }
+            if !live {return depth}
+        }
+        frontier=move next
+    }
+    4
+}
+fn graphSource(mask:u64,start:u64,record:bool)->str {
+    let arms=Vec.new<str>()
+    let enabled=Vec.new<str>()
+    let var=if record {"s.n"} else {"s"}
+    let typ=if record {"{n: Int}"} else {"Int"}
+    let init=if record {"[n |-> $start]"} else {"$start"}
+    for i in 0..4 {
+        let choices=Vec.new<str>()
+        for j in 0..4 {
+            if edge(mask,i,j) {choices.push(if record {"[n |-> $j]"} else {"$j"})}
+        }
+        if choices.is_empty() {continue}
+        enabled.push("$var = $i")
+        arms.push("($var = $i /\\ s' \\in {__CHOICES__})".replace("__CHOICES__",std.text.join(choices,", ")))
+    }
+    if arms.is_empty() {arms.push("(FALSE /\\ s' = s)");enabled.push("FALSE")}
+    let step=std.text.join(arms," \\/ ")
+    let good=std.text.join(enabled," \\/ ")
+    "---- MODULE Graph ----\nEXTENDS Integers\nVARIABLE\n  \\* @type: $typ;\n  s\nInit == s = $init\nNext == $step\nInv == (ENABLED Next) <=> ($good)\n====\n"
+}
+fn graphTrace(raw:str,mask:u64,start:u64,depth:u64,record:bool)->bool fails {std.json.Bad} {
+    let doc=std.json.Cursor.new(raw)
+    if doc.field("#meta")?.field("description")?.as_str()? != "Deadlock" {return false}
+    let states=doc.field("states")?
+    let previous=start
+    for i in 0..=depth {
+        let .Some(s)=states.next_elem()? else {return false}
+        let value=s.field("s")?
+        if record {value=value.field("n")?}
+        let node=std.num.parse_u64(value.field("#bigint")?.as_str()?) ?? return false
+        if node>=4 || (i==0 && node!=start) || (i>0 && !edge(mask,previous,node)) {return false}
+        previous=node
+    }
+    if states.next_elem()? is .Some(_) {return false}
+    sink(mask,previous)==0
+}
+fn graphs(bin:str,base:str,first:u64,count:u64)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || !bin.starts_with("/") || count==0 || first>=65536 || count>65536-first || std.sys.Fs.exists(base)? {return 2}
+    let failures=0u64
+    for i in first..(first+count) {
+        let mask=(i*40503+17)%65536
+        let start=(i/2)%4
+        let record=i%2==1
+        let depth=sink(mask,start)
+        let dir="$base/$i"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/Graph.tla",graphSource(mask,start,record))?
+        let r=child(dir,[bin.clone(),"check","--exact-deadlock","--inv=Inv","--length=4","Graph.tla"],"check")?
+        let ok=if depth==4 {r.status==(.Code {code:0}) && r.stdout.contains("No violation through 4\n")} else {
+            r.status==(.Code {code:12}) && r.stdout.contains("Violation at $depth.") && graphTrace(std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?,mask,start,depth,record)?
+        }
+        std.sys.Stdio.write_out("$i\t$mask\t$start\t$record\t$depth\t$ok\n")?
+        if !ok {failures+=1;if failures>=10 {return 1}}
+    }
+    if failures==0 {0} else {1}
+}
+test "a reachable sink need not exhaust the whole frontier" {
+    assert sink(3,0)==1 && sink(1,0)==4 && sink(0,0)==0
+    assert sink(2+64+2048,0)==3
+}

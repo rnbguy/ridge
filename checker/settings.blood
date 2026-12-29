@@ -47,6 +47,7 @@ fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,
     while entries.next_field()? is .Some(field) {
         let key=std.text.from_utf8_slice(field.key_raw)?
         if o.cli.contains("--$key") {continue}
+        if key=="no-deadlock" && o.cli.contains("--exact-deadlock") {continue}
         let value=field.value
         if key=="inv" || key=="temporal" {
             if o.cli.contains("--inv") || o.cli.contains("--temporal") {continue}
@@ -112,4 +113,10 @@ test "view, error budget and solver seed merge independently" {
         false
     } catch {Problem {..}=>true,_=>?}
     assert rejected
+}
+
+test "exact deadlock mode cannot be silently disabled by settings" {
+    let o=arguments(["check","--no-deadlock","--exact-deadlock","M.tla"])?
+    checkerSettings(mut o,std.json.Cursor.new("{\"no-deadlock\":true}"))?
+    assert o.exact && !o.skipDeadlock
 }
