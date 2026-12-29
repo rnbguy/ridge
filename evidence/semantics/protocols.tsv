@@ -1,0 +1,10 @@
+case	engine	bound	status	result	wall_s	user_s	sys_s	peak_KiB
+sync	ridge	4	0	bounded	2.51	1.65	0.08	121000
+lc	ridge	3	0	bounded	0.39	0.31	0.04	57860
+client	ridge	3	0	bounded	7.25	6.55	0.35	541948
+transfer	ridge	3	0	bounded	0.80	0.61	0.12	121576
+core	ridge	3	0	bounded	1.45	1.07	0.28	194680
+delay	ridge	3	0	bounded	1.86	1.04	0.15	204396
+two	ridge	3	0	bounded	11.40	9.61	0.20	228032
+lc3	ridge	3	0	bounded	0.85	0.69	0.10	64360
+relay	ridge	3	12	witness	2.29	2.04	0.13	121064
