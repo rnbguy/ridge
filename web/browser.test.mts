@@ -157,6 +157,10 @@ try {
   await page.click("#json")
   const depths: Record<string, number> = {
     RecArgs: 2,
+    RecNat: 3,
+    RecInt: 3,
+    EnabledView: 1,
+    EnabledBounds: 1,
     RecCapture: 2,
     Mutual: 1,
     MutualTree: 3,
@@ -182,6 +186,12 @@ try {
     "RecCapture",
     "RecGuard",
     "RecAlias",
+    "RecNat",
+    "RecInt",
+    "RecPrefix",
+    "ArrayRows",
+    "EnabledView",
+    "EnabledBounds",
     "Mutual",
     "MutualTree",
     "MutualSet",
@@ -208,6 +218,22 @@ try {
         assert.match(await page.innerText("#trace"), /i × i/)
     }
   }
+  await page.selectOption("#kind", "temporal")
+  await page.click("#src .cm-content")
+  await page.keyboard.press("Control+a")
+  await page.keyboard.insertText(
+    await readFile("../corpus/ScalarLoop.tla", "utf8"),
+  )
+  for (const [prop, expected] of [
+    ["Reach", "No violation through depth 10"],
+    ["Miss", "Temporal violation · depth 3"],
+  ] as const) {
+    await page.fill("#prop", prop)
+    await page.click("#run")
+    await ready()
+    assert.equal(await status(), expected)
+  }
+  await page.selectOption("#kind", "inv")
   await page.selectOption("#backend", "stla")
   for (const model of ["MapFold", "Mutual", "MutualTree"]) {
     const source = await readFile("../corpus/" + model + ".tla", "utf8")

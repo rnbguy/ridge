@@ -41,19 +41,27 @@ jobs:
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
           (cd release && sha256sum ridge-linux-x86_64 >SHA256SUMS)
-      - name: Build and verify static site
+      - name: Install locked web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Build Blood WASM and TypeScript editor
         working-directory: web
         run: |
           source ../env.sh
-          npm ci
           npm run build:wasm
           PAGES_DIR=../runs/public/ridge npm run build
           npx --no-install tsc -p tsconfig.tests.json
-          npx --no-install playwright-core install --with-deps --only-shell chromium
+      - name: Install Chromium
+        working-directory: web
+        run: npx --no-install playwright-core install --only-shell chromium
+      - name: Check browser isolation, offline sharing and model results
+        working-directory: web
+        run: |
           python3 -m http.server 19826 --bind 127.0.0.1 --directory ../runs/public >../runs/http.log 2>&1 &
           trap 'kill "$!"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:19826/ridge/ >/dev/null
           node pages.test.mts
+          CHECK_URL=http://127.0.0.1:19826/ridge/ node dist/browser.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: ridge-linux-x86_64
