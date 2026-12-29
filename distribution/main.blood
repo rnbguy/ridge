@@ -39,9 +39,13 @@ pub fn main()->u8 fails {std.sys.IoError} {
             std.sys.Stdio.eprintln("Ridge requires HOME or an absolute XDG_CACHE_HOME")
             return 1
         }
-        let dir="$base/${archiveId()}"
+        let dir=if archiveId()=="unpacked" {
+            let path=std.sys.Process.self_path()?
+            if !path.ends_with("/ridge") {return 1}
+            path[0..path.len()-6].clone()
+        } else {"$base/${archiveId()}"}
         let core="$dir/bin/ridge-core"
-        if !std.sys.Fs.exists(core)? && !install(base,dir)? {
+        if !std.sys.Fs.exists(core)? && (archiveId()=="unpacked" || !install(base,dir)?) {
             std.sys.Stdio.eprintln("Ridge payload verification or extraction failed")
             return 1
         }

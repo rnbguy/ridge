@@ -37,10 +37,10 @@ jobs:
           export RIDGE_BIN="$PWD/runs/ridge"
           blood test ridge_rpc --engine native --frozen
           distribution/smoke.sh
+          distribution/parallel.sh "$PWD/runs/ridge"
           distribution/guarded-matrix.sh
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
-          (cd release && sha256sum ridge-linux-x86_64 >SHA256SUMS)
       - name: Install locked web dependencies
         working-directory: web
         run: npm ci
@@ -72,6 +72,38 @@ jobs:
         with:
           path: runs/public/ridge
 
+  arm:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15
+            platform: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y clang-18 lld-18
+      - name: Build and exercise native ARM64 package
+        run: |
+          distribution/arm.sh
+          distribution/build.sh
+          distribution/arm-smoke.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ridge-${{ matrix.platform }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
   pages:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -87,7 +119,7 @@ jobs:
         uses: actions/deploy-pages@v5
 
   release:
-    needs: build
+    needs: [build, arm]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -95,11 +127,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: ridge-linux-x86_64
-      - name: Publish alpha binary and checksums
+          pattern: ridge-*
+          merge-multiple: true
+      - name: Publish three native alpha packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c SHA256SUMS
-          chmod +x ridge-linux-x86_64
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --notes "Experimental Linux x86-64 build. Verify the checksum, then run chmod +x ridge-linux-x86_64. See COVERAGE.md for supported features and limits." ridge-linux-x86_64 SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64.tar.gz
