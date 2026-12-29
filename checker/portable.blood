@@ -1,6 +1,19 @@
 namespace ridge
 struct Report { plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+    if t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
+        let count=plan.nodes[plan.step].xs.len()
+        let opts=o.clone()
+        opts.skipDeadlock=true
+        opts.pathFile="internal"
+        for end in 0..count {
+            for start in 0..count {
+                opts.prefix.choices=[0,start,end]
+                let first:Option<Report>=try {.Some(search(plan,tree,opts,source,types,web,false)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
+                if first is .Some(r) && !r.initialEmpty && r.trace!="" {return r}
+            }
+        }
+    }
     let probe=o.prop=="" || (o.cmd=="check" && !t.lowerBound().is_none())
     for n in t.nodes {
         if (n.op=="Head" || n.op=="SET_POWERSET") && !factored(t) {probe=true}
@@ -194,6 +207,14 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             }
             if dead.trim()!="unsat" {fail Problem {why:dead}}
             let _=query(ctx,"(pop 1)")?
+        }
+        if m.products && d>0 && d<t.bound {
+            for name in t.vars {
+                let options=m.states[d].get(name)?
+                if options.len()<2 {continue}
+                let kept=m.feasible(options,ctx)?
+                m.states[d].insert(name.clone(),move kept)
+            }
         }
         if m.plan.mode=="default" && m.packed && d<t.bound && ((t.vars.len()<=4 && d>0) || (m.recordChoices && d==0)) {
             for name in t.vars {

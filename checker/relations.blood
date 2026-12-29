@@ -46,6 +46,17 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
         return m.gate("or",left,right)
     }
     if op=="EXISTS3" {
+        if m.packed && t.productDomain(xs[0]) {
+            let item=m.sampleProduct(t,xs[0],prev,env)?
+            if item.g=="false" {return "false"}
+            let local=env.clone()
+            m.pool.bindValue(mut local,e.text,item.v)?
+            let previous=m.path.clone()
+            m.path=m.gate("and",previous,item.g)
+            let body=m.rel(t,xs[1],d,local)?
+            m.path=previous
+            return m.gate("and",item.g,body)
+        }
         let domain=t.nodes[xs[0]].clone()
         let domains=if (m.symbolic || m.packed || m.certificate) && (domain.op=="Universe" || (domain.op=="SET_MINUS" && t.nodes[domain.xs[0]].op=="Universe")) {
             m.termDomain(t,xs[0],prev,env)?
@@ -104,6 +115,11 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
                     let empty=m.pool.obj("Map",[])?
                     return m.assign(name,d,[Alt {v:empty}])
                 }
+            }
+            if m.packed && op=="SET_IN" && t.productDomain(xs[1]) {
+                let item=m.sampleProduct(t,xs[1],prev,env)?
+                if item.g=="false" {return "false"}
+                return m.assign(name,d,[item])
             }
             if m.symbolic && op=="SET_IN" && t.nodes[xs[1]].op=="FUN_SET" {
                 let set=t.nodes[xs[1]].clone()

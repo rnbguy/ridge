@@ -10,6 +10,7 @@ fn factored(t:Task)->bool {
     let records=false
     let head=false
     for n in t.nodes {
+        if (n.op=="EXISTS3" && t.productDomain(n.xs[0])) || (n.op=="SET_IN" && t.nodes[n.xs[1]].op=="RECORD_SET" && t.productDomain(n.xs[1])) {return true}
         if n.op=="EXCEPT" {update=true}
         if n.op=="SET_POWERSET" {subset=true}
         if n.op=="VariantFilter" {variants=true}
@@ -130,6 +131,16 @@ fn Encoder.factor(mut m:Encoder,t:Task,d:u64) fails {Problem,NotFound} {
         if vals.is_empty() {continue}
         let op=m.pool.cells[vals[0].v].op.clone()
         if op=="Map" || op=="Set" || op=="Family" {
+            if op=="Map" {
+                let keys=m.pool.cells[vals[0].v].xs.clone()
+                let uniform=true
+                for a in vals {
+                    let obj=m.pool.cells[a.v].clone()
+                    if obj.op!="Map" || obj.xs.len()!=keys.len() {uniform=false;break}
+                    for i in 0..keys.len()/2 {if keys[2*i]!=obj.xs[2*i] {uniform=false;break}}
+                }
+                if !uniform {continue}
+            }
             if !m.selectView(name,vals,op) {continue}
             if m.plan.mode!="default" {
                 active.push(name.clone())
@@ -311,14 +322,18 @@ fn Encoder.reachable(mut m:Encoder,k:u64,ctx:u64)->u64 needs {Z3} fails {Problem
     if c.op!="Family" && c.op!="Choice" {return k}
     let items=m.pool.items(k)
     if items.is_empty() || items.len()>256 {return k}
+    let kept=m.feasible(items,ctx)?
+    if c.op=="Choice" && kept.len()==1 {return kept[0].v}
+    m.pack(c.op,kept)
+}
+fn Encoder.feasible(m:Encoder,items:Vec<Alt>,ctx:u64)->Vec<Alt> needs {Z3} fails {Problem,std.Malformed} {
     let batch=""
     for a in items {batch.push("(push 1)\n(assert ${a.g})\n(check-sat)\n(pop 1)\n")}
     let answers=query(ctx,batch)?.trim().lines()
     if answers.len()!=items.len() {fail Problem {why:"Invalid guard response"}}
     let kept=Vec.new<Alt>()
     for j in 0..items.len() {if answers[j].trim()!="unsat" {kept.push(items[j].clone())}}
-    if c.op=="Choice" && kept.len()==1 {return kept[0].v}
-    m.pack(c.op,kept)
+    kept
 }
 
 fn Encoder.freeVars(mut m:Encoder,t:Task,k:u64)->Vec<str> {

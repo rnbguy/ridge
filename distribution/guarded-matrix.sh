@@ -99,3 +99,20 @@ timeout 40 "$exe" tracee "$ROOT/corpus/ScalarLoop.tla" z3/violation.itf.json x -
 grep -Fq '"loopStart":1' loop.json
 timeout 40 "$exe" tracee "$ROOT/corpus/EnabledBounds.tla" EnabledBounds/violation.itf.json Inv,Bad --output=bounds.json >bounds.log
 grep -Fq '{"Inv":true,"Bad":true},{"Inv":true,"Bad":false}' bounds.json
+
+# Check both outcomes. An empty initial relation also exits with 12.
+for spec in 'Allocation Valid Same 1' 'OverrideWindow Correct Stale 1' 'OverrideInt Correct Stale 0' 'Journal Consistent Empty 1'; do
+    read -r model good bad depth <<<"$spec"
+    for mode in oopsla19 arrays funArrays; do
+        dir="$model-$mode"
+        mkdir "$dir"
+        base=("$exe" check --smt-encoding="$mode" --length=2 --out-dir="$dir")
+        timeout 40 "${base[@]}" --inv="$good" "$ROOT/corpus/$model.tla" >"$dir/pass.log" 2>&1
+        grep -Fq 'No violation through 2' "$dir/pass.log"
+        status=0
+        timeout 40 "${base[@]}" --inv="$bad" "$ROOT/corpus/$model.tla" >"$dir/bad.log" 2>&1 || status=$?
+        test "$status" = 12
+        grep -Fq "Violation at $depth." "$dir/bad.log"
+        test -s "$dir/violation.itf.json"
+    done
+done

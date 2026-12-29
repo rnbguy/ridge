@@ -1,0 +1,125 @@
+namespace ridge
+
+// Saturating work estimate for choosing a representation only. Unknown
+// finite factors get a small weight. Neither route truncates the domain.
+fn Task.productCost(t:Task,k:u64)->u64 {
+    let n=t.nodes[k].clone()
+    if n.op=="Universe" || n.op=="SET_POWERSET" {return 1025}
+    if n.op=="BOOLEAN" {return 2}
+    if n.op=="SET_ENUM" {return n.xs.len()}
+    if n.op!="RECORD_SET" {return 8}
+    let cost=1u64
+    for i in 0..n.xs.len()/2 {
+        cost*=t.productCost(n.xs[2*i+1])
+        if cost>1024 {return 1025}
+    }
+    cost
+}
+fn Task.productDomain(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="FUN_SET" {
+        let range=t.nodes[n.xs[1]].op.clone()
+        return range=="SET_POWERSET" || range=="Universe"
+    }
+    if n.op=="RECORD_SET" && t.productCost(k)>1024 {
+        for i in 0..n.xs.len()/2 {
+            let field=t.nodes[n.xs[2*i+1]].op.clone()
+            if field=="RECORD_SET" || field=="Universe" || field=="SET_POWERSET" {return true}
+        }
+    }
+    false
+}
+
+// Only positive relation binders may introduce fresh existential symbols.
+// A set expression in a predicate still denotes the entire collection.
+fn Encoder.sampleProduct(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Alt fails {Problem,NotFound} {
+    m.products=true
+    let n=t.nodes[k].clone()
+    let guard="true"
+    let fields=Vec.new<u64>()
+    if n.op=="Universe" {
+        if n.text!="Nat" && n.text!="Int" {fail Problem {why:"Unsupported infinite product range"}}
+        let v=m.integerTerm("")
+        if n.text=="Nat" {guard="(>= ${m.pool.term(v)?} 0)"}
+        return Alt {v:v,g:guard}
+    }
+    if n.op=="RECORD_SET" {
+        for i in 0..n.xs.len()/2 {
+            let key=t.nodes[n.xs[2*i]].clone()
+            if key.op!="Str" {fail Problem {why:"Dynamic record label"}}
+            let item=m.sampleProduct(t,n.xs[2*i+1],d,env)?
+            fields.push(m.pool.put("Str",key.text,[]))
+            fields.push(item.v)
+            guard=m.gate("and",guard,item.g)
+        }
+        return Alt {v:m.pool.obj("Record",fields)?,g:guard}
+    }
+    if n.op=="INT_RANGE" {
+        let lo=m.values(t,n.xs[0],d,env)?
+        let hi=m.values(t,n.xs[1],d,env)?
+        if lo.len()==1 && hi.len()==1 && lo[0].g=="true" && hi[0].g=="true" {
+            let v=m.integerTerm("")
+            let term=m.pool.term(v)?
+            return Alt {v:v,g:"(and (<= ${m.pool.term(lo[0].v)?} $term) (<= $term ${m.pool.term(hi[0].v)?}))"}
+        }
+    }
+    let base=if n.op=="FUN_SET" || n.op=="SET_POWERSET" {n.xs[0]} else {k}
+    let sets=m.values(t,base,d,env)?
+    if sets.len()!=1 || sets[0].g!="true" || m.pool.cells[sets[0].v].op!="Set" || m.pool.guarded(sets[0].v) || m.pool.hasTerm(sets[0].v) {fail Problem {why:"Dynamic product domain"}}
+    let ids=m.pool.cells[sets[0].v].xs.clone()
+    if n.op=="FUN_SET" {
+        for key in ids {
+            let item=m.sampleProduct(t,n.xs[1],d,env)?
+            fields.push(key);fields.push(item.v)
+            guard=m.gate("and",guard,item.g)
+        }
+        return Alt {v:m.pool.obj("Map",fields)?,g:guard}
+    }
+    let rows=Vec.new<Alt>()
+    if n.op=="SET_POWERSET" {
+        for key in ids {
+            let g="member_${m.count}"
+            m.count+=1
+            m.defs.push("(declare-const $g Bool)\n")
+            rows.push(Alt {v:key,g:g})
+        }
+        return Alt {v:m.pack("Family",rows)}
+    }
+    if ids.is_empty() {return Alt {v:sets[0].v,g:"false"}}
+    if ids.len()==1 {return Alt {v:ids[0]}}
+    let selector="field_${m.count}"
+    m.count+=1
+    m.defs.push("(declare-const $selector (_ BitVec 32))\n")
+    for i in 0..ids.len() {rows.push(Alt {v:ids[i],g:"(= $selector (_ bv$i 32))"})}
+    Alt {v:m.pack("Choice",rows),g:"(bvult $selector (_ bv${ids.len()} 32))"}
+}
+
+// Probe pairs of actions before constructing the cross product of all
+// successor maps. Only an invariant violation can escape this search.
+fn Task.actionPairs(t:Task)->Option<Task> {
+    let step=t.nodes[t.step].clone()
+    if step.op!="AND" {return .None}
+    let product=false
+    for j in step.xs {
+        let n=t.nodes[j].clone()
+        if n.op=="SET_IN" && t.nodes[n.xs[0]].op=="PRIME" && t.productDomain(n.xs[1]) {product=true}
+    }
+    if !product {return .None}
+    for i in 0..step.xs.len() {
+        let disj=t.nodes[step.xs[i]].clone()
+        if disj.op!="OR" || disj.xs.len()<2 || disj.xs.len()>8 {continue}
+        let plan=t.clone()
+        let arms=Vec.new<u64>()
+        for branch in disj.xs {
+            let arm=step.clone()
+            arm.xs[i]=branch
+            arms.push(plan.nodes.len())
+            plan.nodes.push(arm)
+        }
+        plan.step=plan.nodes.len()
+        plan.nodes.push(Cell {op:"OR",xs:arms})
+        plan.bound=2
+        return .Some(plan)
+    }
+    .None
+}

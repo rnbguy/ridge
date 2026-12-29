@@ -60,7 +60,7 @@ fn Pool.symbolicKeys(p:Pool,k:u64)->bool {
     let f=p.cells[k].clone()
     if f.op=="Total" {return p.symbolicKeys(f.xs[1])}
     if f.op!="Map" {return false}
-    for i in 0..f.xs.len()/2 {if p.hasTerm(f.xs[2*i]) {return true}}
+    for i in 0..f.xs.len()/2 {if p.hasTerm(f.xs[2*i]) || p.guarded(f.xs[2*i]) {return true}}
     false
 }
 

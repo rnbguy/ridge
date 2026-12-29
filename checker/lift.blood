@@ -3,7 +3,7 @@ namespace ridge
 struct Row { args:Vec<u64> = [], g:str="true" }
 struct Encoder {
     readNext:bool=false,
-    recordChoices:bool=false,
+    recordChoices:bool=false,products:bool=false,
     faults:Map<str,str> = Map.new<str,str>(),
     plan:Plan=Plan {},
     tables:Vec<RecTable> = [], choices:Map<u64,str> = Map.new<u64,str>(),
@@ -462,11 +462,34 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     }
     let rows:Vec<Row> = [Row {}]
     for sub in xs {
+        let previous=m.path.clone()
+        // A finite EXCEPT is a no-op off domain. In particular @ is
+        // evaluated only for keys that actually have a previous value.
+        if op=="EXCEPT" && !rows.is_empty() && rows[0].args.len()==2 {
+            let enabled="false"
+            for i in 0..rows.len() {
+                let f=rows[i].args[0]
+                let kind=m.pool.cells[f].op.clone()
+                if kind=="Map" || kind=="Record" || kind=="TUPLE" || kind=="Seq" {
+                    if m.pool.cells[rows[i].args[1]].xs.len()!=1 {fail Problem {why:"Nested update path"}}
+                    let keys=m.pool.apply("DOMAIN",[f])?
+                    let key=m.pool.cells[rows[i].args[1]].xs[0]
+                    let present=m.includes(keys,key)?
+                    let skip=m.gate("and",rows[i].g,neg(present))
+                    m.add(mut out,f,skip)
+                    rows[i].g=m.gate("and",rows[i].g,present)
+                }
+                enabled=m.gate("or",enabled,rows[i].g)
+            }
+            if enabled=="false" {return out}
+            m.path=m.gate("and",previous,enabled)
+        }
         let vs=m.values(t,sub,d,env)?
+        m.path=previous
         // Delay splitting value alternatives until a projection needs them.
         // Keys and record labels must stay concrete. The outer guard keeps
         // partial replacements undefined outside their original paths.
-        if m.packed && !rows.is_empty() && valueSlot(op,rows[0].args.len()) && vs.len()>1 && rows.len()*vs.len()>1024 {
+        if m.packed && !rows.is_empty() && valueSlot(op,rows[0].args.len()) && vs.len()>1 && (rows.len()*vs.len()>1024 || (m.products && op=="RECORD")) {
             let any="false"
             for v in vs {any=m.gate("or",any,v.g)}
             let packed=m.pack("Choice",vs)
@@ -503,6 +526,14 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
             continue
         }
         if m.packed || m.families || m.symbolic {
+            if (op=="FUN_APP" || op=="EXCEPT") && (m.pool.guarded(r.args[1]) || m.pool.symbolicKeys(r.args[0])) {
+                let active=m.gate("and",m.path,r.g)
+                for item in m.lookupIndex(op,r.args,active)? {
+                    let g=m.gate("and",r.g,item.g)
+                    m.add(mut out,item.v,g)
+                }
+                continue
+            }
             let guarded=false
             if op=="SET_MINUS" || op=="SET_INTERSECT" || op=="Cardinality" {
                 for arg in r.args {if m.pool.semanticLoop(arg) {guarded=true}}
