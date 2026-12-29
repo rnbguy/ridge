@@ -106,6 +106,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         if f.before!="false" {
             let chunks=extra.split(";ridge-transition")
             let defined=query(ctx,"${chunks[0]}\n(push 1)\n(assert ${f.before})\n(check-sat)\n(pop 1)")?
+            if defined.trim()!="unsat" && m.cutRecursion {fail Problem {why:"Inconclusive: recursive coverage or definedness obligation not proved"}}
             if defined.trim()!="unsat" {fail Problem {why:"Potential undefined transition application"}}
             extra=chunks[1].clone()
         }
@@ -113,6 +114,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         let check=query(ctx,"$extra\n$view\n$reach")?
         if m.invalid!="false" {
             let defined=query(ctx,"(push 1)\n(assert ${m.invalid})\n(check-sat)\n(pop 1)")?
+            if defined.trim()!="unsat" && m.cutRecursion {fail Problem {why:"Inconclusive: recursive coverage or definedness obligation not proved"}}
             if defined.trim()!="unsat" {fail Problem {why:"Potential undefined property application"}}
         }
         if check.trim()=="unsat" {

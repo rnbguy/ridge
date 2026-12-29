@@ -4,6 +4,7 @@ fn Encoder.assign(mut m:Encoder,name:str,d:u64,vals:Vec<Alt>)->str {
     let acc="false"
     for v in vals {
         let condition="(= v_${name}_$d (_ bv${v.v} 32))"
+        m.selectors.insert(condition.clone(),"v_${name}_$d")
         let active=m.gate("and",condition,v.g)
         acc=m.gate("or",acc,active)
         if !dst.contains(Alt {v:v.v,g:condition.clone()}) { dst.push(Alt {v:v.v,g:condition.clone()}) }
@@ -285,6 +286,26 @@ fn Encoder.ltl(mut m:Encoder,t:Task,k:u64,pos:u64,start:u64,end:u64)->str fails 
         return result
     }
     if e.op=="NOT" { return neg(m.ltl(t,xs[0],pos,start,end)?) }
+    if e.op=="EQUIV" {
+        let left=m.ltl(t,xs[0],pos,start,end)?
+        let right=m.ltl(t,xs[1],pos,start,end)?
+        return "(= $left $right)"
+    }
+    if e.op=="IF" {
+        let pred=m.ltl(t,xs[0],pos,start,end)?
+        let outcome="false"
+        let previous=m.path.clone()
+        for i in 1..=2 {
+            let guard=if i==1 {pred} else {neg(pred)}
+            if guard=="false" {continue}
+            m.path=m.gate("and",previous,guard)
+            let result=m.ltl(t,xs[i],pos,start,end)?
+            let hit=m.gate("and",guard,result)
+            outcome=m.gate("or",outcome,hit)
+        }
+        m.path=previous
+        return outcome
+    }
     if e.op=="AND" || e.op=="OR" || e.op=="IMPLIES" {
         let result=if e.op=="AND" { "true" } else { "false" }
         for i in 0..xs.len() {

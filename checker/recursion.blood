@@ -8,7 +8,15 @@ struct RecTable {
     active:Vec<u64> = [], members:Vec<Alt> = [], outer:str="true", universe:str="", calls:u64=0
 }
 fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fails {Problem,NotFound} {
-    if m.tables[frame].universe=="" || m.path=="true" {
+    // Never truncate a feasible call. The frame checks this guard against
+    // the reachable prefix before accepting a result, including under negation.
+    let symbolic=m.pool.hasTerm(key)
+    if symbolic && m.tables[frame].active.len()>=24 {
+        m.cutRecursion=true
+        m.invalid=m.gate("or",m.invalid,m.path)
+        return []
+    }
+    if !symbolic && (m.tables[frame].universe=="" || m.path=="true") {
         if m.tables[frame].answers.lookup(key) is .Some(done) {return done}
     }
     if m.tables[frame].active.contains(key) {fail Problem {why:"Cyclic recursive function dependency"}}
@@ -22,10 +30,28 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     m.tables[frame].active.push(key)
     let values=m.values(t,body,d,local)?
     let _=m.tables[frame].active.pop()?
+    // Keep an integer recurrence linear in the number of unrollings. The
+    // disjunction retains partiality when no branch yields a value.
+    if symbolic && m.level==0 && values.len()>1 {
+        let scalar=for a in values {
+            let op=m.pool.cells[a.v].op.clone()
+            if op!="Int" && op!="Sym" {break false}
+        } else {true}
+        if scalar {
+            let guard=values[0].g.clone()
+            let term=m.pool.term(values[0].v)?
+            for i in 1..values.len() {
+                let item=values[i].clone()
+                term="(ite ${item.g} ${m.pool.term(item.v)?} $term)"
+                guard=m.gate("or",guard,item.g)
+            }
+            return [Alt {v:m.integerTerm(term),g:guard}]
+        }
+    }
     if (values.is_empty() && m.invalid=="false") || m.witnessOnly {
         fail Problem {why:"Unsupported expression: partial recursive function"}
     }
-    if m.tables[frame].universe=="" || m.path=="true" {m.tables[frame].answers.insert(key,values.clone())}
+    if !symbolic && (m.tables[frame].universe=="" || m.path=="true") {m.tables[frame].answers.insert(key,values.clone())}
     values
 }
 // A symbolic read must hit a live representative. Evaluate its body
@@ -34,6 +60,16 @@ fn Encoder.recRead(mut m:Encoder,t:Task,frame:u64,arg:Alt,d:u64)->Vec<Alt> fails
     let saved=m.path.clone()
     let active=m.gate("and",saved,arg.g)
     let universe=m.tables[frame].universe.clone()
+    if universe!="" && m.pool.cells[arg.v].op=="Sym" {
+        if universe=="Nat" {
+            let negative=m.gate("and",active,"(< ${m.pool.term(arg.v)?} 0)")
+            m.invalid=m.gate("or",m.invalid,negative)
+        }
+        m.path=active
+        let values=m.recEntry(t,frame,arg.v,d)?
+        m.path=saved
+        return values
+    }
     if universe!="" {
         if m.pool.cells[arg.v].op!="Int" {fail Problem {why:"Unbounded symbolic recursive argument"}}
         if universe=="Nat" && m.pool.int(arg.v)?<0 {
@@ -135,6 +171,25 @@ fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> 
         rows=move next
     }
     let labels=n.text.split(":")
+    // Visit requested unary integer arguments in numerical order, rather
+    // than pool ID order. A predecessor recurrence then reuses completed
+    // entries even if the upper endpoint was interned before its neighbors.
+    if root && count==1 && rows.len()>1 {
+        let keys=Vec.new<i64>()
+        let byKey=Map.new<i64,Row>()
+        for r in rows {
+            if m.pool.cells[r.args[0]].op!="Int" {break}
+            let i=m.pool.int(r.args[0])?
+            if byKey.contains(i) {break}
+            keys.push(i)
+            byKey.insert(i,r.clone())
+        }
+        if keys.len()==rows.len() {
+            keys.sort()
+            rows=Vec.new<Row>()
+            for i in keys {rows.push(byKey.get(i)?)}
+        }
+    }
     let name="op:${labels[0]}"
     let frame=if root {m.tables.len()} else {env.get(name)?}
     if root {

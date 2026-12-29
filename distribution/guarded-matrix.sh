@@ -101,7 +101,7 @@ timeout 40 "$exe" tracee "$ROOT/corpus/EnabledBounds.tla" EnabledBounds/violatio
 grep -Fq '{"Inv":true,"Bad":true},{"Inv":true,"Bad":false}' bounds.json
 
 # Check both outcomes. An empty initial relation also exits with 12.
-for spec in 'Allocation Valid Same 1' 'OverrideWindow Correct Stale 1' 'OverrideInt Correct Stale 0' 'Journal Consistent Empty 1'; do
+for spec in 'Allocation Valid Same 1' 'OverrideWindow Correct Stale 1' 'OverrideInt Correct Stale 0' 'Journal Consistent Empty 1' 'RecSymbol Inv Bad 0' 'ProductIndex Inv Bad 0' 'FiniteRecInput Inv Bad 0' 'BoundedBox Inv Bad 1' 'RelationBox Inv Bad 1'; do
     read -r model good bad depth <<<"$spec"
     for mode in oopsla19 arrays funArrays; do
         dir="$model-$mode"

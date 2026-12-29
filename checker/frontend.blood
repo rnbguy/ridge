@@ -158,6 +158,13 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
     }
     if name=="@@" && t.value(t.child(k,"location"),"filename")=="TLC" {op="Override"}
     let args=t.child(id,"operands")
+    if name=="~>" && t.nodes[args].kids.len()==2 {
+        let lhs=t.lower(mut ir,t.nodes[args].kids[0],env,fuel-1)?
+        let rhs=t.lower(mut ir,t.nodes[args].kids[1],env,fuel-1)?
+        let eventual=ir.put("EVENTUALLY","",[rhs])
+        let response=ir.put("IMPLIES","",[lhs,eventual])
+        return ir.put("GLOBALLY","",[response])
+    }
     if op=="Case" {
         let pairs=t.nodes[args].kids.clone()
         let guards=Vec.new<u64>()

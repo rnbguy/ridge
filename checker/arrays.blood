@@ -72,18 +72,21 @@ fn Encoder.arrayRows(mut m:Encoder,id:u64,key:u64,path:str)->Option<Vec<Alt>> fa
     let seq=f.op=="Seq" || f.op=="TUPLE"
     let total=f.op=="Total"
     if m.searching || (!seq && !total && f.op!="Map") {return .None}
-    if m.pool.cells[key].op!="Sym" {return .None}
+    if !m.pool.hasTerm(key) {return .None}
+    let .Some((shape,index))=m.pool.arrayIndex(key)? else {return .None}
     let pairs=if total {m.pool.cells[f.xs[1]].xs.clone()} else {f.xs.clone()}
     let count=if seq {pairs.len()} else {pairs.len()/2}
-    let array="((as const (Array Int Int)) 0)"
+    let sort=if shape=="Int" {"Int"} else {"(Array Int Int)"}
+    let array="((as const (Array $sort Int)) 0)"
     let j=count
     while j>0 {
         let k=if seq {m.pool.num(j.to_i64())} else {pairs[2*j-2]}
-        if m.pool.cells[k].op!="Int" && m.pool.cells[k].op!="Sym" {return .None}
-        array="(store $array ${m.pool.term(k)?} $j)"
+        let .Some((layout,at))=m.pool.arrayIndex(k)? else {return .None}
+        if layout!=shape {return .None}
+        array="(store $array $at $j)"
         j-=1
     }
-    let selected=m.integerTerm("(select $array ${m.pool.term(key)?})")
+    let selected=m.integerTerm("(select $array $index)")
     let tag=m.pool.term(selected)?
     let out=Vec.new<Alt>()
     for i in 0..=count {
@@ -119,4 +122,42 @@ test "array row zero distinguishes a missing sequence entry from a total fallbac
         assert items.len()==1 && items[0].v==pair && m.invalid!="false"
     } else {assert false}
     assert m.defs.contains("(select (store ((as const (Array Int Int)) 0) 1 1)")
+}
+
+// Fixed-shape product indices use extensional SMT arrays as keys. Layout
+// comparison prevents collisions between shapes or missing trailing zeros.
+// String atoms and Boolean literals already have unique interned IDs.
+fn Pool.keyParts(p:Pool,k:u64,mut parts:Vec<str>,fuel:u64)->Option<str> fails {Problem} {
+    if fuel==0 || parts.len()>128 {return .None}
+    let c=p.cells[k].clone()
+    if c.op=="Int" || c.op=="Sym" {parts.push(p.term(k)?);return .Some("Int")}
+    if c.op=="Str" || c.op=="Bool" {parts.push("$k");return .Some(c.op.clone())}
+    if c.op!="TUPLE" && c.op!="Record" {return .None}
+    let shape="${c.op}("
+    for child in c.xs {
+        let .Some(inner)=p.keyParts(child,mut parts,fuel-1)? else {return .None}
+        shape.push("$inner,")
+    }
+    shape.push(")")
+    .Some(shape)
+}
+fn Pool.arrayIndex(p:Pool,k:u64)->Option<(str,str)> fails {Problem} {
+    let parts=Vec.new<str>()
+    let .Some(shape)=p.keyParts(k,mut parts,16)? else {return .None}
+    if shape=="Int" {return .Some((shape.clone(),parts[0].clone()))}
+    let term="((as const (Array Int Int)) 0)"
+    for i in 0..parts.len() {term="(store $term $i ${parts[i]})"}
+    .Some((shape,term))
+}
+test "structured indices retain positions and reject incompatible layouts" {
+    let m=initEncoder()
+    let x=m.integerTerm("")
+    let one=m.pool.num(1)
+    let pair=m.pool.put("TUPLE","",[one,x])
+    let key=m.pool.put("TUPLE","",[one,one])
+    let f=m.pool.obj("Map",[key,one])?
+    assert m.arrayRows(f,pair,"true")? is .Some(_)
+    assert m.defs.contains("(Array (Array Int Int) Int)")
+    let other=m.pool.put("TUPLE","",[x])
+    assert m.arrayRows(f,other,"true")?.is_none()
 }

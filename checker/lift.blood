@@ -2,6 +2,8 @@ namespace ridge
 @derive(Eq) struct Alt { v:u64, g:str="true" }
 struct Row { args:Vec<u64> = [], g:str="true" }
 struct Encoder {
+    selectors:Map<str,str>=Map.new<str,str>(),
+    cutRecursion:bool=false,
     readNext:bool=false,
     recordChoices:bool=false,products:bool=false,
     faults:Map<str,str> = Map.new<str,str>(),
@@ -22,6 +24,10 @@ fn Encoder.gate(mut m:Encoder,op:str,a:str,b:str)->str {
     let absorb=if op=="and" { "false" } else { "true" }
     if a==identity || b==absorb || a==b { return b.clone() }
     if b==identity || a==absorb { return a.clone() }
+    // Distinct cell IDs for one frame variable are mutually exclusive.
+    if op=="and" && a.starts_with("(= v_") && b.starts_with("(= v_") {
+        if m.selectors.lookup(a) is .Some(x) && m.selectors.lookup(b) is .Some(y) && x==y {return "false"}
+    }
     let term="($op $a $b)"
     if m.level>0 {return term}
     if m.memo.lookup(term) is .Some(s) { return s }
@@ -499,7 +505,9 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
         for r in rows { for v in vs {
             let args=r.args.clone()
             args.push(v.v)
-            more.push(Row {args,g:m.gate("and",r.g,v.g)})
+            let guard=m.gate("and",r.g,v.g)
+            if guard=="false" {continue}
+            more.push(Row {args,g:guard})
             if more.len()>50000 { fail Problem {why:"Value product budget for $op at $k"} }
         } }
         rows=move more

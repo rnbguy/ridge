@@ -222,7 +222,7 @@ fn Task.atTime(t:Task,k:u64,pos:u64,start:u64,end:u64,sorts:Vec<str>,fuel:u64)->
         if op=="STUTTER" {return "(or $action (not $changed))"}
         return "(and $action $changed)"
     }
-    let join=match op {"AND"=>"and","OR"=>"or","IMPLIES"=>"=>","NOT"=>"not","EQUIV"=>"=",_=>""}
+    let join=match op {"IF"=>"ite","AND"=>"and","OR"=>"or","IMPLIES"=>"=>","NOT"=>"not","EQUIV"=>"=",_=>""}
     if join=="" {return t.smt(k,pos,fuel-1)?}
     let parts=Vec.new<str>()
     for y in xs {parts.push(t.atTime(y,pos,start,end,sorts,fuel-1)?)}

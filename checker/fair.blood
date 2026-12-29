@@ -15,12 +15,22 @@ fn Encoder.equalValues(mut m:Encoder,left:Vec<Alt>,right:Vec<Alt>)->str fails {P
 // bound, so an enabled alternative need not be the edge on the chosen lasso.
 // Reuse the transition compiler for dependent assignments and disjunctions.
 fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let action=t.nodes[k].clone()
+    if sub.is_none() && action.op=="NO_STUTTER" {return m.enabledAt(t,action.xs[0],d,.Some(action.xs[1]),env)?}
     let bound=Vec.new<str>()
     let ordered=try {t.order(k,mut bound)?;true} catch {Problem {..}=>false}
     let local=m.underIndex()?
     local.states=m.states.slice(0,d+1).clone()
     local.typeInfo=m.typeInfo.clone()
     local.searching=true
+    if sub.is_none() && action.op=="STUTTER" {
+        // Self-stuttering is a witness whenever the projection is defined.
+        let values=local.values(t,action.xs[1],d,env)?
+        if values.is_empty() || local.invalid!="false" || local.witnessOnly || local.defs!="" {
+            fail Problem {why:"Inconclusive: undefined stuttering projection"}
+        }
+        return local.equalValues(values,values)?
+    }
     if sub is .Some(view) {ordered=ordered && try {t.requireBound(view,bound,true)?;true} catch {Problem {..}=>false}}
     if !ordered {return local.relationalEnabled(t,k,d,sub,env)?}
     let edge=local.rel(t,k,d+1,env)?
