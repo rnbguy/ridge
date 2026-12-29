@@ -71,10 +71,10 @@ fn upstream(study:Study)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fa
             let status=observed(code,run.stdout,bound,prop)
             let stats=std.sys.Fs.read_text("$dir/stats")?.trim().clone()
             std.sys.Stdio.write_out("$name\t$tool\t$bound\t$code\t$status\t$stats\n")?
-            let required=if tool=="ridge" {"bounded"} else {"exhausted"}
-            let expected:Vec<str>=["ridge/sync","ridge/core","ridge/delay","ridge/transfer","ridge/client","ridge/two","stla/sync","tlc/sync","stla/transfer","stla/delay"]
+            let required=if name=="relay" {"witness"} else if tool=="ridge" {"bounded"} else {"exhausted"}
+            let expected:Vec<str>=["ridge/lc","ridge/lc3","ridge/relay","ridge/sync","ridge/core","ridge/delay","ridge/transfer","ridge/client","ridge/two","stla/sync","tlc/sync","stla/transfer","stla/delay"]
             if expected.contains("$tool/$name") && status!=required {failed=true}
-            if status=="witness" || code>=128 && code<192 {failed=true}
+            if (status=="witness" && name!="relay") || code>=128 && code<192 {failed=true}
         }
     }
     if failed {1} else {0}
@@ -86,7 +86,7 @@ fn controls(root:str,bin:str,audit:str)->u8 needs {std.sys.Process,std.sys.Fs,st
     let base="$audit/controls"
     if !audit.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let manifest=""
-    for entry in ["sync MC_1_0_4","transfer MC_IBCTokenTransfer","core MC_IBCCore","client MC_SingleChain","two MC_TwoChains","delay MC_IBCPacketDelay"] {
+    for entry in ["sync MC_1_0_4","transfer MC_IBCTokenTransfer","core MC_IBCCore","client MC_SingleChain","two MC_TwoChains","delay MC_IBCPacketDelay","lc MC4_3_correct","lc3 MC4_3_correct"] {
         let name=entry.split(" ")[0].clone()
         let model=entry.split(" ")[1].clone()
         let dir="$base/$name"
@@ -97,7 +97,7 @@ fn controls(root:str,bin:str,audit:str)->u8 needs {std.sys.Process,std.sys.Fs,st
             if file.contains("/") || !file.ends_with(".tla") {return 2}
             let src=std.sys.Fs.read_text("$inputs/$file")?
             if file=="$model.tla" {
-                let predicate=if name=="sync" {"turn = \"Peers\""} else {"chainAstore.height = 1"}
+                let predicate=if model=="MC4_3_correct" {"nprobes = 0"} else if name=="sync" {"turn = \"Peers\""} else {"chainAstore.height = 1"}
                 let body=src.split("\n====")
                 if body.len()!=2 {return 2}
                 src="${body[0]}\nRidgeControl == $predicate\n====\n"
@@ -106,8 +106,35 @@ fn controls(root:str,bin:str,audit:str)->u8 needs {std.sys.Process,std.sys.Fs,st
         }
         let run=child(dir,[bin.clone(),"check","--features=no-rows","--infer-missing","--length=1","--inv=RidgeControl","--out-dir=trace","$model.tla"],"check")?
         if run.status!=(.Code {code:12}) || !run.stdout.contains("Violation at 1.") {return 1}
-        manifest.push("$dir\t$model\tRidgeControl\t1\tcontrol\t$dir/trace/violation.itf.json\n")
+        let kind="control"
+        if model=="MC4_3_correct" {
+            kind="pinned-$name"
+            for line in std.sys.Fs.read_text("$inputs/inputs.sha256")?.trim().lines() {
+                let file=line.split("  ")[1].clone()
+                if file.starts_with("Blockchain_") || file.starts_with("Lightclient_") {
+                    let source=std.sys.Fs.read_text("$dir/$file")?
+                    std.sys.write_text("$dir/$file",replayDomains(source))?
+                }
+            }
+        }
+        manifest.push("$dir\t$model\tRidgeControl\t1\t$kind\t$dir/trace/violation.itf.json\n")
     }
+    let relay="$audit/relay/ridge"
+    manifest.push("$relay\trelay_tests\tTestSendTransferPassInv\t2\toriginal\t$relay/_ridge-out/violation.itf.json\n")
     std.sys.write_text("$base/controls.tsv",manifest)?
     protocolReplay(root,bin,"$base/controls.tsv")?
+}
+
+// Replay only. Restrict positive existential choices to values already
+// present in the pinned edge. Retain the original membership obligations.
+fn replayDomains(src:str)->str {
+    let s=src.replace("\\E vs, lastCommit \\in [Heights -> SUBSET AllNodes]:","\\E vs \\in {[h \\in Heights |-> blockchain[h].VS]}, lastCommit \\in {[h \\in Heights |-> blockchain[h].lastCommit]}:\n     /\\ vs \\in [Heights -> SUBSET AllNodes] /\\ lastCommit \\in [Heights -> SUBSET AllNodes]")
+    s=s.replace("\\E timestamp \\in [Heights -> Int]:","/\\ \\E timestamp \\in {[h \\in Heights |-> blockchain[h].time]}:\n        /\\ timestamp \\in [Heights -> Int]")
+    for name in ["now","refClock"] {
+        s=s.replace("\\E tm \\in Int: $name = tm","\\E tm \\in {${name}}: tm \\in Int /\\ $name = tm")
+        s=s.replace("\\E tm \\in Int: tm >= $name","\\E tm \\in {${name}'}: tm \\in Int /\\ tm >= $name")
+    }
+    s=s.replace("\\E tm \\in Int:\n        tm >= 0","\\E tm \\in {localClock}: tm \\in Int /\\ tm >= 0")
+    s=s.replace("\\E tm \\in Int:\n        /\\ tm >= 0","\\E tm \\in {localClock'}:\n        /\\ tm \\in Int /\\ tm >= 0")
+    s.replace("\\E current \\in BC!LightBlocks:","\\E current \\in {fetchedLightBlocks'[nextHeight]}:\n        /\\ current \\in BC!LightBlocks")
 }

@@ -1,3 +1,15 @@
+Journal	Empty	1	reference	tlc	validated
+Journal	Empty	1	reference	stla	validated
+Journal	Empty	1	native	tlc	validated
+Journal	Empty	1	native	stla	validated
+ScopeFlat	BeforeFive	3	reference	tlc	validated
+ScopeFlat	BeforeFive	3	reference	stla	validated
+ScopeFlat	BeforeFive	3	native	tlc	validated
+ScopeFlat	BeforeFive	3	native	stla	validated
+ScopeRoot	BeforeFive	3	reference	tlc	validated
+ScopeRoot	BeforeFive	3	reference	stla	validated
+ScopeRoot	BeforeFive	3	native	tlc	validated
+ScopeRoot	BeforeFive	3	native	stla	validated
 NatCounter	Inv	4	reference	tlc	validated
 NatCounter	Inv	4	reference	stla	validated
 NatCounter	Inv	4	native	tlc	validated
@@ -22,3 +34,5 @@ TemporalPropsOverActions	FalseLiveness	4	reference	tlc	validated
 TemporalPropsOverActions	FalseLiveness	4	reference	stla	validated
 TemporalPropsOverActions	FalseLiveness	4	native	tlc	validated
 TemporalPropsOverActions	FalseLiveness	4	native	stla	validated
+ScopeRoot	BeforeFive	3	corrupt	tlc	rejected
+ScopeRoot	BeforeFive	3	corrupt	stla	rejected

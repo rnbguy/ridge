@@ -4,21 +4,23 @@ The suite stages isolated copies of nine original Tendermint and IBC models. The
 
 ## Results on 29 December 2026
 
-Ridge completed five of the nine original inputs on a two-vCPU Linux VM, up from zero on alpha.2. The table shows one process per case using optimized Blood builds. Times are wall seconds for completed checks. See [CPU time, peak RSS and exit codes](results.tsv) and the [ten independent control replays](controls.tsv). Ridge timings use the optimized core from [0f5566f](https://github.com/rnbguy/ridge/commit/0f5566f). Unchanged peer results come from the same source snapshots and limits.
+Ridge checked eight invariants through the requested bounds and found the expected relay witness at depth two. The [optimized Blood build](https://github.com/rnbguy/ridge/commit/084d7e2) ran on a two-vCPU Linux VM. Times are wall seconds for one completed run. The [measurements](results.tsv) use the same pinned inputs and limits across runs. See also the [replay results](controls.tsv).
 
 | Model | Ridge bounded | Apalache | TLC exhaustive | sTLA+ exhaustive |
 |---|---:|---|---:|---:|
-| Fast sync | 1.63 | Old annotations | 13.90 | 0.79 |
-| Single chain | 5.72 | Types | Timeout | Timeout |
-| Two chains | 7.64 | Types | Timeout | Timeout |
-| Token transfer | 0.89 | Types | Timeout | 0.70 |
-| IBC core | 3.30 | Types | Timeout | Timeout |
-| Packet delay | Append product limit | Types | Timeout | 0.60 |
-| Light client, tendermint-rs | Product limit | Old annotations | Infinite range | Infinite range |
-| Light client, tendermint | Product limit | Old annotations | Infinite range | Infinite range |
-| Relay | Product limit | Missing type | Timeout | Timeout |
+| Fast sync | 1.69 | Old annotations | 12.60 | 1.08 |
+| Single chain | 5.87 | Types | Timeout | Timeout |
+| Two chains | 13.56 | Types | Timeout | Timeout |
+| Token transfer | 0.74 | Types | Timeout | 0.87 |
+| IBC core | 1.59 | Types | Timeout | Timeout |
+| Packet delay | 18.27 | Types | Timeout | 0.67 |
+| Light client, tendermint-rs | 0.34 | Old annotations | Infinite range | Infinite range |
+| Light client, tendermint | 0.56 | Old annotations | Infinite range | Infinite range |
+| Relay | 2.28 (witness) | Missing type | Timeout | Timeout |
 
-Every completed original check found no violation within its scope. The timed-out searches have no verdict. Both explicit engines visited 68,288 distinct fast-sync states. The bounded result covers four transitions. Replay confirms a concrete trace for each control and cannot establish completeness of a safety result.
+The relay suite negates the occurrence of a successful positive-amount transfer to generate a test. Ridge found an OnRecvPacket step followed by SendTransfer with amount 1 and no error. TLC and sTLA+ replayed the two transitions against the original model. This is expected behavior.
+
+Packet delay approached the time limit and timed out in two earlier runs. Timings depend on machine load. The explicit checkers explore without a depth limit, so these numbers measure different workloads. A bounded pass cannot rule out a deeper violation.
 
 ## Run on Linux
 
@@ -53,6 +55,8 @@ Each checker gets 20 seconds per model. The two symbolic engines check four tran
 
 A bounded pass requires the requested depth in the output. An explicit pass requires a completed search with an empty queue. Timeouts, rejected inputs and incomplete encodings earn no speedup. The regression command fails on lost expected verdicts, unexpected witnesses or signals. Known unresolved inputs stay visible in the table.
 
-The controls command copies each successful Ridge model and adds a deliberately false invariant. It requires a first violation at depth one, then replays the ITF trace with TLC and sTLA+. In fast sync the turn changes from Peers to Node. In the four IBC controls the first chain advances from height one to two. These checks exercise original transitions independently of the original safety properties.
+The controls command adds a deliberately false invariant to copies of the eight bounded cases. It requires a violation at depth one and replays each trace with TLC and sTLA+. Fast sync changes turn, five IBC controls advance the first chain, and the light clients increment the probe count. The ninth replay uses the original relay property.
+
+The light-client replays need a model-specific test adapter. Both explicit engines fail when enumerating functions into Int. After Ridge generates each trace, the adapter restricts positive existential binders in replay copies to values from that edge. It uses validator sets, commits and timestamps from the blockchain, the recorded clocks and the fetched block. It retains the original domain membership checks. This validates a concrete witness only. The original bounded runs never use the adapter.
 
 The separate end-to-end suite compares flattened and instantiated specifications, checks the shorter safe prefix, replays both engines' violating traces and deliberately corrupts a transition. Both explicit engines must reject the corrupted witness.

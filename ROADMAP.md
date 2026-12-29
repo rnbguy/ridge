@@ -3,7 +3,7 @@
 Run in order. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
 
 1. **Soundness and differential testing**
-   - [x] Recheck the packaged CLI against all 236 expected successes and replay 24 witnesses. Separate the 18 definitive tutorial cases from the two reference timeouts.
+   - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Separate the 18 definitive tutorial cases from the two reference timeouts.
    - [x] Reproduce Apalache #1798 with the three SMT options, a finite control and a negative control. Keep the exact answer separate from bug compatibility.
    - [x] Independently check all 357,760 sorted input classes per 8-bit tutorial variant in [Blood](parity/sorted.blood). Keep the original timeouts separate.
    - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
@@ -20,8 +20,8 @@ Run in order. A checked item records a specific acceptance test. A partial item 
    - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
-   - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay a deliberately false invariant on each of the five completed cases.
-   - [ ] Avoid enumerating the light-client and relay products. Preserve sequence correlations across packet-delay Append. Require a validated negative control before reporting new coverage.
+   - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay the initial five negative controls.
+   - [x] Encode light-client and relay products symbolically. Preserve packet-delay Append correlations. Replay eight controls and the relay witness in both explicit engines, with pinned existential choices for light-client replay.
    - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
    - [x] Check the 71 Snowcat statuses and 14 standalone documentation statuses. Add linked residual row, higher-order function and structural occurs tests.
    - [x] Export inferred nullary signatures and root body types. Compare the SquareRecord signature and SquareType rejection span with Snowcat.

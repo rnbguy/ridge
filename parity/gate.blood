@@ -5,14 +5,17 @@ namespace parity
 fn evaluate(kind:str,baseline:str,run:str)->bool {
     let want=[l.clone() for l in baseline.lines() if l!=""]
     let got=[l.clone() for l in run.lines() if l!=""]
-    let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>24u64,"explicit"=>9u64,_=>return false}
+    let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>38u64,"explicit"=>9u64,_=>return false}
     if want.len()!=count || got.len()!=count {return false}
     for i in 0..count {
         let cols=got[i].split("\t")
         let ref=want[i].split("\t")
         if kind=="e2e" || kind=="regress" || kind=="explicit" {
             if got[i]!=want[i] {return false}
-            if kind=="e2e" && !got[i].ends_with("\tvalidated") {return false}
+            if kind=="e2e" {
+                let expected=if i<36 {"\tvalidated"} else {"\trejected"}
+                if !got[i].ends_with(expected) {return false}
+            }
             if kind!="e2e" && !(kind=="explicit" && i==0) && !got[i].ends_with("\ttrue") {return false}
             continue
         }
@@ -67,4 +70,13 @@ test "a partial run and matching timeouts fail the gate" {
     for i in 0..20 {run.push("$i\t124\t124\tcheck model$i\n")}
     assert !evaluate("tut",run,run)
     assert evaluate("tut",run,run.replace("\t124\t124","\t124\t0"))
+}
+
+test "replay gate requires both corrupt edges to be rejected" {
+    let report=""
+    for i in 0..36 {report.push("$i\tvalidated\n")}
+    report.push("tlc\trejected\nstla\trejected\n")
+    assert evaluate("e2e",report,report)
+    let accepted=report.replace("stla\trejected","stla\tvalidated")
+    assert !evaluate("e2e",accepted,accepted)
 }
