@@ -42,12 +42,18 @@ priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:
     for kind in ["reference","native"] {
         let dir="$base/$model-$prop/$kind"
         std.sys.Fs.make_dir_all(dir)?
-        for file in [model.clone(),"Variants","TwoPhaseTyped","TwoPhaseTyped_typedefs"] {
+        let files:Vec<str>=[model.clone(),"Variants","TwoPhaseTyped","TwoPhaseTyped_typedefs"]
+        if model=="ScopeRoot" {files=["ScopeRoot","ScopeMiddle","ScopeLeaf"]}
+        for file in files {
             let folder=if file=="NatCounter" || file=="Counter" {"examples"} else {"corpus"}
             std.sys.write_text("$dir/$file.tla",std.sys.Fs.read_text("$root/$folder/$file.tla")?)?
         }
         let exe=if kind=="reference" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()}
         let opt=if kind=="reference" {"--run-dir=trace"} else {"--out-dir=trace"}
+        if model.starts_with("Scope") {
+            let earlier=child(dir,[exe.clone(),"check",flag.clone(),"--length=2","$model.tla"],"prefix")?
+            if earlier.status!=(.Code {code:0}) || (!earlier.stdout.contains("No violation through 2") && !earlier.stdout.contains("Checker reports no error")) {return false}
+        }
         let result=child(dir,[exe,"check",opt,flag.clone(),"--length=$depth","$model.tla"],"check")?
         if result.status!=(.Code {code:12}) {return false}
         let path="$dir/trace/violation.itf.json"
@@ -71,7 +77,7 @@ priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:
 fn endToEnd(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
     if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
     let failures=0u64
-    for entry in ["NatCounter Inv 4 exact","Counter Inv 7 any","MC3_TwoPhaseTyped TMCommittedEx 7 any","MC3_TwoPhaseTyped RMAllCommittedEx 10 any","RecordExcept987 Inv 6 any","TemporalPropsOverActions FalseLiveness 4 lasso"] {
+    for entry in ["ScopeFlat BeforeFive 3 exact","ScopeRoot BeforeFive 3 exact","NatCounter Inv 4 exact","Counter Inv 7 any","MC3_TwoPhaseTyped TMCommittedEx 7 any","MC3_TwoPhaseTyped RMAllCommittedEx 10 any","RecordExcept987 Inv 6 any","TemporalPropsOverActions FalseLiveness 4 lasso"] {
         let parts=entry.split(" ")
         let depth=std.num.parse_u64(parts[2]) ?? 0
         if !witness(root,bin,base,depth,parts[0],parts[1],parts[3]=="lasso",parts[3]!="any")? {
@@ -79,5 +85,27 @@ fn endToEnd(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std
             failures+=1
         }
     }
+    if failures==0 && !checkScope(root,base)? {return 1}
     if failures==0 {0} else {1}
+}
+
+// Compare both presentations and mutate a middle edge. Both explicit
+// checkers must finish normally without accepting the impossible witness.
+fn checkScope(root:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let dir="$base/ScopeRoot-BeforeFive/native"
+    let expanded=std.sys.Fs.read_text("$base/ScopeFlat-BeforeFive/native/Replay.tla")?
+    let source=std.sys.Fs.read_text("$dir/Replay.tla")?
+    if expanded.replace("ScopeFlat","ScopeRoot")!=source {return false}
+    let broken=source.replace("n' = (3)","n' = (99)")
+    if broken==source {return false}
+    std.sys.write_text("$dir/Broken.tla",broken.replace("MODULE Replay ","MODULE Broken "))?
+    std.sys.write_text("$dir/Broken.cfg",std.sys.Fs.read_text("$dir/Replay.cfg")?)?
+    for tool in ["tlc","stla"] {
+        let args:Vec<str>=if tool=="tlc" {["$root/tools/jre/bin/java","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]} else {["$root/tools/stla/stla","tlc"]}
+        for opt in ["-deadlock","-workers","1","Broken"] {args.push(opt.clone())}
+        let result=child(dir,args,"negative-$tool")?
+        if result.status!=(.Code {code:0}) || !result.stdout.contains("No error has been found") {return false}
+        std.sys.Stdio.write_out("ScopeRoot\tBeforeFive\t3\tcorrupt\t$tool\trejected\n")?
+    }
+    true
 }
