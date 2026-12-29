@@ -25,4 +25,8 @@ python3 -m pip install --target z3py --no-deps z3-solver==4.14.1.0
 cp z3py/z3/lib/libz3.so ../checker/lib/
 cd ..
 source ./env.sh
+# Populate an empty package cache first. Reject any lockfile drift.
+lock=$(sha256sum package.lock)
+blood pkg fetch
+echo "$lock" | sha256sum --check
 blood pkg fetch --frozen

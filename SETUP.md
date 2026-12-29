@@ -41,6 +41,10 @@ export PATH="$PWD/browser/bin:$PATH" PYTHONPATH=$PWD/browser
 playwright install --with-deps --only-shell chromium
 cd ..
 source ./env.sh
+# Populate an empty package cache first. Reject any lockfile drift.
+lock=$(sha256sum package.lock)
+blood pkg fetch
+echo "$lock" | sha256sum --check
 blood pkg fetch --frozen
 cp -r tools/reference/test/tla runs/audit/
 cp -r tools/reference/docs/src runs/audit/docs

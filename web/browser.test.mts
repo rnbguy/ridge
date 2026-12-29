@@ -350,12 +350,14 @@ try {
   await page.keyboard.press("Escape")
   assert(await page.isVisible("#report"))
   await page.emulateMedia({ colorScheme: "dark" })
+  await page.waitForSelector("html.cds--g100")
   const color = () =>
     page
       .locator("#src .cm-editor")
       .evaluate((e) => getComputedStyle(e).backgroundColor)
   const dark = await color()
   await page.emulateMedia({ colorScheme: "light" })
+  await page.waitForSelector("html.cds--white")
   assert.notEqual(await color(), dark)
   await page.click("#theme")
   await page.click('[data-theme="dark"]')
