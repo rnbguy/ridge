@@ -1,0 +1,2 @@
+Paxos majority NoProposal 4
+Paxos majority Inv 4

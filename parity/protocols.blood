@@ -1,0 +1,133 @@
+namespace parity
+
+// Each directory holds its exact inputs, stdout, stderr and any ITF witness.
+// Protocol runs are observations, including rejection, timeout and unknown.
+struct Protocol { model:str, prop:str, variant:str }
+struct Study { root:str, bin:str, out:str, manifest:str, engines:str }
+fn protocolInput(root:str,dir:str,item:Protocol)->bool needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
+    let model=item.model.clone()
+    let prop=item.prop.clone()
+    let variant=item.variant.clone()
+    let path="$dir/$model.tla"
+    if model=="RaftBound" || model=="RaftSchedule" {
+        for name in ["$model.tla","$model.cfg"] {
+            std.sys.write_text("$dir/$name",std.sys.Fs.read_text("$root/research/$name")?)?
+        }
+        std.sys.write_text("$dir/raft.tla",std.sys.Fs.read_text("$root/runs/protocols/raft.tla")?)?
+        return true
+    }
+    std.sys.write_text("$dir/$model.cfg","INIT Init\nNEXT Next\nINVARIANT $prop\n")?
+    if model=="SharedChoice" {
+        std.sys.write_text(path,std.sys.Fs.read_text("$root/research/SharedChoice.tla")?)?
+        return true
+    }
+    if model=="RaftElection" {
+        let src=std.sys.Fs.read_text("$root/research/RaftElection.tla")?
+        if variant=="minority" {src=src.replace("Threshold == 3","Threshold == 2")}
+        if variant=="seven" {src=src.replace("1..5","1..7").replace("Threshold == 3","Threshold == 4")}
+        std.sys.write_text(path,src)?
+        return true
+    }
+    std.sys.write_text("$dir/Variants.tla",std.sys.Fs.read_text("$root/corpus/Variants.tla")?)?
+    if model=="Paxos" {
+        let src=std.sys.Fs.read_text("$root/runs/audit/tla/Paxos.tla")?
+        if variant=="two" {src=src.replace("Ballot == 1..10","Ballot == 1..2")}
+        if variant=="majority" {
+            // Use every two-of-three quorum, rather than the single pair in
+            // the regression model. Keep the upstream bounded safety range.
+            let a="\"a1_OF_A\""
+            let b="\"a2_OF_A\""
+            let c="\"a3_OF_A\""
+            let quorum="Quorum == {{$a, $b}}"
+            if !src.contains(quorum) {return false}
+            src=src.replace(quorum,"Quorum == {{$a, $b}, {$a, $c}, {$b, $c}}")
+            src=src.replace("Ballot == 1..10","Ballot == 1..2")
+        }
+        let main=src.split("====================")[0].clone()
+        std.sys.write_text(path,"$main\nNoProposal == VariantFilter(\"M2a\", msgs) = {}\n====\n")?
+        return true
+    }
+    for name in ["TwoPhaseTyped","TwoPhaseTyped_typedefs"] {
+        std.sys.write_text("$dir/$name.tla",std.sys.Fs.read_text("$root/corpus/$name.tla")?)?
+    }
+    let template=std.sys.Fs.read_text("$root/corpus/MC3_TwoPhaseTyped.tla")?
+    let extra=if variant=="five" {", \"3_OF_RM\", \"4_OF_RM\""} else {", \"3_OF_RM\""}
+    std.sys.write_text(path,template.replace("MC3_TwoPhaseTyped",model).replace("\"2_OF_RM\" }","\"2_OF_RM\"$extra }"))?
+    true
+}
+
+fn protocols(study:Study) ->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let root=study.root.clone()
+    let bin=study.bin.clone()
+    let out=study.out.clone()
+    let manifest=study.manifest.clone()
+    let engines=study.engines.clone()
+    if std.sys.Fs.exists(out)? || !out.starts_with("/") {return 2}
+    std.sys.Stdio.write_out("model\tcase\tproperty\tbound\tengine\tms\tstatus\tresult\n")?
+    for entry in std.sys.Fs.read_text(manifest)?.trim().lines() {
+        let parts=entry.split(" ")
+        if parts.len()!=4 {return 2}
+        for token in parts {if token=="" || token.contains("/") || token.contains("..") {return 2}}
+        let model=parts[0].clone()
+        let known:Vec<str>=["MC4_TwoPhaseTyped","MC5_TwoPhaseTyped","Paxos","SharedChoice","RaftElection","RaftBound","RaftSchedule"]
+        if !known.contains(model) {return 2}
+        let variant=parts[1].clone()
+        let prop=parts[2].clone()
+        let bound=parts[3].clone()
+        for engine in engines.split(",") {
+            let valid:Vec<str>=["default","fixed","adaptive","threshold","tlc","stla","apalache"]
+            if !valid.contains(engine) {return 2}
+            let dir="$out/$model-$variant-$prop-$bound/$engine"
+            std.sys.Fs.make_dir_all(dir)?
+            if !protocolInput(root,dir,Protocol {model:model.clone(),prop:prop.clone(),variant:variant.clone()})? {return 2}
+            let cmd:Vec<str>=["timeout","-k","2","45"]
+            if engine=="tlc" || engine=="stla" {
+                if engine=="tlc" {
+                    for opt in ["$root/tools/jre/bin/java","-Xmx1500m","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"] {cmd.push(opt.clone())}
+                } else {cmd.push("$root/tools/stla/stla");cmd.push("tlc")}
+                for opt in ["-deadlock","-workers","1",model.clone()] {cmd.push(opt.clone())}
+            } else {
+                cmd.push(if engine=="apalache" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()})
+                cmd.push("check")
+                if model=="RaftBound" || model=="RaftSchedule" {cmd.push("--init=Start");cmd.push("--next=Advance");cmd.push("--config=$model.cfg")}
+                if engine!="apalache" {cmd.push("--representation=$engine");cmd.push("--profiling=true")}
+                cmd.push("--length=$bound")
+                cmd.push("--inv=$prop")
+                cmd.push("$model.tla")
+            }
+            let run=child(dir,cmd,"check")?
+            let code=match run.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
+            let summary=if code==124 {"timeout"} else if code==0 && (run.stdout.contains("No violation through") || run.stdout.contains("Checker reports no error") || run.stdout.contains("No error has been found")) {"pass"} else if code==12 && (run.stdout.contains("Violation at ") || run.stdout.contains("invariant 0 violated") || run.stdout.contains("Invariant $prop is violated")) {"witness"} else {"inspect"}
+            std.sys.Stdio.write_out("$model\t$variant\t$prop\t$bound\t$engine\t${run.elapsed_ms}\t$code\t$summary\n")?
+        }
+    }
+    0
+}
+
+// Read the actual case directories. Replay the emitted witness through both
+// explicit engines and reject a different first violation depth.
+fn protocolReplay(root:str,bin:str,manifest:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    let failures=0u64
+    let count=0u64
+    for line in std.sys.Fs.read_text(manifest)?.trim().lines() {
+        let p=line.split("\t")
+        if p.len()!=6 {return 2}
+        let depth=std.num.parse_u64(p[3]) ?? return 2
+        let c=ReplayCase {dir:p[0].clone(),model:p[1].clone(),prop:p[2].clone(),depth,kind:p[4].clone()}
+        let path=p[5].clone()
+        let doc=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+        let states=doc.field("states")?
+        let n=0u64
+        loop {
+            let .Some(_)=states.next_elem()? else {break}
+            n+=1
+        }
+        let generated=child(c.dir,[bin.clone(),"replay","--inv=${c.prop}","--trace=$path","${c.model}.tla"],"generate")?
+        if n!=depth+1 || generated.status!=(.Code {code:0}) || !validateTrace(root,c,generated.stdout)? {
+            failures+=1
+            std.sys.Stdio.eprintln("Invalid replay $path")
+        }
+        count+=1
+    }
+    if count==0 || failures>0 {1} else {0}
+}

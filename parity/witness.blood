@@ -10,6 +10,32 @@ fn child(dir:str,argv:Vec<str>,log:str)->std.sys.Output needs {std.sys.Process,s
     result
 }
 
+struct ReplayCase { dir:str, model:str, prop:str, kind:str, depth:u64, temporal:bool=false }
+fn validateTrace(root:str,c:ReplayCase,source:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let dir=c.dir.clone()
+    let prop=c.prop.clone()
+    let temporal=c.temporal
+    std.sys.write_text("$dir/Replay.tla",source)?
+    let cfg=if temporal {"SPECIFICATION ReplaySpec\nPROPERTY $prop\n"} else {"INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"}
+    std.sys.write_text("$dir/Replay.cfg",cfg)?
+    for engine in ["tlc","stla"] {
+        let args:Vec<str> = []
+        if engine=="tlc" {
+            args=["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xmx768m","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]
+        } else {args=["$root/tools/stla/stla","tlc"]}
+        for opt in ["-deadlock","-workers","1","Replay"] {args.push(opt.clone())}
+        let check=child(dir,args,engine)?
+        let found=if temporal {
+            check.status==(.Code {code:13}) && check.stdout.contains("Temporal property $prop was violated") && check.stdout.contains("Back to state")
+        } else {
+            check.status==(.Code {code:12}) && check.stdout.contains("Invariant Witness is violated")
+        }
+        if !found {return false}
+        std.sys.Stdio.write_out("${c.model}\t$prop\t${c.depth}\t${c.kind}\t$engine\tvalidated\n")?
+    }
+    true
+}
+
 priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:bool,deterministic:bool) -> bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
     let flag=if temporal {"--temporal=$prop"} else {"--inv=$prop"}
     let first=""
@@ -37,24 +63,7 @@ priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:
         if generated.status!=(.Code {code:0}) {return false}
         if kind=="reference" {first=generated.stdout.clone()}
         else if deterministic && generated.stdout!=first {return false}
-        std.sys.write_text("$dir/Replay.tla",generated.stdout)?
-        let cfg=if temporal {"SPECIFICATION ReplaySpec\nPROPERTY $prop\n"} else {"INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"}
-        std.sys.write_text("$dir/Replay.cfg",cfg)?
-        for engine in ["tlc","stla"] {
-            let args:Vec<str> = []
-            if engine=="tlc" {
-                args=["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xmx768m","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]
-            } else {args=["$root/tools/stla/stla","tlc"]}
-            for opt in ["-deadlock","-workers","1","Replay"] {args.push(opt.clone())}
-            let check=child(dir,args,engine)?
-            let found=if temporal {
-                check.status==(.Code {code:13}) && check.stdout.contains("Temporal property $prop was violated") && check.stdout.contains("Back to state")
-            } else {
-                check.status==(.Code {code:12}) && check.stdout.contains("Invariant Witness is violated")
-            }
-            if !found {return false}
-            std.sys.Stdio.write_out("$model\t$prop\t$depth\t$kind\t$engine\tvalidated\n")?
-        }
+        if !validateTrace(root,ReplayCase {dir, model:model.clone(), prop:prop.clone(), kind:kind.clone(), depth, temporal},generated.stdout)? {return false}
     }
     true
 }

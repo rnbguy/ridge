@@ -2,7 +2,7 @@ namespace parity
 
 // Negative cases require the expected first bad step, not just status 12.
 // Explicit engines cannot enumerate the infinite inputs.
-fn matrix(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+fn matrix(root:str,bin:str,base:str,adaptive:bool)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
     if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
     let errors=0u64
     std.sys.Stdio.write_out("model\tproperty\tmode\tvalid\n")?
@@ -28,6 +28,7 @@ fn matrix(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.s
                 } else if mode=="stla" {["$root/tools/stla/stla","tlc","-workers","1",model.clone()]}
                 else if mode=="cfg" {[bin.clone(),"check","--length=$bound","--config=$model.cfg","$model.tla"]}
                 else {[bin.clone(),"check","--length=$bound","--smt-encoding=$mode",option,"$model.tla"]}
+                if adaptive && !explicit {args.push("--representation=adaptive")}
                 let run=child(dir,args,"check")?
                 let code=if safe {0u8} else if explicit && temporal {13u8} else {12u8}
                 let evidence=if explicit {
