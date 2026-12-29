@@ -182,14 +182,15 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
             }
             if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="SET_POWERSET" {
                 let domain=m.values(t,t.nodes[xs[1]].xs[0],prev,env)?
-                if domain.len()!=1 || domain[0].g!="true" || m.pool.guarded(domain[0].v) {fail Problem {why:"Dynamic powerset domain"}}
+                if domain.len()!=1 || domain[0].g!="true" || (m.pool.cells[domain[0].v].op!="Set" && m.pool.cells[domain[0].v].op!="Family") {fail Problem {why:"Dynamic powerset domain"}}
                 let choices=Vec.new<Alt>()
-                let items=m.pool.cells[domain[0].v].xs.clone()
-                for v in items {
+                let items=m.pool.items(domain[0].v)
+                for item in items {
+                    if m.pool.guarded(item.v) || m.pool.hasTerm(item.v) {fail Problem {why:"Symbolic powerset element"}}
                     let g="g${m.count}"
                     m.count+=1
                     m.defs.push("(declare-const $g Bool)\n")
-                    choices.push(Alt {v,g})
+                    choices.push(Alt {v:item.v,g:m.gate("and",g,item.g)})
                 }
                 let value=m.pack("Family",choices)
                 return m.assign(name,d,[Alt {v:value}])
@@ -366,7 +367,19 @@ fn Encoder.initial(mut m:Encoder,t:Task,env:Map<str,u64>)->str fails {Problem,No
         if generates || t.vars.is_empty() {generators.push(k)} else {filters.push(k)}
     }
     let g="true"
+    let generated=Vec.new<str>()
     for k in generators {
+        // Later conjuncts constraining an already generated variable test
+        // semantic equality or membership. Comparing arena IDs here would
+        // reject a guarded set equal to a concrete set.
+        let n=t.nodes[k].clone()
+        if m.packed && (n.op=="EQ" || n.op=="SET_IN") {
+            let lhs=t.nodes[n.xs[0]].clone()
+            if lhs.op=="Var" {
+                if generated.contains(lhs.text) {filters.push(k);continue}
+                generated.push(lhs.text.clone())
+            }
+        }
         let part=m.rel(t,k,0,env)?
         g=m.gate("and",g,part)
     }

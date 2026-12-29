@@ -153,6 +153,7 @@ fn Types.read(mut u:Types,s:str,fuel:u64)->u64 fails { Problem } {
         return u.make("Fun",[a,b])
     }
     if s.starts_with("(") && s.ends_with(")") && splitType(s[1..s.len()-1],",").len()>1 {fail Problem {why:"Use <<...>> for tuple types"}}
+    if !u.legacyRecords && s.starts_with("[") {fail Problem {why:"Unknown type $s (legacy records require --features=no-rows)"}}
     let name=s.replace("$$","")
     if u.aliases.lookup(name) is .Some(def) { return u.read(def,fuel-1)? }
     if s.starts_with("(") && s.ends_with(")") { return u.read(s[1..s.len()-1].trim(),fuel-1)? }
@@ -177,7 +178,7 @@ fn Types.read(mut u:Types,s:str,fuel:u64)->u64 fails { Problem } {
         let arg=u.read(s[4..s.len()-1].trim(),fuel-1)?
         return u.make(s[0..3],[arg])
     }
-    if (s.starts_with("{") && s.ends_with("}")) || (s.starts_with("[") && s.ends_with("]")) {
+    if (s.starts_with("{") && s.ends_with("}")) || (u.legacyRecords && s.starts_with("[") && s.ends_with("]")) {
         let ty=Ty {tag:"Record",closed:true}
         for field in splitType(s[1..s.len()-1],",") {
             let pair=splitType(field,":")
@@ -250,7 +251,9 @@ fn Types.concrete(u:Types,id:u64)->bool {
 }
 
 test "nested legacy records and arrows preserve field boundaries" {
-    let u=Types {}
+    let strict=Types {}
+    assert try {let _=strict.read("[tag: Str]",32)?;false} catch {Problem {..}=>true}
+    let u=Types {legacyRecords:true}
     u.aliasesFrom("@typeAlias: ITEM = [id: Int, tags: Set(Str)]; @typeAlias: F = (ITEM) => Bool;")
     let rec=u.read("[items: Int -> ITEM, predicate: F]",48)?
     assert u.render(rec)=="{items:(Int -> {id:Int,tags:Set(Str)}),predicate:Operator({id:Int,tags:Set(Str)},Bool)}"

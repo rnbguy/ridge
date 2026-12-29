@@ -12,7 +12,7 @@ fn factored(t:Task)->bool {
         if n.op=="VariantFilter" {variants=true}
         if n.op=="Head" {return false}
     }
-    (variants && (subset || update)) || (update && t.vars.len()>=5)
+    (variants && (subset || update)) || (update && (t.vars.len()>=5 || (subset && t.vars.len()>=3)))
 }
 fn Encoder.pack(mut m:Encoder,kind:str,items:Vec<Alt>)->u64 {
     m.families=true
@@ -218,6 +218,11 @@ fn Encoder.subset(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
     result
 }
 fn Encoder.collection(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fails {Problem} {
+    if op=="DOMAIN" {
+        let kind=m.pool.cells[args[0]].op.clone()
+        if kind=="Record" || kind=="Map" || kind=="TUPLE" {return .None}
+    }
+    if op=="RECORD_SET" {return .Some([Alt {v:m.recordProduct(args)?}])}
     let x=args[0]
     let y=if args.len()>1 {args[1]} else {x}
     if op=="FUN_APP" || op=="EXCEPT" {
@@ -345,4 +350,35 @@ fn Encoder.recordGraph(mut m:Encoder,keys:u64,range:u64)->Alt fails {Problem} {
         pairs.push(m.pack("Choice",rows))
     }
     Alt {v:m.pool.obj("Map",pairs)?,g:guard}
+}
+
+// A record product inherits the conjunction of its field membership guards.
+// Never treat the interleaved guard cells of a Family as record values.
+fn Encoder.recordProduct(mut m:Encoder,args:Vec<u64>)->u64 fails {Problem} {
+    let rows:Vec<Row>=[Row {}]
+    for i in 0..args.len()/2 {
+        let domain=args[2*i+1]
+        let kind=m.pool.cells[domain].op.clone()
+        if kind!="Set" && kind!="Family" {fail Problem {why:"Expected finite record field domain"}}
+        let items=m.pool.items(domain)
+        let next=Vec.new<Row>()
+        for row in rows {
+            for item in items {
+                let active=m.gate("and",row.g,item.g)
+                if active=="false" {continue}
+                let fields=row.args.clone()
+                fields.push(args[2*i])
+                fields.push(item.v)
+                next.push(Row {args:fields,g:active})
+                if next.len()>50000 {fail Problem {why:"Product exceeds enumeration budget"}}
+            }
+        }
+        rows=move next
+    }
+    let items=Vec.new<Alt>()
+    for row in rows {
+        let record=m.pool.obj("Record",row.args)?
+        m.add(mut items,record,row.g)
+    }
+    m.pack("Family",items)
 }

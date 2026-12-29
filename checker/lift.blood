@@ -463,12 +463,21 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     let rows:Vec<Row> = [Row {}]
     for sub in xs {
         let vs=m.values(t,sub,d,env)?
+        // Keep the expression guards when the update would multiply two
+        // large alternative lists. Only the replacement, never the key,
+        // is a choice. The outer guard preserves undefined replacements.
+        if m.packed && op=="EXCEPT" && !rows.is_empty() && rows[0].args.len()==2 && vs.len()>1 && rows.len()*vs.len()>1024 {
+            let any="false"
+            for v in vs {any=m.gate("or",any,v.g)}
+            let packed=m.pack("Choice",vs)
+            vs=[Alt {v:packed,g:any}]
+        }
         let more=Vec.new<Row>()
         for r in rows { for v in vs {
             let args=r.args.clone()
             args.push(v.v)
             more.push(Row {args,g:m.gate("and",r.g,v.g)})
-            if more.len()>50000 { fail Problem {why:"Value product budget"} }
+            if more.len()>50000 { fail Problem {why:"Value product budget for $op at $k"} }
         } }
         rows=move more
     }

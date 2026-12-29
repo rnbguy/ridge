@@ -22,7 +22,7 @@ A check without a property can establish a path without establishing deadlock fr
 
 The core accepts `--key=value`. The launcher also accepts separate values for known options. Set `--init`, `--next` and `--cinit` for alternative operators. Use a fresh output directory for each run. The [Linux bundle](../distribution/README.md) includes the solver and [RPC tools](../rpc/README.md).
 
-For older specs, `--infer-missing` infers unannotated state variables from the checked expressions. Constants still need annotations. An unresolved variable is an error. Ridge accepts nested square-bracket record types. Use `--features=no-rows` for legacy records with different field sets. This checks shared field types and does not add fields to runtime values. Use the default strict mode for new specs.
+For older specs, `--infer-missing` infers unannotated state variables from the checked expressions. Constants still need annotations. An unresolved variable is an error. Use `--features=no-rows` for nested square-bracket types and legacy records with different field sets. This checks shared field types and does not add fields to runtime values. Use the default strict mode for new specs.
 
 ## Browser editor
 

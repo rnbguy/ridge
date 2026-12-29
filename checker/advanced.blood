@@ -118,3 +118,34 @@ test "cache hits replay undefined accesses under each caller guard" {
     let _=m.values(t,k,0,env)?
     assert m.invalid=="true"
 }
+
+test "guarded record products retain the field membership condition" {
+    let m=initEncoder()
+    let x=m.pool.put("Str","x",[])
+    let y=m.pool.put("Str","y",[])
+    let a=m.pool.num(1)
+    let b=m.pool.num(2)
+    let first=m.pack("Family",[Alt {v:a,g:"present"}])
+    let second=m.pool.set([b])
+    let result=m.recordProduct([x,first,y,second])?
+    let rows=m.pool.items(result)
+    assert rows.len()==1 && rows[0].g=="present"
+    assert m.pool.apply("FUN_APP",[rows[0].v,x])?==a
+    assert m.pool.apply("FUN_APP",[rows[0].v,y])?==b
+}
+
+test "repeated Init constraints compare the selected subset with a literal" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let one=p.num(1)
+    let set=p.put("SET_ENUM","",[one])
+    let power=p.put("SET_POWERSET","",[set])
+    let pick=p.put("SET_IN","",[x,power])
+    let matchSet=p.put("EQ","",[x,set])
+    let init=p.put("AND","",[pick,matchSet])
+    let t=Task {nodes:p.cells,vars:["x"],init,step:0,prop:0,bound:0,temporal:false}
+    let m=initEncoder()
+    m.packed=true
+    let pred=m.initial(t,Map.new<str,u64>())?
+    assert pred!="false" && m.states[0].get("x")?.len()==1
+}
