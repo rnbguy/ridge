@@ -463,10 +463,10 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     let rows:Vec<Row> = [Row {}]
     for sub in xs {
         let vs=m.values(t,sub,d,env)?
-        // Keep the expression guards when the update would multiply two
-        // large alternative lists. Only the replacement, never the key,
-        // is a choice. The outer guard preserves undefined replacements.
-        if m.packed && op=="EXCEPT" && !rows.is_empty() && rows[0].args.len()==2 && vs.len()>1 && rows.len()*vs.len()>1024 {
+        // Delay splitting value alternatives until a projection needs them.
+        // Keys and record labels must stay concrete. The outer guard keeps
+        // partial replacements undefined outside their original paths.
+        if m.packed && !rows.is_empty() && valueSlot(op,rows[0].args.len()) && vs.len()>1 && rows.len()*vs.len()>1024 {
             let any="false"
             for v in vs {any=m.gate("or",any,v.g)}
             let packed=m.pack("Choice",vs)
@@ -592,4 +592,26 @@ fn Encoder.chooseSet(mut m:Encoder,witnesses:Vec<u64>,guard:str,mut out:Vec<Alt>
         m.add(mut out,item,active)
     }
     m.defs.push("(assert $any)\n")
+}
+
+fn valueSlot(op:str,index:u64)->bool {
+    (op=="EXCEPT" && index==2) || (op=="Append" && index==1) || (op=="RECORD" && index%2==1)
+}
+
+test "a sequence of records retains the same selector across projections" {
+    let m=initEncoder()
+    m.packed=true
+    let x=m.pool.num(5)
+    let y=m.pool.num(9)
+    let key=m.pool.put("Str","amount",[])
+    let a=m.pool.obj("Record",[key,x])?
+    let b=m.pool.obj("Record",[key,y])?
+    let choice=m.pack("Choice",[Alt {v:a,g:"p"},Alt {v:b,g:"(not p)"}])
+    let empty=m.pool.put("TUPLE","",[])
+    let seq=m.pool.apply("Append",[empty,choice])?
+    let head=m.pool.apply("Head",[seq])?
+    let index=m.pool.num(1)
+    assert head==m.pool.apply("FUN_APP",[seq,index])?
+    assert m.pool.items(head)[0].g=="p" && m.pool.items(head)[1].v==b
+    assert valueSlot("Append",1) && valueSlot("RECORD",3) && !valueSlot("RECORD",2)
 }

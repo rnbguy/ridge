@@ -6,12 +6,19 @@ fn factored(t:Task)->bool {
     let update=false
     let subset=false
     let variants=false
+    let append=false
+    let records=false
+    let head=false
     for n in t.nodes {
         if n.op=="EXCEPT" {update=true}
         if n.op=="SET_POWERSET" {subset=true}
         if n.op=="VariantFilter" {variants=true}
-        if n.op=="Head" {return false}
+        if n.op=="Append" {append=true}
+        if n.op=="RECORD" {records=true}
+        if n.op=="Head" {head=true}
     }
+    if append && records {return true}
+    if head {return false}
     (variants && (subset || update)) || (update && (t.vars.len()>=5 || (subset && t.vars.len()>=3)))
 }
 fn Encoder.pack(mut m:Encoder,kind:str,items:Vec<Alt>)->u64 {
@@ -218,6 +225,7 @@ fn Encoder.subset(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
     result
 }
 fn Encoder.collection(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fails {Problem} {
+    if op=="Append" || op=="Head" || op=="Tail" || op=="Len" || op=="Concat" {return .None}
     if op=="DOMAIN" {
         let kind=m.pool.cells[args[0]].op.clone()
         if kind=="Record" || kind=="Map" || kind=="TUPLE" {return .None}

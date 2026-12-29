@@ -3,7 +3,7 @@ struct Report { plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     let probe=o.prop=="" || (o.cmd=="check" && !t.lowerBound().is_none())
     for n in t.nodes {
-        if n.op=="Head" || (n.op=="SET_POWERSET" && !factored(t)) {probe=true}
+        if (n.op=="Head" || n.op=="SET_POWERSET") && !factored(t) {probe=true}
     }
     if probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
         let first:Option<Report>=try {.Some(search(t,tree,o,source,types,web,true)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}

@@ -72,7 +72,7 @@ fn upstream(study:Study)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fa
             let stats=std.sys.Fs.read_text("$dir/stats")?.trim().clone()
             std.sys.Stdio.write_out("$name\t$tool\t$bound\t$code\t$status\t$stats\n")?
             let required=if tool=="ridge" {"bounded"} else {"exhausted"}
-            let expected:Vec<str>=["ridge/sync","ridge/core","ridge/transfer","ridge/client","ridge/two","stla/sync","tlc/sync","stla/transfer","stla/delay"]
+            let expected:Vec<str>=["ridge/sync","ridge/core","ridge/delay","ridge/transfer","ridge/client","ridge/two","stla/sync","tlc/sync","stla/transfer","stla/delay"]
             if expected.contains("$tool/$name") && status!=required {failed=true}
             if status=="witness" || code>=128 && code<192 {failed=true}
         }
@@ -86,7 +86,7 @@ fn controls(root:str,bin:str,audit:str)->u8 needs {std.sys.Process,std.sys.Fs,st
     let base="$audit/controls"
     if !audit.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let manifest=""
-    for entry in ["sync MC_1_0_4","transfer MC_IBCTokenTransfer","core MC_IBCCore","client MC_SingleChain","two MC_TwoChains"] {
+    for entry in ["sync MC_1_0_4","transfer MC_IBCTokenTransfer","core MC_IBCCore","client MC_SingleChain","two MC_TwoChains","delay MC_IBCPacketDelay"] {
         let name=entry.split(" ")[0].clone()
         let model=entry.split(" ")[1].clone()
         let dir="$base/$name"

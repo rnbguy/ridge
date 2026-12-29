@@ -77,7 +77,7 @@ priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:
 fn endToEnd(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
     if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
     let failures=0u64
-    for entry in ["ScopeFlat BeforeFive 3 exact","ScopeRoot BeforeFive 3 exact","NatCounter Inv 4 exact","Counter Inv 7 any","MC3_TwoPhaseTyped TMCommittedEx 7 any","MC3_TwoPhaseTyped RMAllCommittedEx 10 any","RecordExcept987 Inv 6 any","TemporalPropsOverActions FalseLiveness 4 lasso"] {
+    for entry in ["Journal Empty 1 any","ScopeFlat BeforeFive 3 exact","ScopeRoot BeforeFive 3 exact","NatCounter Inv 4 exact","Counter Inv 7 any","MC3_TwoPhaseTyped TMCommittedEx 7 any","MC3_TwoPhaseTyped RMAllCommittedEx 10 any","RecordExcept987 Inv 6 any","TemporalPropsOverActions FalseLiveness 4 lasso"] {
         let parts=entry.split(" ")
         let depth=std.num.parse_u64(parts[2]) ?? 0
         if !witness(root,bin,base,depth,parts[0],parts[1],parts[3]=="lasso",parts[3]!="any")? {
