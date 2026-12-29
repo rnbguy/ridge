@@ -123,7 +123,7 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
         if binding.op!="Recur" && binding.op!="Closure" { return v }
         let args=Vec.new<u64>()
         for y in t.nodes[t.child(id,"operands")].kids {args.push(t.lower(mut ir,y,env,fuel-1)?)}
-        if binding.op=="Recur" {return ir.put("SelfCall",binding.text,move args)}
+        if binding.op=="Recur" {ir.recursive=true;return ir.put("SelfCall",binding.text,move args)}
         let labels=binding.text.split(":")
         if labels.len()!=args.len() {fail Problem {why:"Operator arity mismatch"}}
         let local=Map.new<str,u64>()
@@ -198,8 +198,8 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
             scope.insert(t.refs.get(t.value(ref,"UID"))?,xs[i])
         }
         scope.insert(k,ir.put("Recur","$k",[]))
-        let body=t.lower(mut ir,t.first(t.child(k,"body")),scope,fuel-1)?
-        if hasSelf(ir,body,"$k",180) {
+        let body=t.lowerBody(mut ir,k,scope,fuel-1)?
+        if ir.recursive && hasSelf(ir,body,"$k",180) {
             // Lower with fresh formals so recursive calls rebind their arguments.
             let labels=Vec.new<str>()
             labels.push("$k")
@@ -350,4 +350,16 @@ fn hasSelf(p:Pool,k:u64,key:str,fuel:u64)->bool {
     if p.cells[k].op=="SelfCall" && p.cells[k].text==key {return true}
     for y in p.cells[k].xs {if hasSelf(p,y,key,fuel-1) {return true}}
     false
+}
+
+// A LET body can occur exponentially often after inlining. Key its result by
+// SANY operator identity and the complete substitution environment, including
+// enclosing formals and recursion markers. Cell IDs belong to this pool only.
+fn Tree.lowerBody(t:Tree,mut ir:Pool,k:u64,scope:Map<u64,u64>,fuel:u64)->u64 fails {Problem,NotFound} {
+    let key="$k"
+    for id in scope.keys_view() {key.push("/$id=${scope.get(id)?}")}
+    if ir.bodies.lookup(key) is .Some(body) {return body}
+    let body=t.lower(mut ir,t.first(t.child(k,"body")),scope,fuel)?
+    ir.bodies.insert(key,body)
+    body
 }

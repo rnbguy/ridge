@@ -121,7 +121,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         if compact.is_none() && d<t.bound && !t.temporal && !o.exact && !t.vars.is_empty() && (((o.prop=="" || m.certificate) && probe) || o.cmd=="simulate") && !m.witnessOnly {
             let block=m.pin(t,d,ctx)?
             let _=query(ctx,block)?
-        } else if compact.is_none() && d<t.bound && !t.temporal && !o.exact && t.bound>=4 && (m.invalid!="false" || f.before!="false" || m.symbolic || needsIndexing) && !probe {
+        } else if compact.is_none() && d<t.bound && !t.temporal && !o.exact && (m.recordChoices || (t.bound>=4 && (m.invalid!="false" || f.before!="false" || m.symbolic || needsIndexing))) && !probe {
             let _=m.prune(t,d,ctx)?
             if o.outputTraces {let _=query(ctx,"(check-sat)")?}
         }
@@ -129,6 +129,14 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             if m.invalid!="false" {let _=query(ctx,"(check-sat)")?}
             let raw=query(ctx,f.read)?
             example=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
+        }
+        if m.packed && d<t.bound {
+            // Every feasible prefix assigns every variable. A unique remaining
+            // value needs no selector when reading the next transition.
+            for name in t.vars {
+                let values=m.states[d].get(name)?
+                if values.len()==1 {m.states[d].insert(name.clone(),[Alt {v:values[0].v}])}
+            }
         }
         if o.atDepth && d<t.bound {continue}
         let blocks=Vec.new<str>()
@@ -187,7 +195,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             if dead.trim()!="unsat" {fail Problem {why:dead}}
             let _=query(ctx,"(pop 1)")?
         }
-        if m.plan.mode=="default" && m.packed && d<t.bound && t.vars.len()<=4 && d>0 {
+        if m.plan.mode=="default" && m.packed && d<t.bound && ((t.vars.len()<=4 && d>0) || (m.recordChoices && d==0)) {
             for name in t.vars {
                 let opts=m.states[d].get(name)?
                 if opts.len()==1 && opts[0].g=="true" {

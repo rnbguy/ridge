@@ -4,7 +4,7 @@ struct Cell { op: str, text: str = "", xs: Vec<u64> = [] }
 @derive(std.Json)
 struct Task { view:Vec<u64> = [], nodes: Vec<Cell>, vars: Vec<str>, init: u64, step: u64, prop: u64, bound: u64, temporal: bool }
 struct Problem { why: str }
-struct Pool { checking:bool=false, cells: Vec<Cell> = [], ids: Map<str,u64> = Map.new<str,u64>() }
+struct Pool { bodies:Map<str,u64> = Map.new<str,u64>(), recursive:bool=false, checking:bool=false, cells: Vec<Cell> = [], ids: Map<str,u64> = Map.new<str,u64>() }
 fn Pool.put(mut p: Pool, op: str, text: str, move xs: Vec<u64>) -> u64 {
     let key = "$op:${text.len()}:$text:${xs}"
     if p.ids.lookup(key) is .Some(i) { return i }

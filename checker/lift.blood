@@ -2,6 +2,9 @@ namespace ridge
 @derive(Eq) struct Alt { v:u64, g:str="true" }
 struct Row { args:Vec<u64> = [], g:str="true" }
 struct Encoder {
+    readNext:bool=false,
+    recordChoices:bool=false,
+    faults:Map<str,str> = Map.new<str,str>(),
     plan:Plan=Plan {},
     tables:Vec<RecTable> = [], choices:Map<u64,str> = Map.new<u64,str>(),
     searching:bool=false,families:bool=false,level:u64=0,encoding:str="auto",
@@ -54,13 +57,29 @@ fn bools(s:str)->Vec<Alt> {
 }
 fn Encoder.values(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails { Problem, NotFound } {
     if !m.tables.is_empty() || !m.caching || t.nodes[k].xs.is_empty() {return m.evaluate(t,k,d,env)?}
-    let key="$d:$k:${m.path}"
+    let key="$d:$k"
     for label in m.freeVars(t,k) {
         if env.lookup(label) is .Some(v) {key.push(":$label=$v")}
     }
-    if m.cached.lookup(key) is .Some(items) {return items}
+    // Evaluate a shared expression once. Its domain errors are relative to
+    // its caller and must be guarded again on every use, including hits.
+    if m.cached.lookup(key) is .Some(items) {
+        if m.faults.lookup(key) is .Some(fault) {
+            let active=m.gate("and",m.path,fault)
+            m.invalid=m.gate("or",m.invalid,active)
+        }
+        return items
+    }
+    let prior=m.invalid.clone()
+    let path=m.path.clone()
+    m.invalid="false"
+    m.path="true"
     let result=m.evaluate(t,k,d,env)?
-    if m.invalid=="false" {m.cached.insert(key,result.clone())}
+    m.path=path
+    if m.invalid!="false" {m.faults.insert(key.clone(),m.invalid.clone())}
+    let active=m.gate("and",m.path,m.invalid)
+    m.invalid=m.gate("or",prior,active)
+    m.cached.insert(key,result.clone())
     result
 }
 fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails { Problem, NotFound } {
@@ -187,7 +206,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     if op=="Int" || op=="Str" { return [Alt {v:m.pool.put(op,e.text,[])}] }
     if op=="TRUE" || op=="FALSE" { return bools(if op=="TRUE" { "true" } else { "false" }) }
     if op=="BOOLEAN" { return [Alt {v:m.pool.set([0,1])}] }
-    if op=="PRIME" { return m.values(t,xs[0],d+1,env)? }
+    if op=="PRIME" { m.readNext=true;return m.values(t,xs[0],d+1,env)? }
     let out=Vec.new<Alt>()
     if op=="NE" && t.nodes[xs[0]].op=="SET_ENUM" && t.nodes[xs[1]].op=="SET_ENUM" && (t.nodes[xs[0]].xs.is_empty()!=t.nodes[xs[1]].xs.is_empty()) {return bools("true")}
     if op=="IMPLIES" {
@@ -269,36 +288,38 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     if op=="Choose" {
         let domains=m.values(t,xs[0],d,env)?
         for domain in domains {
-            if m.pool.cells[domain.v].op!="Set" || m.pool.guarded(domain.v) || m.pool.hasTerm(domain.v) {fail Problem {why:"Unsupported expression: symbolic CHOOSE domain"}}
-            let elems=m.pool.cells[domain.v].xs.clone()
-            let witnesses=Vec.new<u64>()
-            for item in elems {
+            let kind=m.pool.cells[domain.v].op.clone()
+            if kind!="Set" && kind!="Family" {fail Problem {why:"Unsupported expression: symbolic CHOOSE domain"}}
+            // Partition on membership and predicate truth, then intern each
+            // witness set. Equal sets must select the same value at every use.
+            let rows:Vec<Row>=[Row {g:domain.g.clone()}]
+            for item in m.pool.items(domain.v) {
+                if m.pool.guarded(item.v) {fail Problem {why:"Unsupported expression: guarded CHOOSE element"}}
                 let local=env.clone()
-                m.pool.bindValue(mut local,e.text,item)?
+                m.pool.bindValue(mut local,e.text,item.v)?
+                let saved=m.path.clone()
+                let present=m.gate("and",domain.g,item.g)
+                m.path=m.gate("and",saved,present)
                 let ok=truth(m.values(t,xs[1],d,local)?)?
-                if ok=="true" {witnesses.push(item)}
-                else if ok!="false" {fail Problem {why:"Symbolic CHOOSE predicate"}}
+                m.path=saved
+                let take=m.gate("and",item.g,ok)
+                if take=="false" {continue}
+                if take=="true" {for row in mut rows {row.args.push(item.v)};continue}
+                if rows.len()>2048 {fail Problem {why:"CHOOSE witness partition budget exceeded"}}
+                let next=Vec.new<Row>()
+                for row in rows {
+                    let skip=m.gate("and",row.g,neg(take))
+                    let hit=m.gate("and",row.g,take)
+                    if skip!="false" {next.push(Row {args:row.args.clone(),g:skip})}
+                    if hit!="false" {
+                        let args=row.args.clone()
+                        args.push(item.v)
+                        next.push(Row {args,g:hit})
+                    }
+                }
+                rows=move next
             }
-            if witnesses.is_empty() {fail Problem {why:"Input error: CHOOSE has no witness"}}
-            if witnesses.len()==1 {m.add(mut out,witnesses[0],domain.g);continue}
-            // CHOOSE is a function of its witness set, including across
-            // occurrences introduced by expansion of a LET binding.
-            let set=m.pool.set(witnesses.clone())
-            let choice=if m.choices.lookup(set) is .Some(name) {name} else {
-                let name="choice_${m.count}"
-                m.count+=1
-                m.defs.push("(declare-const $name (_ BitVec 32))\n")
-                m.choices.insert(set,name.clone())
-                name
-            }
-            let any="false"
-            for item in witnesses {
-                let selected="(= $choice (_ bv$item 32))"
-                any=m.gate("or",any,selected)
-                let active=m.gate("and",selected,domain.g)
-                m.add(mut out,item,active)
-            }
-            m.defs.push("(assert $any)\n")
+            for row in rows {m.chooseSet(row.args,row.g,mut out)?}
         }
         return out
     }
@@ -533,4 +554,33 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
         } else {m.add(mut out,val,r.g)}
     }
     out
+}
+
+fn Encoder.chooseSet(mut m:Encoder,witnesses:Vec<u64>,guard:str,mut out:Vec<Alt>) fails {Problem} {
+    if witnesses.is_empty() {
+        let active=m.gate("and",m.path,guard)
+        if active=="true" && !m.caching {fail Problem {why:"Input error: CHOOSE has no witness"}}
+        m.invalid=m.gate("or",m.invalid,active)
+        return
+    }
+    if witnesses.len()==1 {m.add(mut out,witnesses[0],guard);return}
+    for v in witnesses {if m.pool.hasTerm(v) {fail Problem {why:"Unsupported expression: multiple symbolic CHOOSE witnesses"}}}
+    // CHOOSE is a function of its witness set, including across
+    // occurrences introduced by expansion of a LET binding.
+    let set=m.pool.set(witnesses.clone())
+    let choice=if m.choices.lookup(set) is .Some(name) {name} else {
+        let name="choice_${m.count}"
+        m.count+=1
+        m.defs.push("(declare-const $name (_ BitVec 32))\n")
+        m.choices.insert(set,name.clone())
+        name
+    }
+    let any="false"
+    for item in witnesses {
+        let selected="(= $choice (_ bv$item 32))"
+        any=m.gate("or",any,selected)
+        let active=m.gate("and",selected,guard)
+        m.add(mut out,item,active)
+    }
+    m.defs.push("(assert $any)\n")
 }

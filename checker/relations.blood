@@ -8,6 +8,8 @@ fn Encoder.assign(mut m:Encoder,name:str,d:u64,vals:Vec<Alt>)->str {
         acc=m.gate("or",acc,active)
         if !dst.contains(Alt {v:v.v,g:condition.clone()}) { dst.push(Alt {v:v.v,g:condition.clone()}) }
     }
+    // Subsequent primed reads may now see additional alternatives.
+    if m.caching && m.readNext {m.readNext=false;m.faults=Map.new<str,str>();m.cached=Map.new<str,Vec<Alt>>()}
     m.next.insert(name.clone(),move dst)
     acc
 }
@@ -54,7 +56,11 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
                 for a in m.pool.items(dom.v) {
                     let local=env.clone()
                     m.pool.bindValue(mut local,e.text,a.v)?
+                    let previous=m.path.clone()
+                    let present=m.gate("and",dom.g,a.g)
+                    m.path=m.gate("and",previous,present)
                     let g=m.rel(t,xs[1],d,local)?
+                    m.path=previous
                     let active=m.gate("and",a.g,g)
                     let pair=m.gate("and",dom.g,active)
                     result=m.gate("or",result,pair)
@@ -66,7 +72,10 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
             for v in el {
                 let local=env.clone()
                 m.pool.bindValue(mut local,e.text,v)?
+                let previous=m.path.clone()
+                m.path=m.gate("and",previous,dom.g)
                 let g=m.rel(t,xs[1],d,local)?
+                m.path=previous
                 let pair=m.gate("and",dom.g,g)
                 result=m.gate("or",result,pair)
             }
@@ -136,6 +145,15 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
                 }
             }
             if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="FUN_SET" {
+                if d==0 && t.nodes[t.nodes[xs[1]].xs[1]].op=="RECORD_SET" {
+                    let set=t.nodes[xs[1]].clone()
+                    let keys=m.values(t,set.xs[0],prev,env)?
+                    let range=m.values(t,set.xs[1],prev,env)?
+                    if keys.len()==1 && range.len()==1 && keys[0].g=="true" && range[0].g=="true" && !m.pool.guarded(keys[0].v) && !m.pool.guarded(range[0].v) {
+                        let graph=m.recordGraph(keys[0].v,range[0].v)?
+                        return m.assign(name,d,[graph])
+                    }
+                }
                 let set=t.nodes[xs[1]].clone()
                 if t.nodes[set.xs[1]].op=="INT_RANGE" && (t.vars.len()>2 || m.plan.mode!="default") {
                     let keys=m.values(t,set.xs[0],prev,env)?
@@ -288,7 +306,8 @@ fn Encoder.frame(mut m:Encoder,t:Task,d:u64)->Frame fails { Problem,NotFound } {
     }
     if t.vars.is_empty() { read="(get-value ( true" }
     read.push("))")
-    let rel=if d==0 { m.initial(t,env)? } else { m.rel(t,t.step,d,env)? }
+    if m.packed && d>0 {m.caching=true;m.faults=Map.new<str,str>();m.cached=Map.new<str,Vec<Alt>>()}
+    let rel=if d==0 { m.initial(t,env)? } else { m.transition(t,d,env,512)? }
     let before=m.invalid.clone()
     m.invalid="false"
     m.defs.push(";ridge-transition\n(assert $rel)\n")
@@ -299,7 +318,7 @@ fn Encoder.frame(mut m:Encoder,t:Task,d:u64)->Frame fails { Problem,NotFound } {
     }
     if d>0 {m.states.push(m.next.clone())}
     if m.packed {m.factor(t,d)?}
-    if m.packed {m.caching=true;m.cached=Map.new<str,Vec<Alt>>()}
+    if m.packed {m.caching=true;m.faults=Map.new<str,str>();m.cached=Map.new<str,Vec<Alt>>()}
     let bad="false"
     if t.temporal {
         let start="(- 1)"
@@ -376,4 +395,36 @@ test "witness search distinguishes Nat from Int and marks incomplete runs" {
     let ints=m.integerWitnesses("Int")
     assert m.pool.cells[nat[0].v].xs.len()==2
     assert m.pool.cells[ints[0].v].xs.len()==3
+}
+
+// Split small heterogeneous message domains and wide records before projecting fields.
+// Each branch retains the original selector and contributes its own
+// transition disjunct. All source alternatives are restored for tracing.
+fn Encoder.transition(mut m:Encoder,t:Task,d:u64,env:Map<str,u64>,budget:u64)->str fails {Problem,NotFound} {
+    if m.recordChoices {
+        for name in t.vars {
+            let options=m.states[d-1].get(name)?
+            if options.len()<2 || options.len()>budget || options.len()>32 {continue}
+            let shape=m.pool.cells[options[0].v].clone()
+            if shape.op!="Record" {continue}
+            let different=shape.xs.len()>=12
+            for opt in options {if m.pool.cells[opt.v].xs.len()!=shape.xs.len() {different=true}}
+            if !different {continue}
+            let result="false"
+            let prior=m.path.clone()
+            for opt in options {
+                m.states[d-1].insert(name.clone(),[Alt {v:opt.v}])
+                m.cached=Map.new<str,Vec<Alt>>()
+                m.faults=Map.new<str,str>()
+                m.path=m.gate("and",prior,opt.g)
+                let step=m.transition(t,d,env,budget/options.len())?
+                let branch=m.gate("and",opt.g,step)
+                result=m.gate("or",result,branch)
+            }
+            m.path=prior
+            m.states[d-1].insert(name.clone(),options)
+            return result
+        }
+    }
+    m.rel(t,t.step,d,env)?
 }

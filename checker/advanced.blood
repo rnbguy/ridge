@@ -83,3 +83,38 @@ test "total integer maps preserve both overrides and default values" {
     assert p.apply("FUN_APP",[updated,one])?==zero
     assert p.apply("EXCEPT",[updated,path,zero])?==f
 }
+
+test "record function selectors are independent across keys and shared across reads" {
+    let m=initEncoder()
+    let a=m.pool.num(1)
+    let b=m.pool.num(2)
+    let keys=m.pool.set([a,b])
+    let x=m.pool.obj("Record",[a,a,b,b])?
+    let y=m.pool.obj("Record",[a,b,b,a])?
+    let range=m.pool.set([x,y])
+    let graph=m.recordGraph(keys,range)?
+    let one=m.pool.apply("FUN_APP",[graph.v,a])?
+    let two=m.pool.apply("FUN_APP",[graph.v,b])?
+    assert one!=two && m.pool.apply("FUN_APP",[graph.v,a])?==one
+    assert m.pool.items(one).len()==2 && m.pool.items(two).len()==2
+    let empty=m.pool.set([])
+    assert m.recordGraph(keys,empty)?.g=="false"
+    assert m.recordGraph(empty,empty)?.g=="true"
+}
+
+test "cache hits replay undefined accesses under each caller guard" {
+    let p=Pool {}
+    let empty=p.put("TUPLE","",[])
+    let one=p.num(1)
+    let k=p.put("FUN_APP","",[empty,one])
+    let t=Task {nodes:p.cells,vars:[],init:k,step:k,prop:k,bound:0,temporal:false}
+    let m=initEncoder()
+    m.caching=true
+    m.path="false"
+    let env=Map.new<str,u64>()
+    let _=m.values(t,k,0,env)?
+    assert m.invalid=="false"
+    m.path="true"
+    let _=m.values(t,k,0,env)?
+    assert m.invalid=="true"
+}

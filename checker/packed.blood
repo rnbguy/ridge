@@ -106,7 +106,7 @@ fn Encoder.mergeFields(mut m:Encoder,options:Vec<Alt>,exhaustive:bool)->u64 fail
         }
         return m.pack("Family",values)
     }
-    if !m.symbols.is_empty() && (first.op=="Int" || first.op=="Sym") {
+    if !m.recordChoices && !m.symbols.is_empty() && (first.op=="Int" || first.op=="Sym") {
         let term=m.pool.term(options[0].v)?
         for i in 1..options.len() {
             let item=options[i].clone()
@@ -320,4 +320,29 @@ fn Encoder.freeVars(mut m:Encoder,t:Task,k:u64)->Vec<str> {
     }
     m.dependencies.insert(k,vars.clone())
     vars
+}
+
+// A finite function into a record set has |range|^|keys| possible graphs.
+// Choose one complete record per key. All reads at that key share the same
+// selector, so projecting two fields cannot splice different records.
+fn Encoder.recordGraph(mut m:Encoder,keys:u64,range:u64)->Alt fails {Problem} {
+    m.recordChoices=true
+    let ids=m.pool.cells[keys].xs.clone()
+    let values=m.pool.cells[range].xs.clone()
+    let pairs=Vec.new<u64>()
+    let guard="true"
+    for key in ids {
+        if values.is_empty() {return Alt {v:m.pool.obj("Map",[])?,g:"false"}}
+        let selector="record_${m.count}"
+        m.count+=1
+        m.defs.push("(declare-const $selector (_ BitVec 32))\n")
+        let rows=Vec.new<Alt>()
+        for i in 0..values.len() {
+            rows.push(Alt {v:values[i],g:"(= $selector (_ bv$i 32))"})
+        }
+        guard=m.gate("and",guard,"(bvult $selector (_ bv${values.len()} 32))")
+        pairs.push(key)
+        pairs.push(m.pack("Choice",rows))
+    }
+    Alt {v:m.pool.obj("Map",pairs)?,g:guard}
 }

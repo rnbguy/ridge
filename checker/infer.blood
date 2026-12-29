@@ -1,5 +1,5 @@
 namespace ridge
-fn Types.infer(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Problem,NotFound } {
+fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Problem,NotFound } {
     let n=t.nodes[k].clone()
     let op=n.op.clone()
     let xs=n.xs.clone()
@@ -335,6 +335,11 @@ fn checkTypes(t:Task,tree:Tree,source:str,extra:str)->str fails {Problem,NotFoun
 }
 fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>)->str fails {Problem,NotFound} {
     let u=Types {legacyRecords:tree.legacyRecords}
+    if tree.legacyRecords && t.nodes[t.prop].op!="CheckDefinitions" {
+        let analysis=Encoder {}
+        for k in 0..t.nodes.len() {let _=analysis.freeVars(t,k)}
+        u.dependencies=analysis.dependencies
+    }
     let _=u.make("Int",[])
     let _=u.make("Bool",[])
     let _=u.make("Str",[])
@@ -423,4 +428,18 @@ fn Types.invoke(mut u:Types,t:Task,k:u64,args:Vec<u64>,env:Map<str,u64>)->u64 fa
     let local=env.clone()
     for j in 0..args.len() {local.insert(labels[j].clone(),args[j])}
     u.infer(t,n.xs[0],local)?
+}
+
+// Specialize by the types of referenced binders only. Quantifier expansion
+// creates fresh identities for unrelated outer bindings in a shared LET.
+fn Types.infer(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails {Problem,NotFound} {
+    if !u.legacyRecords || t.nodes[k].xs.is_empty() || u.dependencies.is_empty() {return u.inferNode(t,k,env)?}
+    let key="$k"
+    for label in u.dependencies.get(k)? {
+        if env.lookup(label) is .Some(v) {key.push("/${label.len()}:$label=${u.root(v)}")}
+    }
+    if u.resolved.lookup(key) is .Some(id) {return id}
+    let result=u.inferNode(t,k,env)?
+    if u.concrete(result) {u.resolved.insert(key,result)}
+    result
 }

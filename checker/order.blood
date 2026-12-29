@@ -1,12 +1,18 @@
 namespace ridge
 
 fn Task.requireBound(t:Task,k:u64,bound:Vec<str>,primed:bool) fails {Problem} {
+    let seen=Map.new<u64,bool>()
+    t.checkBound(k,bound,primed,mut seen)?
+}
+fn Task.checkBound(t:Task,k:u64,bound:Vec<str>,primed:bool,mut seen:Map<u64,bool>) fails {Problem} {
+    if seen.lookup(k) is .Some(wasPrimed) {if wasPrimed || !primed {return}}
+    seen.insert(k,primed)
     let n=t.nodes[k].clone()
     if n.op=="ENABLED" {return}
     if primed && n.op=="Var" && !bound.contains(n.text) {
         fail Problem {why:"Assignment error: ${n.text}' used before assignment"}
     }
-    for y in n.xs {t.requireBound(y,bound,primed || n.op=="PRIME")?}
+    for y in n.xs {t.checkBound(y,bound,primed || n.op=="PRIME",mut seen)?}
 }
 
 // Follow Apalache's left-to-right assignment rule before selecting a backend.
@@ -93,4 +99,14 @@ test "alternatives must agree on newly assigned variables" {
     assert failed
     env.push("x")
     t.order(k,mut env)?
+}
+
+test "DAG visits distinguish primed and unprimed reads of a shared variable" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let next=p.put("PRIME","",[x])
+    let pred=p.put("NE","",[x,next])
+    let task=Task {nodes:p.cells,vars:["x"],init:0,step:pred,prop:0,bound:1,temporal:false}
+    assert try {task.requireBound(pred,[],false)?;false} catch {Problem {..}=>true}
+    task.requireBound(pred,["x"],false)?
 }
