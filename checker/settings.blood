@@ -12,6 +12,10 @@ fn settings(mut o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError,std
             let .Some(field)=cfg.next_field()? else {break}
             let key=std.text.from_utf8_slice(field.key_raw)?
             if key=="checker" {checkerSettings(mut o,field.value)?}
+            else if key=="out-dir" {if !o.cli.contains("--out-dir") {o.dir=field.value.as_str()?.clone()}}
+            else if key=="write-intermediate" {if !o.cli.contains("--write-intermediate") {o.intermediate=field.value.as_bool()?}}
+            else if key=="smtprof" || key=="profiling" {if !o.cli.contains("--smtprof") && !o.cli.contains("--profiling") {o.profile=field.value.as_bool()?}}
+            else if key=="debug" {if !o.cli.contains("--debug") {o.debug=field.value.as_bool()?}}
             else if key=="run-dir" {
                 if !o.explicitRun {o.runDir=field.value.as_str()?.clone()}
             } else if key=="features" {
@@ -33,6 +37,7 @@ fn settings(mut o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError,std
             o.seed="$seed"
         }
     }
+    if o.maxErrors==0 || (o.maxErrors>1 && o.view=="") {fail Problem {why:"Configuration error: --max-error requires --view"}}
     if o.runDir!="" {o.dir=o.runDir.clone()}
 }
 
@@ -65,6 +70,22 @@ fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,
         else if key=="config" {o.config=value.as_str()?}
         else if key=="cinit" {o.cinit=value.as_str()?}
         else if key=="no-deadlock" {o.skipDeadlock=value.as_bool()?}
+        else if key=="view" {o.view=value.as_str()?}
+        else if key=="max-error" {
+            let count=value.as_i64()?
+            if count<1 || count>2147483647 {fail Problem {why:"Configuration error: invalid max-error"}}
+            o.maxErrors=count.to_u64()
+        } else if key=="tuning" {
+            let entries=value
+            while entries.next_field()? is .Some(entry) {
+                let name=std.text.from_utf8_slice(entry.key_raw)?
+                let setting=entry.value.as_str()?
+                if name=="smt.randomSeed" {
+                    let seed=std.num.parse_u64(setting) ?? fail Problem {why:"Configuration error: invalid seed"}
+                    if !o.cli.contains("--tuning-options") {o.seed="$seed"}
+                } else {fail Problem {why:"Configuration error: unsupported tuning key $name"}}
+            }
+        }
         else if key=="smt-encoding" {
             let enc=value.as_str()?
             if enc!="arrays" && enc!="funArrays" && enc!="oopsla19" {fail Problem {why:"Configuration error: invalid encoding"}}
@@ -80,4 +101,15 @@ test "command line overrides nested checker settings" {
     let o=arguments(["check","--length=2","M.tla"])?
     checkerSettings(mut o,std.json.Cursor.new("{\"length\":7,\"inv\":[\"Safe\",\"TypeOK\"],\"init\":\"Start\"}"))?
     assert o.bound==2 && o.prop=="Safe,TypeOK" && o.init=="Start"
+}
+
+test "view, error budget and solver seed merge independently" {
+    let o=arguments(["check","--max-error=3","--tuning-options=smt.randomSeed=4","M.tla"])?
+    checkerSettings(mut o,std.json.Cursor.new("{\"max-error\":2,\"view\":\"Observe\",\"tuning\":{\"smt.randomSeed\":\"7\"}}"))?
+    assert o.maxErrors==3 && o.view=="Observe" && o.seed=="4"
+    let rejected=try {
+        checkerSettings(mut o,std.json.Cursor.new("{\"tuning\":{\"bogus\":\"7\"}}"))?
+        false
+    } catch {Problem {..}=>true,_=>?}
+    assert rejected
 }

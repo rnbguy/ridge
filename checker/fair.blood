@@ -16,11 +16,12 @@ fn Encoder.equalValues(mut m:Encoder,left:Vec<Alt>,right:Vec<Alt>)->str fails {P
 // Reuse the transition compiler for dependent assignments and disjunctions.
 fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
     let bound=Vec.new<str>()
-    t.order(k,mut bound)?
+    let ordered=try {t.order(k,mut bound)?;true} catch {Problem {..}=>false}
     let local=m.underIndex()?
     local.states=m.states.slice(0,d+1).clone()
     local.typeInfo=m.typeInfo.clone()
     local.searching=true
+    if !ordered {return local.relationalEnabled(t,k,d,sub,env)?}
     let edge=local.rel(t,k,d+1,env)?
     if edge=="false" && local.invalid=="false" {return "false"}
     if sub is .Some(view) {
@@ -38,4 +39,50 @@ fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u6
     for sym in local.symbols {names.push("($sym Int)")}
     if names.is_empty() {return edge}
     "(exists (${std.text.join(names," ")}) $edge)"
+}
+
+// An action queried by ENABLED is a relation, even when it cannot generate
+// successors in assignment order. Quantify typed scalars in a private arena.
+// The main transition still goes through Task.order.
+fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let names=Vec.new<str>()
+    for v in t.vars {
+        let name="successor_${local.level}_$v"
+        if local.typeInfo.contains("\"$v\":\"Int\"") {
+            let value=local.pool.put("Sym",name,[])
+            local.next.insert(v.clone(),[Alt {v:value}])
+            names.push("($name Int)")
+        } else if local.typeInfo.contains("\"$v\":\"Bool\"") {
+            local.next.insert(v.clone(),bools(name))
+            names.push("($name Bool)")
+        } else {fail Problem {why:"Inconclusive: relational ENABLED requires Int or Bool state"}}
+    }
+    let edge=truth(local.values(t,k,d,env)?)?
+    if sub is .Some(view) {
+        let before=local.values(t,view,d,env)?
+        let after=local.values(t,view,d+1,env)?
+        let same=local.equalValues(before,after)?
+        edge=local.gate("and",edge,neg(same))
+    }
+    if local.defs!="" || local.invalid!="false" || local.witnessOnly || !local.symbols.is_empty() {
+        fail Problem {why:"Inconclusive: unresolved relational successor"}
+    }
+    if names.is_empty() {return edge}
+    "(exists (${std.text.join(names," ")}) $edge)"
+}
+
+test "relational enabledness binds an integer successor instead of reusing the trace" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let xp=p.put("PRIME","",[x])
+    let guard=p.put("GT","",[xp,x])
+    let t=Task {nodes:p.cells,vars:["x"],init:guard,step:guard,prop:guard,bound:1,temporal:false}
+    let m=initEncoder()
+    m.typeInfo="{\"x\":\"Int\"}"
+    let state=Map.new<str,Vec<Alt>>()
+    state.insert("x",[Alt {v:m.pool.num(7)}])
+    m.states.push(state)
+    let result=m.enabledAt(t,guard,0,.None,Map.new<str,u64>())?
+    assert result.contains("(exists ((successor_1_x Int))") && result.contains("(> successor_1_x 7)")
+    assert m.defs=="" && !m.next.contains("x")
 }

@@ -100,6 +100,28 @@ fn Encoder.domainTest(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Al
     let pos=if t.nodes[n.xs[1]].op=="DOMAIN" {1u64} else {0u64}
     let other=n.xs[1-pos]
     let result="false"
+    let funNode=t.nodes[t.nodes[n.xs[pos]].xs[0]].clone()
+    if funNode.op=="RecursiveFun" {
+        let dom=t.nodes[funNode.xs[0]].xs[0]
+        if t.nodes[dom].op=="Universe" {
+            let query=t.clone()
+            query.nodes[n.xs[pos]]=t.nodes[dom].clone()
+            if t.nodes[other].op=="Universe" {
+                let same=t.nodes[dom].text==t.nodes[other].text
+                return bools(if same==(n.op=="EQ") {"true"} else {"false"})
+            }
+            return m.evaluate(query,k,d,env)?
+        }
+        for domain in m.values(t,n.xs[pos],d,env)? {
+            for item in m.values(t,other,d,env)? {
+                let hit=m.includes(domain.v,item.v)?
+                let active=m.gate("and",domain.g,item.g)
+                let g=m.gate("and",active,hit)
+                result=m.gate("or",result,g)
+            }
+        }
+        return bools(if n.op=="SET_NOT_IN" {neg(result)} else {result})
+    }
     for fun in m.values(t,t.nodes[n.xs[pos]].xs[0],d,env)? {
         let f=m.pool.cells[fun.v].clone()
         let infinite=f.op=="Lambda" || f.op=="Total"

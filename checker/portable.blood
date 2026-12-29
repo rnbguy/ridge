@@ -142,12 +142,8 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             let raw=query(ctx,f.read)?
             let json=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
             let trace=json.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
-            if t.temporal && compact.is_none() {
-                let loopValue=query(ctx,"(get-value (ridge_loop_$d))")?.replace("(","").replace(")","").trim().split(" ")
-                if loopValue.len()!=2 {fail Problem {why:"Missing loop witness"}}
-                let at=std.num.parse_u64(loopValue[1]) ?? fail Problem {why:"Invalid loop witness"}
-                if at>=d {fail Problem {why:"Loop start outside prefix"}}
-                trace=trace.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"loopStart\":$at")
+            if t.temporal {
+                trace=withLoop(trace,d,query(ctx,"(get-value (ridge_loop_$d))")?)?
             }
             let parameters=Vec.new<str>()
             for uid in tree.refs.keys_view() {
@@ -248,4 +244,21 @@ fn containsTemporal(t:Task,k:u64)->bool {
     if n.op=="GLOBALLY" || n.op=="EVENTUALLY" || n.op=="WeakFair" || n.op=="StrongFair" {return true}
     for y in n.xs {if containsTemporal(t,y) {return true}}
     false
+}
+
+fn withLoop(trace:str,d:u64,raw:str)->str fails {Problem} {
+    let words=raw.replace("(","").replace(")","").trim().split(" ")
+    if words.len()!=2 || words[0]!="ridge_loop_$d" {fail Problem {why:"Missing loop witness"}}
+    let at=std.num.parse_u64(words[1]) ?? fail Problem {why:"Invalid loop witness"}
+    if at>=d {fail Problem {why:"Loop start outside prefix"}}
+    trace.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"loopStart\":$at")
+}
+
+test "loop witness must refer to an earlier state on this frame" {
+    let trace="{\"format\":\"ITF\"}"
+    assert withLoop(trace,3,"((ridge_loop_3 1))")?.contains("\"loopStart\":1")
+    for invalid in ["((ridge_loop_2 1))","((ridge_loop_3 3))","((ridge_loop_3 (- 1)))"] {
+        let rejected=try {let _=withLoop(trace,3,invalid)?;false} catch {Problem {..}=>true}
+        assert rejected
+    }
 }

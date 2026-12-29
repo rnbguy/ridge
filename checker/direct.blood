@@ -154,7 +154,7 @@ fn direct(t:Task,sorts:Vec<str>)->Program fails {Unsupported} {
     }
     for d in 0..=t.bound {
         let rel=t.smt(t.step,d,180)?
-        let prop=if t.temporal {t.lasso(d,sorts)?} else if actionProperty(t,t.prop) {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
+        let prop=if t.temporal {"(= ridge_loop_$d (- 1))"} else if actionProperty(t,t.prop) {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
         let names=Vec.new<str>()
         for j in 0..t.vars.len() {
             let v=t.vars[j].clone()
@@ -163,23 +163,23 @@ fn direct(t:Task,sorts:Vec<str>)->Program fails {Unsupported} {
             names.push("(v_${v}_$step $ty)")
         }
         let bound=std.text.join(names," ")
-        frames.push(ScalarFrame {extend:"(assert $prefix)",bad:"(assert (not $prop))",deadlock:"(assert (not (exists ($bound) $rel)))"})
+        let witness=if t.temporal {"(define-fun ridge_loop_$d () Int ${t.lasso(d,sorts)?})\n"} else {""}
+        frames.push(ScalarFrame {extend:"(assert $prefix)",bad:"$witness(assert (not $prop))",deadlock:"(assert (not (exists ($bound) $rel)))"})
         prefix=rel
     }
     Program {vars:t.vars.clone(),sorts:sorts.clone(),width,constant:"",frames}
 }
 
 fn Task.lasso(t:Task,end:u64,sorts:Vec<str>)->str fails {Unsupported} {
-    let clauses=Vec.new<str>()
+    let witness="(- 1)"
     for start in 0..end {
         let equal=Vec.new<str>()
         for v in t.vars {equal.push("(= v_${v}_$start v_${v}_$end)")}
         let same=std.text.join(equal," ")
         let prop=t.atTime(t.prop,0,start,end,sorts,128)?
-        clauses.push("(=> (and $same) $prop)")
+        witness="(ite (and true $same (not $prop)) $start $witness)"
     }
-    if clauses.is_empty() {return "true"}
-    "(and ${std.text.join(clauses," ")})"
+    witness
 }
 
 fn Task.atTime(t:Task,k:u64,pos:u64,start:u64,end:u64,sorts:Vec<str>,fuel:u64)->str fails {Unsupported} {

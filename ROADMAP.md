@@ -16,6 +16,7 @@ Run in order. A checked item records a specific acceptance test. A partial item 
    - [x] Reuse first-active membership for symbolic ApaFoldSet and cardinality. Test aliases and filtered inputs in GuardedFold.
    - [x] Support finite recursive functions and operators in bounded checking, including FoldInt.
    - [x] Check symbolic membership, aliasing keys, mutually recursive operators and order-sensitive MapThenFoldSet with two explicit engines, three Ridge encodings and ITF replay.
+   - [x] Project guarded recursive domains and reads without subset expansion. Check direct recursive reads over Nat and Int against TLC and sTLA+.
    - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
@@ -32,6 +33,7 @@ Run in order. A checked item records a specific acceptance test. A partial item 
    - [x] Check a temporal loop between two extensionally equal square functions with different bodies in SquareLoop.
    - [x] Compare projected subscripts, dependent primed assignments, existential actions and a lasso with a prefix against TLC and sTLA+. Check structured ENABLED and a deadlock at step 2.
    - [x] Require a visible change under fairness. Cross-check FairHidden via direct formulas, configuration files and both explicit tools.
+   - [x] Quantify relational scalar ENABLED predicates, return loop indices from both Z3 and cvc5 and compare a nonempty prefix with explicit engines.
    - [ ] Extend fairness beyond the transition compiler's assignment fragment. Check arbitrary stuttering subscripts, lasso witnesses, deadlocks and temporal bounds. Verify simulation distributions and replay.
 5. **Compatibility and tooling**
    - [x] Exercise state-level ITF tracee, scalar VMT formulas, nested checker JSON, statistics-off config and Shai temporal checks.

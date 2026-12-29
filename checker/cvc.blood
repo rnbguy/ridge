@@ -29,9 +29,16 @@ fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.
         let bad="$prefix\n${f.bad}\n(check-sat)"
         let result=cvcQuery(bad,o)?
         if result=="sat" {
-            let raw=cvcQuery("$bad\n${f.read}",o)?
+            let loopRead=if t.temporal {"\n(get-value (ridge_loop_$d))"} else {""}
+            let raw=cvcQuery("$bad\n${f.read}$loopRead",o)?
             if !raw.starts_with("sat\n") {fail Problem {why:"No cvc5 model"}}
-            let trace=scalarTrace(t,p,d,raw[4..raw.len()].clone())?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
+            let model=raw[4..raw.len()].clone()
+            let parts=model.split("\n((ridge_loop_")
+            let trace=scalarTrace(t,p,d,parts[0])?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
+            if t.temporal {
+                if parts.len()!=2 {fail Problem {why:"Missing cvc5 loop witness"}}
+                trace=withLoop(trace,d,"((ridge_loop_${parts[1]}")?
+            }
             return Report {depth:d,trace,cells:0,guards:0,bytes:prefix.len()}
         }
         if result!="unsat" {fail Problem {why:"cvc5 returned $result"}}

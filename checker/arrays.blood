@@ -63,3 +63,60 @@ test "only symbolic membership goes through characteristic arrays" {
     m.encoding="funArrays"
     assert !m.includes(set,x)?.contains("select")
 }
+
+// For structured codomains store row numbers, never arena IDs as values.
+// Row zero denotes a missing key or the default of an Int-total function.
+// Reverse stores preserve lookupIndex's first-match rule even for aliases.
+fn Encoder.arrayRows(mut m:Encoder,id:u64,key:u64,path:str)->Option<Vec<Alt>> fails {Problem} {
+    let f=m.pool.cells[id].clone()
+    let seq=f.op=="Seq" || f.op=="TUPLE"
+    let total=f.op=="Total"
+    if m.searching || (!seq && !total && f.op!="Map") {return .None}
+    if m.pool.cells[key].op!="Sym" {return .None}
+    let pairs=if total {m.pool.cells[f.xs[1]].xs.clone()} else {f.xs.clone()}
+    let count=if seq {pairs.len()} else {pairs.len()/2}
+    let array="((as const (Array Int Int)) 0)"
+    let j=count
+    while j>0 {
+        let k=if seq {m.pool.num(j.to_i64())} else {pairs[2*j-2]}
+        if m.pool.cells[k].op!="Int" && m.pool.cells[k].op!="Sym" {return .None}
+        array="(store $array ${m.pool.term(k)?} $j)"
+        j-=1
+    }
+    let selected=m.integerTerm("(select $array ${m.pool.term(key)?})")
+    let tag=m.pool.term(selected)?
+    let out=Vec.new<Alt>()
+    for i in 0..=count {
+        let guard="(= $tag $i)"
+        if i==0 && !total {
+            let missing=m.gate("and",path,guard)
+            m.invalid=m.gate("or",m.invalid,missing)
+            continue
+        }
+        let value=if i==0 {f.xs[0]} else if seq {pairs[i-1]} else {pairs[2*i-1]}
+        if m.pool.cells[value].op=="Choice" {
+            for a in m.pool.items(value) {
+                let active=m.gate("and",guard,a.g)
+                m.add(mut out,a.v,active)
+            }
+        } else {m.add(mut out,value,guard)}
+    }
+    .Some(out)
+}
+
+test "array row zero distinguishes a missing sequence entry from a total fallback" {
+    let m=initEncoder()
+    let key=m.integerTerm("")
+    let v=m.pool.num(42)
+    let pair=m.pool.put("TUPLE","",[v,v])
+    let table=m.pool.obj("Map",[v,pair])?
+    let total=m.pool.put("Total","",[pair,table])
+    if m.arrayRows(total,key,"true")? is .Some(items) {
+        assert items.len()==1 && items[0].v==pair && m.invalid=="false"
+    } else {assert false}
+    let seq=m.pool.put("Seq","",[pair])
+    if m.arrayRows(seq,key,"true")? is .Some(items) {
+        assert items.len()==1 && items[0].v==pair && m.invalid!="false"
+    } else {assert false}
+    assert m.defs.contains("(select (store ((as const (Array Int Int)) 0) 1 1)")
+}

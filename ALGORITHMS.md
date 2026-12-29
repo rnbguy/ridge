@@ -78,3 +78,17 @@ A call back to an active lexical operator becomes a SelfCall when lowering. The 
 ## Reproduction
 
 Run `distribution/check.sh` on a provisioned test checkout. Run `distribution/examples.sh NAME` with a fresh name to compare [TLA+ Examples](https://github.com/tlaplus/Examples/tree/edebd2a47f09eb49e8c5a2fe6ea02259bed252f2/specifications). APHourClock and APDieHarder use the upstream models. DieHard adds type comments and names the unchanged pair in a typed tuple operator to disambiguate Snowcat tuple versus sequence inference. The transition relation is unchanged. The finite explicit checks explore the reachable graph while the symbolic commands use bounds ten, ten and five for DieHard, APHourClock and APDieHarder respectively. See measurements.
+
+## Recursive projection and array reads
+
+RecPrefix uses 19 possible keys. Materializing one map per subset exceeded the alternative budget. For a direct read or domain query, Ridge now retains membership guards, validates each live body and returns the selected values or the domain. RecHole must still report a potentially undefined application. For RecNat and RecInt only demanded concrete arguments are unfolded. An active cycle, 32 active calls or a 4096-call budget stops evaluation. This does not establish termination on the whole domain.
+
+ArrayRows uses a symbolic integer to index a map of records containing sequences. The array stores row numbers, with zero reserved for a missing key or total default. The selected row points to existing structured values. A lookup outside the domain makes the path invalid only if the lookup is evaluated. The unguarded Unsafe control fails in all three modes. Apalache and Ridge report the bad value at depth zero. Explicit engines use -2 through 6 as initial inputs for ArrayRows and -2 through 19 for RecPrefix.
+
+## Relational enabledness and lasso witnesses
+
+EnabledBounds asks whether a successor greater than x and at most 2 exists. Ridge quantifies a fresh typed successor in the action predicate. The order check remains mandatory for Next. All three reference engines reject the original invariant query. For a separate temporal control, TLC and sTLA+ enumerate successors in 0..2 before comparing with x. This is equivalent on reachable states because x starts at zero and never decreases. Both explicit engines and Ridge satisfy Progress and refute Stuck. EnabledView exercises UNCHANGED on a derived expression.
+
+ScalarLoop forces the distinction between an arbitrary repeated state and the back edge of a violating loop. For Miss, Z3 and cvc5 both export 0,1,2,1 with zero-based loopStart 1. Under Spec, both explicit engines return to their one-based state 2. With INIT and NEXT alone they also refute Reach by stuttering at 1. Ridge and Apalache pass Reach under direct Next without implicit stuttering. The fair Spec comparison is recorded separately.
+
+ProjectedErrors compares the unordered set of failing projections. Apalache and Ridge each produce two initial witnesses with x equal to 2 and 3. The CLI override reduces Ridge to one error without replacing the view in JSON.

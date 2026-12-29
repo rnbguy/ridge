@@ -53,7 +53,7 @@ fn bools(s:str)->Vec<Alt> {
 }
 fn Encoder.values(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails { Problem, NotFound } {
     if !m.tables.is_empty() || !m.caching || t.nodes[k].xs.is_empty() {return m.evaluate(t,k,d,env)?}
-    let key="$d:$k"
+    let key="$d:$k:${m.path}"
     for label in m.freeVars(t,k) {
         if env.lookup(label) is .Some(v) {key.push(":$label=$v")}
     }
@@ -74,7 +74,10 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
         return cases
     }
     if op=="RecOp" || op=="SelfCall" {return m.recCall(t,k,d,env)?}
-    if op=="RecursiveFun" {return m.recFunction(t,k,d,env)?}
+    if (op=="FUN_APP" || op=="DOMAIN") && t.nodes[xs[0]].op=="RecursiveFun" {
+        return m.recProject(t,k,d,env)?
+    }
+    if op=="RecursiveFun" {return m.recProject(t,k,d,env)?}
     if op=="FUN_APP" && !m.tables.is_empty() && t.nodes[xs[0]].op=="Bound" {
         let name=t.nodes[xs[0]].text.clone()
         if env.lookup("self:$name") is .Some(frame) {
@@ -189,7 +192,10 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     if op=="IMPLIES" {
         let ante=truth(m.values(t,xs[0],d,env)?)?
         if ante=="false" {return bools("true")}
+        let previous=m.path.clone()
+        m.path=m.gate("and",previous,ante)
         let cons=truth(m.values(t,xs[1],d,env)?)?
+        m.path=previous
         return bools(m.gate("or",neg(ante),cons))
     }
     if op=="MkSeq" || op=="ApaFoldSeqLeft" || op=="ApaFoldSet" || op=="SelectSeq" {
@@ -314,7 +320,10 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
         let acc=if op=="AND" { "true" } else { "false" }
         for y in xs {
             if (op=="AND" && acc=="false") || (op=="OR" && acc=="true") { break }
+            let previous=m.path.clone()
+            m.path=m.gate("and",previous,if op=="AND" {acc} else {neg(acc)})
             let s=truth(m.values(t,y,d,env)?)?
+            m.path=previous
             acc=m.gate(if op=="AND" { "and" } else { "or" },acc,s)
         }
         return bools(acc)
@@ -481,6 +490,13 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
                 let path=m.gate("and",m.path,r.g)
                 if m.arrayRead(r.args[0],r.args[1],path)? is .Some(value) {
                     m.add(mut out,value,r.g)
+                    continue
+                }
+                if m.arrayRows(r.args[0],r.args[1],path)? is .Some(items) {
+                    for item in items {
+                        let g=m.gate("and",r.g,item.g)
+                        m.add(mut out,item.v,g)
+                    }
                     continue
                 }
             }

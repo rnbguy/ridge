@@ -293,7 +293,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         emitSource(o,tree)?
     };std.sys.Stdio.write_out("Types: $types\n")?;return 0 }
     if o.cmd=="tracee" {
-        let data=traceValues(t,o,std.sys.Fs.read_text(o.trace)?)?
+        let data=traceValues(t,o,types,std.sys.Fs.read_text(o.trace)?)?
         writeResult(o,"example.itf.json",data)?
         return 0
     }
@@ -452,7 +452,6 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             _=>fail Problem {why:a[j].clone()}
         }
     }
-    if o.maxErrors==0 || (o.maxErrors>1 && o.view=="") {fail Problem {why:"Configuration error: --max-error requires --view"}}
     if o.cmd!="transpile" && o.cmd!="simulate" && o.cmd!="parse" && o.cmd!="check" && o.cmd!="typecheck" && o.cmd!="fmt" && o.cmd!="ir" && o.cmd!="highlight" && o.cmd!="replay" { fail Problem {why:"Unknown command"} }
     o
 }

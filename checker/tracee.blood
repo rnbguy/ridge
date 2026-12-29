@@ -104,15 +104,17 @@ fn Encoder.traceValue(m:Encoder,values:Vec<Alt>)->str needs {Z3} fails {Problem,
     result
 }
 
-fn traceValues(t:Task,o:Options,source:str)->str needs {Z3} fails {std.json.Bad,std.Malformed,Problem,NotFound} {
+fn traceValues(t:Task,o:Options,types:str,source:str)->str needs {Z3} fails {std.json.Bad,std.Malformed,Problem,NotFound} {
     let names=o.prop.split(",")
     let keys=t.nodes[t.prop].xs.clone()
     if names.len()!=keys.len() {fail Problem {why:"Expected state expressions"}}
     let env=Map.new<str,u64>()
     let rows=Vec.new<str>()
-    let states=std.json.Cursor.new(source).field("states")?
+    let input=std.json.Cursor.new(source)
+    let states=input.field("states")?
     while states.next_elem()? is .Some(state) {
         let m=initEncoder()
+        m.typeInfo=types.clone()
         let current=Map.new<str,Vec<Alt>>()
         for v in t.vars {
             let x=m.pool.fromITF(state.field(v)?,96)?
@@ -130,7 +132,15 @@ fn traceValues(t:Task,o:Options,source:str)->str needs {Z3} fails {std.json.Bad,
     }
     if rows.is_empty() {fail Problem {why:"Empty trace"}}
     let variables=[std.json.encode(name) for name in names]
-    "{\"vars\":[${std.text.join(variables,",")}],\"states\":[${std.text.join(rows,",")}]}"
+    let prefix=""
+    if input.get_field("#meta")? is .Some(meta) {
+        if meta.get_field("loopStart")? is .Some(index) {
+            let start=index.as_i64()?
+            if start<0 || start.to_u64()>=rows.len()-1 {fail Problem {why:"Loop start outside prefix"}}
+            prefix="\"#meta\":{\"loopStart\":$start},"
+        }
+    }
+    "{$prefix\"vars\":[${std.text.join(variables,",")}],\"states\":[${std.text.join(rows,",")}]}"
 }
 test "ITF map keys and nested tuples retain their representation" {
     let m=initEncoder()

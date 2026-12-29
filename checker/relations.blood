@@ -253,7 +253,10 @@ fn Encoder.ltl(mut m:Encoder,t:Task,k:u64,pos:u64,start:u64,end:u64)->str fails 
     if e.op=="AND" || e.op=="OR" || e.op=="IMPLIES" {
         let result=if e.op=="AND" { "true" } else { "false" }
         for i in 0..xs.len() {
+            let previous=m.path.clone()
+            m.path=m.gate("and",previous,if e.op=="AND" {result} else {neg(result)})
             let part=m.ltl(t,xs[i],pos,start,end)?
+            m.path=previous
             if i==0 && e.op=="IMPLIES" { part=neg(part) }
             result=m.gate(if e.op=="AND" { "and" } else { "or" },result,part)
         }

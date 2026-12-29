@@ -5,13 +5,16 @@ namespace ridge
 struct RecTable {
     body:u64, binder:str, scope:Map<str,u64>,
     answers:Map<u64,Vec<Alt>> = Map.new<u64,Vec<Alt>>(),
-    active:Vec<u64> = [], members:Vec<Alt> = [], outer:str="true"
+    active:Vec<u64> = [], members:Vec<Alt> = [], outer:str="true", universe:str="", calls:u64=0
 }
 fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fails {Problem,NotFound} {
-    if m.tables[frame].answers.lookup(key) is .Some(done) {return done}
+    if m.tables[frame].universe=="" || m.path=="true" {
+        if m.tables[frame].answers.lookup(key) is .Some(done) {return done}
+    }
     if m.tables[frame].active.contains(key) {fail Problem {why:"Cyclic recursive function dependency"}}
-    if m.tables[frame].answers.len()>=4096 || m.tables[frame].active.len()>=32 {fail Problem {why:"Recursive function depth budget"}}
+    if m.tables[frame].calls>=4096 || m.tables[frame].active.len()>=32 {fail Problem {why:"Recursive function depth budget"}}
 
+    m.tables[frame].calls+=1
     let local=m.tables[frame].scope.clone()
     let binder=m.tables[frame].binder.clone()
     let body=m.tables[frame].body
@@ -22,7 +25,7 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     if (values.is_empty() && m.invalid=="false") || m.witnessOnly {
         fail Problem {why:"Unsupported expression: partial recursive function"}
     }
-    m.tables[frame].answers.insert(key,values.clone())
+    if m.tables[frame].universe=="" || m.path=="true" {m.tables[frame].answers.insert(key,values.clone())}
     values
 }
 // A symbolic read must hit a live representative. Evaluate its body
@@ -30,6 +33,18 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
 fn Encoder.recRead(mut m:Encoder,t:Task,frame:u64,arg:Alt,d:u64)->Vec<Alt> fails {Problem,NotFound} {
     let saved=m.path.clone()
     let active=m.gate("and",saved,arg.g)
+    let universe=m.tables[frame].universe.clone()
+    if universe!="" {
+        if m.pool.cells[arg.v].op!="Int" {fail Problem {why:"Unbounded symbolic recursive argument"}}
+        if universe=="Nat" && m.pool.int(arg.v)?<0 {
+            m.invalid=m.gate("or",m.invalid,active)
+            return []
+        }
+        m.path=active
+        let values=m.recEntry(t,frame,arg.v,d)?
+        m.path=saved
+        return values
+    }
     let hit="false"
     let out=Vec.new<Alt>()
     let members=m.tables[frame].members.clone()
@@ -56,63 +71,43 @@ fn Encoder.recRead(mut m:Encoder,t:Task,frame:u64,arg:Alt,d:u64)->Vec<Alt> fails
     m.invalid=m.gate("or",m.invalid,bad)
     out
 }
-fn Encoder.recFunction(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
-    let n=t.nodes[k].clone()
-    let ctor=t.nodes[n.xs[0]].clone()
-    if ctor.op!="FUN_CTOR" || ctor.xs.len()!=2 {fail Problem {why:"Invalid recursive function constructor"}}
-    let domains=m.values(t,ctor.xs[0],d,env)?
-    let results=Vec.new<Alt>()
-    for domain in domains {
-        let set=m.pool.cells[domain.v].clone()
-        if set.op!="Set" && set.op!="Family" {
-            fail Problem {why:"Unsupported expression: symbolic recursive domain"}
-        }
-        if set.xs.len()>2048 || m.tables.len()>=8 {fail Problem {why:"Recursive function domain budget"}}
-        let frame=m.tables.len()
-        let scope=env.clone()
-        scope.insert("self:${n.text}",frame)
-        let members=if set.op=="Family" || m.pool.hasTerm(domain.v) {m.representatives(domain.v)?} else {m.pool.items(domain.v)}
-        let saved=m.path.clone()
-        let outer=m.gate("and",saved,domain.g)
-        m.tables.push(RecTable {body:ctor.xs[1],binder:ctor.text.clone(),scope,members:members.clone(),outer:outer.clone()})
-        let rows:Vec<Row> = [Row {g:domain.g.clone()}]
-        for item in members {
-            let key=item.v
-            m.path=m.gate("and",outer,item.g)
-            let values=m.recEntry(t,frame,key,d)?
-            m.path=saved.clone()
-            if values.len()==1 && item.g=="true" {
-                for row in mut rows {
-                    row.args.push(key)
-                    row.args.push(values[0].v)
-                    row.g=m.gate("and",row.g,values[0].g)
-                }
-            } else {
-                if rows.len()*(values.len()+1)*(set.xs.len()+1)>65536 {fail Problem {why:"Recursive function alternative budget"}}
-                let more=Vec.new<Row>()
-                for row in rows {
-                    let skip=m.gate("and",row.g,neg(item.g))
-                    if skip!="false" {more.push(Row {g:skip,args:row.args.clone()})}
-                    let take=m.gate("and",row.g,item.g)
-                    for v in values {
-                        let g=m.gate("and",take,v.g)
-                        if g=="false" {continue}
-                        let args=row.args.clone()
-                        args.push(key);args.push(v.v)
-                        more.push(Row {args,g})
-                }}
-                rows=move more
+
+fn Encoder.recRows(mut m:Encoder,t:Task,frame:u64,d:u64,domain:Alt)->Vec<Row> fails {Problem,NotFound} {
+    let saved=m.path.clone()
+    let outer=m.tables[frame].outer.clone()
+    let members=m.tables[frame].members.clone()
+    let size=m.pool.cells[domain.v].xs.len()
+    let rows:Vec<Row> = [Row {g:domain.g.clone()}]
+    for item in members {
+        let key=item.v
+        m.path=m.gate("and",outer,item.g)
+        let values=m.recEntry(t,frame,key,d)?
+        m.path=saved.clone()
+        if values.len()==1 && item.g=="true" {
+            for row in mut rows {
+                row.args.push(key)
+                row.args.push(values[0].v)
+                row.g=m.gate("and",row.g,values[0].g)
             }
-        }
-        let _=m.tables.pop()?
-        for row in rows {
-            let value=m.pool.obj("Map",row.args)?
-            m.add(mut results,value,row.g)
+        } else {
+            if rows.len()*(values.len()+1)*(size+1)>65536 {fail Problem {why:"Recursive function alternative budget"}}
+            let more=Vec.new<Row>()
+            for row in rows {
+                let skip=m.gate("and",row.g,neg(item.g))
+                if skip!="false" {more.push(Row {g:skip,args:row.args.clone()})}
+                let take=m.gate("and",row.g,item.g)
+                for v in values {
+                    let g=m.gate("and",take,v.g)
+                    if g=="false" {continue}
+                    let args=row.args.clone()
+                    args.push(key);args.push(v.v)
+                    more.push(Row {args,g})
+            }}
+            rows=move more
         }
     }
-    results
+    rows
 }
-
 // A recursive operator shares the constructor evaluator. Its reachable
 // argument tuples define the portion of the graph needed by this call.
 fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
@@ -193,4 +188,64 @@ test "a repeated call at the same argument must fail" {
         Problem {why}=>why.contains("Cyclic"),_=>?
     }
     assert rejected
+}
+
+// Project a read or domain without constructing one map for each subset.
+// Finite domains still validate every live entry, including undemanded holes.
+// Infinite domains only unfold concrete calls reachable from a read.
+fn Encoder.recProject(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let useNode=t.nodes[k].clone()
+    let materialize=useNode.op=="RecursiveFun"
+    let n=if materialize {useNode.clone()} else {t.nodes[useNode.xs[0]].clone()}
+    let ctor=t.nodes[n.xs[0]].clone()
+    if ctor.op!="FUN_CTOR" || ctor.xs.len()!=2 {fail Problem {why:"Invalid recursive function constructor"}}
+    let source=t.nodes[ctor.xs[0]].clone()
+    let universe=if source.op=="Universe" {source.text.clone()} else {""}
+    let domainOnly=useNode.op=="DOMAIN"
+    if universe!="" && (materialize || domainOnly || (universe!="Int" && universe!="Nat")) {
+        fail Problem {why:"Infinite domain cannot be enumerated"}
+    }
+    let indices=if domainOnly || materialize {Vec.new<Alt>()} else {m.values(t,useNode.xs[1],d,env)?}
+    let domains:Vec<Alt>=if universe=="" {m.values(t,ctor.xs[0],d,env)?} else {[Alt {v:0}]}
+    let saved=m.path.clone()
+    let results=Vec.new<Alt>()
+    for domain in domains {
+        let members=Vec.new<Alt>()
+        if universe=="" {
+            let set=m.pool.cells[domain.v].clone()
+            if set.op!="Set" && set.op!="Family" {fail Problem {why:"Unsupported recursive domain"}}
+            if set.xs.len()>2048 {fail Problem {why:"Recursive function domain budget"}}
+            members=if set.op=="Family" || m.pool.hasTerm(domain.v) {m.representatives(domain.v)?} else {m.pool.items(domain.v)}
+        }
+        let frame=m.tables.len()
+        if frame>=8 {fail Problem {why:"Recursive function nesting budget"}}
+        let scope=env.clone()
+        scope.insert("self:${n.text}",frame)
+        let outer=m.gate("and",saved,domain.g)
+        m.tables.push(RecTable {body:ctor.xs[1],binder:ctor.text.clone(),scope,members:members.clone(),outer:outer.clone(),universe:universe.clone()})
+        if materialize {
+            for row in m.recRows(t,frame,d,domain)? {
+                let value=m.pool.obj("Map",row.args)?
+                m.add(mut results,value,row.g)
+            }
+            let _=m.tables.pop()?
+            continue
+        }
+        for item in members {
+            m.path=m.gate("and",outer,item.g)
+            let _=m.recEntry(t,frame,item.v,d)?
+        }
+        if domainOnly {m.add(mut results,domain.v,domain.g)}
+        for index in indices {
+            m.path=outer.clone()
+            let active=m.gate("and",domain.g,index.g)
+            for value in m.recRead(t,frame,index,d)? {
+                let g=m.gate("and",active,value.g)
+                m.add(mut results,value.v,g)
+            }
+        }
+        m.path=saved.clone()
+        let _=m.tables.pop()?
+    }
+    results
 }

@@ -19,3 +19,15 @@ MapFold	funArrays	5	2	validated
 MapGuard	oopsla19	5	0	validated
 MapGuard	arrays	5	0	validated
 MapGuard	funArrays	5	0	validated
+RecNat	oopsla19	5	3	validated
+RecNat	arrays	5	3	validated
+RecNat	funArrays	5	3	validated
+RecInt	oopsla19	5	3	validated
+RecInt	arrays	5	3	validated
+RecInt	funArrays	5	3	validated
+RecPrefix	oopsla19	5	0	validated
+RecPrefix	arrays	5	0	validated
+RecPrefix	funArrays	5	0	validated
+ArrayRows	oopsla19	5	0	validated
+ArrayRows	arrays	5	0	validated
+ArrayRows	funArrays	5	0	validated
