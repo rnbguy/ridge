@@ -1,3 +1,5 @@
+# Local toolchain may be a symlink in a linked worktree.
+/tools
 tools/
 runs/
 _ridge-out/
