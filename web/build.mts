@@ -54,20 +54,29 @@ const outputs = await Promise.all([
   }),
 ])
 await mkdir("specs", { recursive: true })
-await copyFile("../modules/Folds.tla", "specs/RidgeFolds.tla")
-await copyFile(
-  "../modules/__apalache_internal.tla",
-  "specs/__apalache_internal.tla",
-)
-for (const folder of [
-  "../examples",
-  "../corpus",
-  "../corpus/community",
-  "../quint/examples",
+// The offline worker only needs paired lessons and their import modules.
+const specs = new Map<string, string>([
+  ["RidgeFolds.tla", "../modules/Folds.tla"],
+  ["__apalache_internal.tla", "../modules/__apalache_internal.tla"],
+  ["Folds.tla", "../corpus/community/Folds.tla"],
+])
+for (const name of [
+  "Apalache",
+  "Variants",
+  "TwoPhaseTyped",
+  "TwoPhaseTyped_typedefs",
 ]) {
-  for (const f of await readdir(folder))
-    if (/\.(tla|qnt)$/.test(f)) await copyFile(folder + "/" + f, "specs/" + f)
+  specs.set(name + ".tla", "../corpus/" + name + ".tla")
 }
+const html = await readFile("index.html", "utf8")
+for (const [, name] of html.matchAll(
+  /<option\s+value="([a-z0-9_-]+)"\s+data-tla=/g,
+)) {
+  specs.set(name + ".tla", "../examples/" + name + ".tla")
+  specs.set(name + ".qnt", "../quint/examples/" + name + ".qnt")
+}
+if (!specs.has("countdown.tla")) throw Error("No default lesson")
+for (const [name, path] of specs) await copyFile(path, "specs/" + name)
 for (const ext of ["js", "wasm"])
   await copyFile(
     "node_modules/z3-solver/build/z3-built." + ext,
@@ -79,7 +88,16 @@ for (const output of outputs)
     const name = path.match(/^(.*?node_modules\/(?:@[^/]+\/)?[^/]+)/)?.[1]
     if (name) packages.add(name.replace(/^node_modules\//, ""))
   }
-let notices = await readFile("../corpus/community/LICENSE", "utf8")
+let notices = (
+  await Promise.all(
+    [
+      "../corpus/community/LICENSE",
+      "../modules/LICENSE",
+      "../modules/NOTICE",
+      "../corpus/LICENSE",
+    ].map((path) => readFile(path, "utf8")),
+  )
+).join("\n")
 for (const pkg of packages) {
   const dir = "node_modules/" + pkg
   const f = (await readdir(dir)).find((x) =>
@@ -117,9 +135,8 @@ const files = [
   "z3-built.js",
   "z3-built.wasm",
   "ridge.wasm",
-  ...(await readdir("specs"))
+  ...Array.from(specs.keys())
     .sort()
-    .filter((f) => /\.(tla|qnt)$/.test(f))
     .map((f) => "specs/" + f),
 ]
 const digest = createHash("sha256")

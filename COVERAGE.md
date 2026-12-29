@@ -37,4 +37,4 @@ This is an experimental Blood checker. A command matching a documented status ca
 
 ## Reference trees
 
-The VM has the Apalache source under tools/reference, sTLA+ under tools/stla-src, and their versions in SETUP.md. The TLA+ helper modules under modules/ include Apalache's rewired standard library. See the accompanying license and attribution.
+The full setup installs the Apalache source under tools/reference, sTLA+ under tools/stla-src, and their versions in SETUP.md. The TLA+ helper modules under modules/ include Apalache's rewired standard library. See the accompanying license and attribution.

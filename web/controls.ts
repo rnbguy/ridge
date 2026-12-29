@@ -13,13 +13,11 @@ export function controls() {
   function setTheme(mode: string) {
     if (!["auto", "light", "dark"].includes(mode)) mode = "auto"
     document.documentElement.dataset.colorMode = mode
-    const apply = () => {
-      document.documentElement.className =
-        mode === "dark" || (mode === "auto" && scheme.matches)
-          ? "cds--g100"
-          : "cds--white"
-    }
-    apply()
+
+    document.documentElement.className =
+      mode === "dark" || (mode === "auto" && scheme.matches)
+        ? "cds--g100"
+        : "cds--white"
     trigger.replaceChildren(
       icon(
         mode === "auto" ? "device-desktop" : mode === "dark" ? "moon" : "sun",
