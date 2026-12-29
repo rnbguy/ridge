@@ -1,5 +1,7 @@
 namespace ridge
 struct Options {
+    legacyRecords:bool=false,
+    inferMissing:bool=false,
     satThreads:u64=1,smtThreads:u64=1,workers:u64=1,portfolio:bool=false,
     representation:str="default",
     cli:Vec<str>=[],postOnly:bool=false,
@@ -259,6 +261,8 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     }
     if o.cmd=="fmt" { std.sys.Stdio.write_out(formatChecked(std.sys.Fs.read_text(o.file)?,output.stdout)?)?; return 0 }
     let tree=parse(output.stdout)?
+    tree.inferMissing=o.inferMissing
+    tree.legacyRecords=o.legacyRecords
     validateModule(tree)?
     if o.tuning!="" && !std.sys.Fs.exists(o.tuning)? {fail Problem {why:"Configuration error: tuning file not found"}}
     if o.config!="" && !std.sys.Fs.exists(o.config)? {fail Problem {why:"Configuration error: configuration not found"}}
@@ -269,6 +273,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         return 0
     }
     if o.cmd=="replay" { std.sys.Stdio.write_out(replay(tree,o)?)?;return 0 }
+    if o.debug {std.sys.Stdio.eprintln("Lowering module")}
     let t=prepare(tree,o)?
     let source=std.sys.Fs.read_text(o.file)?
     let extra=""
@@ -283,6 +288,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         }
     }
     let signatures=Map.new<str,str>()
+    if o.debug {std.sys.Stdio.eprintln("Inferring types for ${t.nodes.len()} nodes")}
     let types=try {inferModule(t,tree,source,extra,mut signatures)?} catch {
         Problem {why}=>{
             std.sys.Stdio.eprintln("Ridge: $why")
@@ -422,7 +428,8 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
         }
         if a[j]=="--ridge-at-depth" {o.atDepth=true;continue}
         if a[j]=="--exact-deadlock" {o.exact=true;continue}
-        if o.cmd=="parse" && (a[j]=="--features=rows" || a[j]=="--features=no-rows") {continue}
+        if a[j]=="--features=rows" || a[j]=="--features=no-rows" {o.legacyRecords=a[j]=="--features=no-rows";continue}
+        if a[j]=="--infer-missing" {o.inferMissing=true;continue}
         if a[j]=="--tuning-options=cvc5.smt.logic=QF_UFNIA" {
             o.logic="QF_UFNIA"
             o.foreignTuning=true

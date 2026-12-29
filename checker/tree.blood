@@ -2,7 +2,7 @@ namespace ridge
 
 // SANY references are UIDs, not positions. Node zero denotes a missing child.
 struct Node { tag: str, data: str = "", kids: Vec<u64> = [] }
-struct Tree { nodes: Vec<Node>, refs: Map<str,u64>, types: Map<str,str> = Map.new<str,str>(), width: u64 = 0, constant: str = "" }
+struct Tree { legacyRecords:bool=false, inferMissing:bool=false, nodes: Vec<Node>, refs: Map<str,u64>, types: Map<str,str> = Map.new<str,str>(), width: u64 = 0, constant: str = "" }
 fn Tree.child(t: Tree, id: u64, tag: str) -> u64 {
     for k in t.nodes[id].kids {
         if t.nodes[k].tag == tag { return k }

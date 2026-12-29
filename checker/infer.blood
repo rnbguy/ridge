@@ -324,8 +324,9 @@ fn Types.infer(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Problem,N
 fn Types.aliasesFrom(mut u:Types,text:str) {
     let parts=text.split("@typeAlias:")
     for j in 1..parts.len() {
-        let def=parts[j].split(";")[0].split("=")
-        if def.len()==2 { u.aliases.insert(def[0].trim().clone(),def[1].trim().clone()) }
+        let def=parts[j].split(";")[0]
+        let pos=def.find("=") ?? def.len()
+        if pos<def.len() { u.aliases.insert(def[0..pos].trim().clone(),def[pos+1..def.len()].trim().clone()) }
     }
 }
 fn checkTypes(t:Task,tree:Tree,source:str,extra:str)->str fails {Problem,NotFound} {
@@ -333,7 +334,7 @@ fn checkTypes(t:Task,tree:Tree,source:str,extra:str)->str fails {Problem,NotFoun
     inferModule(t,tree,source,extra,mut signatures)?
 }
 fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>)->str fails {Problem,NotFound} {
-    let u=Types {}
+    let u=Types {legacyRecords:tree.legacyRecords}
     let _=u.make("Int",[])
     let _=u.make("Bool",[])
     let _=u.make("Str",[])
@@ -351,6 +352,7 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
         if signature.starts_with("() =>") {u.generic=Map.new<str,u64>();let _=u.read(signature[5..signature.len()].trim(),48)?}
     }
     let lines=source.lines()
+    let inferred=Vec.new<str>()
     for uid in tree.refs.keys_view() {
         let k=tree.refs.get(uid)?
         if tree.nodes[k].tag!="OpDeclNode" || !tree.top(k) {continue}
@@ -366,8 +368,14 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
                 }
             }
         }
-        if n<2 || n>moduleLines.len() { fail Problem {why:"Missing type annotation for $v"} }
+        if n==0 || n>moduleLines.len() { fail Problem {why:"Missing type annotation for $v"} }
         let annotation=annotationAt(moduleLines,n-1)
+        if annotation=="" && tree.inferMissing && tree.value(k,"kind")=="3" {
+            let id=u.fresh()
+            u.named.insert(v.clone(),id)
+            inferred.push(v.clone())
+            continue
+        }
         if annotation=="" {fail Problem {why:"Missing @type for $v at line $n"}}
         u.generic=Map.new<str,u64>()
         let ty=try {u.read(annotation,48)?} catch {Problem {why}=>fail Problem {why:"$why at $declared.tla:$n ($v)"}}
@@ -381,6 +389,10 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
     for id in [t.init,t.step,t.prop] {
         let ty=u.infer(t,id,env)?
         u.unify(ty,1)?
+    }
+    for name in inferred {
+        let id=u.named.get(name)?
+        if !u.concrete(id) {fail Problem {why:"Missing @type for $name (inference left an open type)"}}
     }
     for key in u.declarations.keys_view() {
         let id=u.declarations.get(key)?

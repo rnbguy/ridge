@@ -4,6 +4,7 @@ namespace ridge
 struct Tail { id:u64, prefix:Vec<str> }
 struct Ty { tails:Vec<Tail>=[], tag:str, args:Vec<u64> = [], labels:Vec<str> = [], closed:bool=false }
 struct Types {
+    legacyRecords:bool=false,
     declarations:Map<str,u64> = Map.new<str,u64>(),
     ts:Vec<Ty> = [], links:Map<u64,u64> = Map.new<u64,u64>(),
     aliases:Map<str,str> = Map.new<str,str>(),
@@ -77,13 +78,13 @@ fn Types.unify(mut u:Types,a:u64,b:u64) fails { Problem } {
                 if y.labels[k]==x.labels[n] { u.unify(x.args[n],y.args[k])?; found=true }
             }
             if !found {
-                if x.closed { fail Problem {why:"Unexpected field or tag ${y.labels[k]}"} }
+                if x.closed && !(u.legacyRecords && x.tag=="Record") { fail Problem {why:"Unexpected field or tag ${y.labels[k]}"} }
                 u.ts[i].labels.push(y.labels[k].clone())
                 u.ts[i].args.push(y.args[k])
             }
         }
         if y.closed {
-            for label in x.labels { if !y.labels.contains(label) { fail Problem {why:"Missing field or tag $label"} } }
+            for label in x.labels { if !y.labels.contains(label) && !(u.legacyRecords && x.tag=="Record") { fail Problem {why:"Missing field or tag $label in ${y.labels} (expected ${x.labels})"} } }
             u.ts[i].closed=true
         }
         for tail in y.tails {u.ts[i].tails.push(tail.clone())}
@@ -118,8 +119,8 @@ fn splitType(s:str,sep:str)->Vec<str> {
         if !s.is_char_boundary(i) { continue }
         if depth==0 && s[i..s.len()].starts_with(sep) { parts.push(s[pos..i].trim().clone());pos=i+sep.len() }
         let c=s.byte(i)
-        if c==40 || c==123 || c==60 { depth+=1 }
-        if c==41 || c==125 || (c==62 && i>0 && s.byte(i-1)!=45 && s.byte(i-1)!=61) { depth-=1 }
+        if c==40 || c==123 || c==91 || c==60 { depth+=1 }
+        if c==41 || c==125 || c==93 || (c==62 && i>0 && s.byte(i-1)!=45 && s.byte(i-1)!=61) { depth-=1 }
     }
     parts.push(s[pos..s.len()].trim().clone())
     parts
@@ -174,7 +175,7 @@ fn Types.read(mut u:Types,s:str,fuel:u64)->u64 fails { Problem } {
         let arg=u.read(s[4..s.len()-1].trim(),fuel-1)?
         return u.make(s[0..3],[arg])
     }
-    if s.starts_with("{") && s.ends_with("}") {
+    if (s.starts_with("{") && s.ends_with("}")) || (s.starts_with("[") && s.ends_with("]")) {
         let ty=Ty {tag:"Record",closed:true}
         for field in splitType(s[1..s.len()-1],",") {
             let pair=splitType(field,":")
@@ -237,4 +238,31 @@ test "indexed Snowcat variables share bindings with short spellings" {
     assert b==u.read("a1",48)?
     assert b!=u.read("a27",48)?
     assert typeVariable("abc")==.None
+}
+
+fn Types.concrete(u:Types,id:u64)->bool {
+    let ty=u.get(id)
+    if ty.tag=="?" || ((ty.tag=="Record" || ty.tag=="Variant") && !ty.closed) {return false}
+    for arg in ty.args {if !u.concrete(arg) {return false}}
+    true
+}
+
+test "nested legacy records and arrows preserve field boundaries" {
+    let u=Types {}
+    u.aliasesFrom("@typeAlias: ITEM = [id: Int, tags: Set(Str)]; @typeAlias: F = (ITEM) => Bool;")
+    let rec=u.read("[items: Int -> ITEM, predicate: F]",48)?
+    assert u.render(rec)=="{items:(Int -> {id:Int,tags:Set(Str)}),predicate:Operator({id:Int,tags:Set(Str)},Bool)}"
+    assert u.concrete(rec)
+    let open=u.read("Set(a)",48)?
+    assert !u.concrete(open)
+}
+
+test "no-rows merges partial record shapes but keeps shared field constraints" {
+    let u=Types {legacyRecords:true}
+    let a=u.read("[tag: Str]",32)?
+    let b=u.read("[tag: Str, height: Int]",32)?
+    u.unify(a,b)?
+    assert u.render(a)=="{tag:Str,height:Int}"
+    let bad=u.read("[height: Bool]",32)?
+    assert try {u.unify(a,bad)?;false} catch {Problem {..}=>true}
 }
