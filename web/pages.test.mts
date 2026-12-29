@@ -10,6 +10,10 @@ try {
   await page.goto(process.env.PAGES_URL ?? "http://127.0.0.1:19826/ridge/")
   await page.waitForSelector("#trace:not([hidden])", { timeout: 60000 })
   assert(await page.evaluate(() => crossOriginIsolated))
+  const worker = await page.evaluate(
+    () => navigator.serviceWorker.controller?.scriptURL,
+  )
+  assert.match(worker ?? "", /offline\.js\?v=[0-9a-f]{20}$/)
   await page.click("#share")
   await page.waitForSelector("#copyLink:enabled")
   const link = await page.inputValue("#link")

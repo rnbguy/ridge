@@ -13,7 +13,9 @@ sw.addEventListener("install", (event) => {
     (async () => {
       const cache = await caches.open(cacheName)
       await cache.addAll(
-        [...assets].map((url) => new Request(url, { cache: "no-cache" })),
+        [...assets].map(
+          (url) => new Request(url + "?v=" + version, { cache: "no-cache" }),
+        ),
       )
     })(),
   )
@@ -33,13 +35,15 @@ sw.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return
   const url = new URL(event.request.url)
   url.hash = ""
+  if (url.search === "?v=" + version) url.search = ""
   if (url.href === sw.registration.scope) url.pathname += "index.html"
   if (!assets.has(url.href)) return
   event.respondWith(
     (async () => {
       const cache = await caches.open(cacheName)
       const original =
-        (await cache.match(url.href)) ?? (await fetch(event.request))
+        (await cache.match(url.href + "?v=" + version)) ??
+        (await fetch(event.request))
       if (!original.ok) return original
       const headers = new Headers(original.headers)
       headers.set("Cross-Origin-Opener-Policy", "same-origin")

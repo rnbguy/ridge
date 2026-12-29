@@ -478,9 +478,12 @@ async function launch() {
     "serviceWorker" in navigator &&
     (!crossOriginIsolated || !connection?.saveData)
   ) {
-    const registration = navigator.serviceWorker.register("./offline.js", {
-      scope: "./",
-    })
+    const registration = navigator.serviceWorker.register(
+      "./offline.js" + new URL(import.meta.url).search,
+      {
+        scope: "./",
+      },
+    )
     if (!crossOriginIsolated && !navigator.serviceWorker.controller) {
       status("Preparing local checker")
       try {

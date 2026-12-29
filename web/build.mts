@@ -141,13 +141,17 @@ const files = [
 ]
 const digest = createHash("sha256")
 for (const path of files) digest.update(path).update(await readFile(path))
+const revision = digest
+  .update(await readFile("offline.ts"))
+  .digest("hex")
+  .slice(0, 20)
 await build({
   ...common,
   entryPoints: ["offline.ts"],
   outfile: "dist/offline.js",
   format: "iife",
   define: {
-    version: JSON.stringify(digest.digest("hex")),
+    version: JSON.stringify(revision),
     files: JSON.stringify(files),
   },
 })
@@ -167,5 +171,13 @@ if (process.env.PAGES_DIR) {
     })
     await copyFile(name, root + "/" + name)
   }
+  // A fresh navigation must fetch the editor and worker for this deployment.
+  await writeFile(
+    root + "/index.html",
+    html.replaceAll(
+      /dist\/editor\.(js|css)"/g,
+      "dist/editor.$1?v=" + revision + '"',
+    ),
+  )
   await writeFile(root + "/.nojekyll", "")
 }
