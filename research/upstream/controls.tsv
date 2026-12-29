@@ -1,0 +1,10 @@
+MC_1_0_4	RidgeControl	1	control	tlc	validated
+MC_1_0_4	RidgeControl	1	control	stla	validated
+MC_IBCTokenTransfer	RidgeControl	1	control	tlc	validated
+MC_IBCTokenTransfer	RidgeControl	1	control	stla	validated
+MC_IBCCore	RidgeControl	1	control	tlc	validated
+MC_IBCCore	RidgeControl	1	control	stla	validated
+MC_SingleChain	RidgeControl	1	control	tlc	validated
+MC_SingleChain	RidgeControl	1	control	stla	validated
+MC_TwoChains	RidgeControl	1	control	tlc	validated
+MC_TwoChains	RidgeControl	1	control	stla	validated

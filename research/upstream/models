@@ -1,0 +1,9 @@
+sync tendermint-rs/docs/spec/fastsync/verification MC_1_0_4 CorrectBlocksInv 4
+lc tendermint-rs/docs/spec/lightclient/verification MC4_3_correct CorrectnessInv 3
+client ibc-rs/docs/spec/tla/client MC_SingleChain ICS02SingleChainInv 3
+transfer ibc-rs/docs/spec/tla/fungible-token-transfer MC_IBCTokenTransfer ICS20Inv 3
+core ibc-rs/docs/spec/tla/ibc-core MC_IBCCore IBCInv 3
+delay ibc-rs/docs/spec/tla/packet-delay MC_IBCPacketDelay Inv 3
+two ibc-rs/docs/spec/tla/client MC_TwoChains ICS02TwoChainsInv 3
+lc3 tendermint/spec/light-client/verification MC4_3_correct CorrectnessInv 3
+relay ibc-go/modules/apps/transfer/keeper/relay_model relay_tests TestSendTransferPassInv 3

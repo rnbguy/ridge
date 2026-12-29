@@ -2,7 +2,9 @@
 
 29 December 2026 · [Ridge alpha.2](https://github.com/rnbguy/ridge/tree/v0.1.0-alpha.2) · two vCPUs
 
-**Ridge returned no verdict on the nine original inputs.** Fast sync hit the time limit. The remaining eight failed before completing a check. A fast rejection earns no speedup.
+See the [current upstream suite](upstream/README.md) for updated results on the nine original inputs.
+
+**Ridge alpha.2 returned no verdict on the nine original inputs.** Fast sync hit the time limit. The remaining eight failed before completing a check. A fast rejection earns no speedup.
 
 ## Upstream cases
 

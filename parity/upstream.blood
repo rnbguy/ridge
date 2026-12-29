@@ -1,0 +1,113 @@
+namespace parity
+
+// A completed run needs both a successful exit and the requested verdict.
+// In particular, exit 12 alone can also mean empty Init.
+fn observed(code:u64,log:str,bound:str,prop:str)->str {
+    if code==124 {return "timeout"}
+    if code==0 {
+        if log.contains("No violation through $bound\n") || log.contains("Checker reports no error up to computation length $bound ") {return "bounded"}
+        if log.contains("Model checking completed. No error has been found.") && log.contains("0 states left on queue.") {return "exhausted"}
+    }
+    if code==12 && (log.contains("Violation at ") || log.contains("invariant 0 violated") || log.contains("Invariant $prop is violated")) {return "witness"}
+    "unresolved"
+}
+
+test "incomplete and vacuous runs cannot count as checks" {
+    assert observed(12,"No initial states satisfy Init.","3","Inv")=="unresolved"
+    assert observed(0,"No violation through 30\n","3","Inv")=="unresolved"
+    assert observed(124,"No violation through 3\n","3","Inv")=="timeout"
+    assert observed(0,"No violation through 3\n","3","Inv")=="bounded"
+}
+
+fn upstream(study:Study)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let root=study.root.clone()
+    let sources=study.manifest.clone()
+    let base=study.out.clone()
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? || !sources.starts_with("/") {return 2}
+    let data="$root/research/upstream"
+    let inputs=std.sys.Fs.read_text("$data/inputs.sha256")?
+    let failed=false
+    std.sys.Stdio.write_out("case\tengine\tbound\tstatus\tresult\twall_s\tuser_s\tsys_s\tpeak_KiB\n")?
+    for tool in study.engines.split(",") {
+        for entry in std.sys.Fs.read_text("$data/models")?.trim().lines() {
+            let p=entry.split(" ")
+            if p.len()!=5 {return 2}
+            let name=p[0].clone()
+            let folder=p[1].clone()
+            let model=p[2].clone()
+            let prop=p[3].clone()
+            let bound=p[4].clone()
+            let dir="$base/$name/$tool"
+            if tool!="ridge" && tool!="apalache" && tool!="tlc" && tool!="stla" {return 2}
+            std.sys.Fs.make_dir_all(dir)?
+            let sums=""
+            for line in inputs.trim().lines() {
+                let pair=line.split("  ")
+                if pair.len()!=2 {return 2}
+                if !pair[1].starts_with("$folder/") {continue}
+                let file=pair[1][folder.len()+1..pair[1].len()].clone()
+                if file.contains("/") || !file.ends_with(".tla") {return 2}
+                std.sys.write_text("$dir/$file",std.sys.Fs.read_text("$sources/$folder/$file")?)?
+                sums.push("${pair[0]}  $file\n")
+            }
+            std.sys.write_text("$dir/inputs.sha256",sums)?
+            if child(dir,["sha256sum","-c","inputs.sha256"],"inputs")?.status!=(.Code {code:0}) {return 2}
+            std.sys.write_text("$dir/$model.cfg","INIT Init\nNEXT Next\nINVARIANT $prop\n")?
+            let args:Vec<str>=["/usr/bin/time","-q","-o","stats","-f","%e\t%U\t%S\t%M","timeout","-k","2","20"]
+            if tool=="ridge" || tool=="stla" {args.push("prlimit");args.push("--as=3221225472")}
+            if tool=="tlc" || tool=="stla" {
+                if tool=="tlc" {
+                    for a in ["$root/tools/jre/bin/java","-Xmx1800m","-XX:ActiveProcessorCount=2","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"] {args.push(a.clone())}
+                } else {args.push("$root/tools/stla/stla");args.push("tlc")}
+                for a in ["-workers","1","-deadlock",model.clone()] {args.push(a.clone())}
+            } else {
+                args.push(if tool=="ridge" {study.bin.clone()} else {"$root/tools/apalache/bin/apalache-mc"})
+                args.push("check")
+                if tool=="ridge" {args.push("--infer-missing");args.push("--features=no-rows")}
+                for a in ["--inv=$prop","--length=$bound","$model.tla"] {args.push(a.clone())}
+            }
+            let run=child(dir,args,"check")?
+            let code=match run.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
+            let status=observed(code,run.stdout,bound,prop)
+            let stats=std.sys.Fs.read_text("$dir/stats")?.trim().clone()
+            std.sys.Stdio.write_out("$name\t$tool\t$bound\t$code\t$status\t$stats\n")?
+            let required=if tool=="ridge" {"bounded"} else {"exhausted"}
+            let expected:Vec<str>=["ridge/sync","ridge/core","ridge/transfer","ridge/client","ridge/two","stla/sync","tlc/sync","stla/transfer","stla/delay"]
+            if expected.contains("$tool/$name") && status!=required {failed=true}
+            if status=="witness" || code>=128 && code<192 {failed=true}
+        }
+    }
+    if failed {1} else {0}
+}
+
+// A deliberately false invariant exercises the same Init and Next as each
+// successful bounded run. Keep these separate from the original inputs.
+fn controls(root:str,bin:str,audit:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    let base="$audit/controls"
+    if !audit.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let manifest=""
+    for entry in ["sync MC_1_0_4","transfer MC_IBCTokenTransfer","core MC_IBCCore","client MC_SingleChain","two MC_TwoChains"] {
+        let name=entry.split(" ")[0].clone()
+        let model=entry.split(" ")[1].clone()
+        let dir="$base/$name"
+        let inputs="$audit/$name/ridge"
+        std.sys.Fs.make_dir_all(dir)?
+        for line in std.sys.Fs.read_text("$inputs/inputs.sha256")?.trim().lines() {
+            let file=line.split("  ")[1].clone()
+            if file.contains("/") || !file.ends_with(".tla") {return 2}
+            let src=std.sys.Fs.read_text("$inputs/$file")?
+            if file=="$model.tla" {
+                let predicate=if name=="sync" {"turn = \"Peers\""} else {"chainAstore.height = 1"}
+                let body=src.split("\n====")
+                if body.len()!=2 {return 2}
+                src="${body[0]}\nRidgeControl == $predicate\n====\n"
+            }
+            std.sys.write_text("$dir/$file",src)?
+        }
+        let run=child(dir,[bin.clone(),"check","--features=no-rows","--infer-missing","--length=1","--inv=RidgeControl","--out-dir=trace","$model.tla"],"check")?
+        if run.status!=(.Code {code:12}) || !run.stdout.contains("Violation at 1.") {return 1}
+        manifest.push("$dir\t$model\tRidgeControl\t1\tcontrol\t$dir/trace/violation.itf.json\n")
+    }
+    std.sys.write_text("$base/controls.tsv",manifest)?
+    protocolReplay(root,bin,"$base/controls.tsv")?
+}

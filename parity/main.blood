@@ -68,6 +68,8 @@ pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad
     provide {std.sys.Host} {
         let args=std.os.args()
         if args.len()==4 && args[0]=="protocol-replay" {return protocolReplay(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="controls" {return controls(args[1],args[2],args[3])?}
+        if args.len()==6 && args[0]=="upstream" {return upstream(Study {root:args[1].clone(),bin:args[2].clone(),out:args[3].clone(),manifest:args[4].clone(),engines:args[5].clone()})?}
         if args.len()==6 && args[0]=="protocols" {return protocols(Study {root:args[1].clone(),bin:args[2].clone(),out:args[3].clone(),manifest:args[4].clone(),engines:args[5].clone()})?}
         if args.len()==2 && args[0]=="signatures" {return signatures(args[1])?}
         if args.len()==1 && args[0]=="sorted" {return sortedOracle()?}

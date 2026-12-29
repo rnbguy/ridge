@@ -20,7 +20,8 @@ Run in order. A checked item records a specific acceptance test. A partial item 
    - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
-   - [ ] Reproduce the [Tendermint and IBC failures](research/informal-systems.md). Resolve exported operators across named and unnamed instances, parse nested record aliases, diagnose legacy annotations and isolate the fast-sync timeout before extending bounds.
+   - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay a deliberately false invariant on each of the five completed cases.
+   - [ ] Avoid enumerating the light-client and relay products. Preserve sequence correlations across packet-delay Append. Require a validated negative control before reporting new coverage.
    - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
    - [x] Check the 71 Snowcat statuses and 14 standalone documentation statuses. Add linked residual row, higher-order function and structural occurs tests.
    - [x] Export inferred nullary signatures and root body types. Compare the SquareRecord signature and SquareType rejection span with Snowcat.
