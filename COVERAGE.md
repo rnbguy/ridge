@@ -23,7 +23,7 @@ This is an experimental Blood checker. A command matching a documented status ca
 | 🟡 | Formatting and tooling | CLI fmt with annotation preservation checks, highlight, ir and replay. Formatting coverage and transformed TLA+ output differ. Web editing uses CodeMirror. |
 | 🔴 | Exact parity | InfDomFun has one semantic disagreement. Both formerly timed-out sorted postconditions now return bounded passes in Ridge. Apalache timed out. |
 | 🟡 | [RPC](rpc/README.md) | Five Shai unary endpoints, JSON-RPC Explorer snapshots and selected paths. Synchronous, loopback only. Replay-based exploration, scalar restrictions and incomplete protocol parity. |
-| 🟡 | Linux bundle | Single-file installation with first-run extraction. Includes native solvers, parser and RPC server. |
+| 🟡 | Native bundles | Linux x86-64, Linux ARM64 and Apple silicon. Single-file installation with first-run extraction. Includes native solvers, parser and RPC server. |
 | 🔴 | Full distribution | One-step test covers scalar postconditions and deadlocks. State-level ITF tracee preserves loop indices and evaluates typed enabledness. VMT transpile remains scalar. Config only supports statistics off. Full command parity remains open. Missing full tuning dictionary, output directory contract, diagnostics, complete encodings and full CLI help. |
 | 🔴 | Production validation | Need broader differential checks, exact type and trace validation, large models, clean-machine checks, resource isolation, failure injection, release signing and long-running stability tests. |
 
