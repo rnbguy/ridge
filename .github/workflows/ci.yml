@@ -1,0 +1,97 @@
+name: Ridge
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install pinned tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 lld-18
+          distribution/bootstrap.sh
+      - name: Test Blood workspace and build optimized bundle
+        run: |
+          source env.sh
+          blood check --frozen
+          blood lint --frozen
+          blood test ridge parity qcheck qtla qtrace qir qwasm bundle --engine vm --frozen
+          distribution/build.sh
+          export RIDGE_BIN="$PWD/runs/ridge"
+          blood test ridge_rpc --engine native --frozen
+          distribution/smoke.sh
+          distribution/guarded-matrix.sh
+          mkdir release
+          cp runs/ridge release/ridge-linux-x86_64
+          (cd release && sha256sum ridge-linux-x86_64 >SHA256SUMS)
+      - name: Build and verify static site
+        working-directory: web
+        run: |
+          source ../env.sh
+          npm ci
+          npm run build:wasm
+          PAGES_DIR=../runs/public/ridge npm run build
+          npx --no-install tsc -p tsconfig.tests.json
+          npx --no-install playwright-core install --with-deps --only-shell chromium
+          python3 -m http.server 19826 --bind 127.0.0.1 --directory ../runs/public >../runs/http.log 2>&1 &
+          trap 'kill "$!"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:19826/ridge/ >/dev/null
+          node pages.test.mts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ridge-linux-x86_64
+          path: release/
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: runs/public/ridge
+
+  pages:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ridge-linux-x86_64
+      - name: Publish alpha binary and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          chmod +x ridge-linux-x86_64
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --notes "Experimental Linux x86-64 build. Verify the checksum, then run chmod +x ridge-linux-x86_64. See COVERAGE.md for supported features and limits." ridge-linux-x86_64 SHA256SUMS

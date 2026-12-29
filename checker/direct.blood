@@ -1,0 +1,242 @@
+namespace ridge
+
+// Translate scalar task nodes directly. Nondeterministic parameters have
+// one symbol per frame, constrained by UNCHANGED like the other state cells.
+fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"SMT term depth"}}
+    let n=t.nodes[k].clone()
+    let op=n.op.clone()
+    let xs=n.xs.clone()
+    if op=="Str" {return "$k"}
+    if op=="Int" {return n.text.clone()}
+    if op=="TRUE" {return "true"}
+    if op=="FALSE" {return "false"}
+    if op=="Var" {
+        if !t.vars.contains(n.text) {fail Unsupported {why:"Free variable"}}
+        let name=n.text.clone()
+        return "v_${name}_$d"
+    }
+    if op=="Bound" {let label=n.text.clone();return "b_$label"}
+    if op=="Power" {
+        let exponent=t.natural(xs[1],fuel-1)?
+        if exponent>1024 {fail Unsupported {why:"Exponent too large"}}
+        let base=t.smt(xs[0],d,fuel-1)?
+        if exponent==0 {return "1"}
+        let factors=Vec.new<str>()
+        for j in 0..exponent {factors.push(base.clone())}
+        return "(* ${std.text.join(factors," ")})"
+    }
+    if op=="Len" && t.nodes[xs[0]].op=="Var" {return "(select ${t.smt(xs[0],d,fuel-1)?} 0)"}
+    if op=="FUN_APP" {
+        if t.nodes[xs[0]].op=="Var" {
+            let at=t.smt(xs[1],d,fuel-1)?
+            let seq=t.smt(xs[0],d,fuel-1)?
+            return "(select $seq (ite (= $at 0) (- 1) $at))"
+        }
+        let index=t.natural(xs[1],fuel-1)?
+        return t.project(xs[0],index,d,fuel-1)?
+    }
+    if (op=="EQ" || op=="NE") && t.nodes[xs[1]].op=="SET_ENUM" && t.nodes[xs[1]].xs.is_empty() && t.nodes[xs[0]].op=="SET_FILTER" {
+        let filter=t.nodes[xs[0]].clone()
+        let guard=t.domainGuard("idx",xs[0],d,fuel-1)?
+        let any=if t.indexLimit(filter.xs[0]) is .Some(limit) {instances(limit,"idx",guard,true)?} else {"(exists ((idx Int)) $guard)"}
+        return if op=="NE" {any} else {neg(any)}
+    }
+    if op=="PRIME" {return t.smt(xs[0],d+1,fuel-1)?}
+    if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1)?)}
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let v=t.smt(xs[0],d,fuel-1)?
+        let pred=t.domainGuard(v,xs[1],d,fuel-1)?
+        if op=="SET_NOT_IN" {return neg(pred)}
+        return pred
+    }
+    if op=="EXISTS3" || op=="FORALL3" {
+        if n.text.contains(":") {fail Unsupported {why:"Tuple quantifier"}}
+        let label=n.text.clone()
+        let symbol="b_$label"
+        let guard=t.domainGuard(symbol,xs[0],d,fuel-1)?
+        let body=t.smt(xs[1],d,fuel-1)?
+        if t.indexLimit(xs[0]) is .Some(limit) {
+            if op=="EXISTS3" {return instances(limit,symbol,"(and $guard $body)",true)?}
+            return instances(limit,symbol,"(=> $guard $body)",false)?
+        }
+        if op=="EXISTS3" {return "(exists (($symbol Int)) (and $guard $body))"}
+        return "(forall (($symbol Int)) (=> $guard $body))"
+    }
+    if op=="EQ" && t.nodes[xs[1]].op=="Gen" && (t.nodes[xs[0]].op=="Var" || t.nodes[xs[0]].op=="PRIME") {
+        fail Unsupported {why:"Generator requires an assignment"}
+    }
+    if op=="MOD" || op=="Divide" {
+        if !t.positiveDivisor(xs[1]) {fail Unsupported {why:"Nonliteral divisor"}}
+    }
+    let symbol=match op {
+        "EQ"|"EQUIV"=>"=", "NE"=>"distinct", "AND"=>"and", "OR"=>"or", "NOT"=>"not",
+        "IMPLIES"=>"=>", "PLUS"=>"+", "MINUS"|"Negate"=>"-", "MULT"=>"*", "MOD"=>"mod",
+        "Divide"=>"div", "LT"=>"<", "GT"=>">", "GE"=>">=", "LE"=>"<=", "IF"=>"ite",
+        _=>fail Unsupported {why:op.clone()}
+    }
+    if xs.is_empty() && op=="AND" {return "true"}
+    if xs.is_empty() && op=="OR" {return "false"}
+    let parts=Vec.new<str>()
+    for y in xs {parts.push(t.smt(y,d,fuel-1)?)}
+    let inner=std.text.join(parts," ")
+    "($symbol $inner)"
+}
+
+fn Task.domainGuard(t:Task,v:str,id:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"SMT term depth"}}
+    let n=t.nodes[id].clone()
+    if n.op=="DOMAIN" && t.nodes[n.xs[0]].op=="Var" {
+        let seq=t.smt(n.xs[0],d,fuel-1)?
+        return "(and (<= 1 $v) (<= $v (select $seq 0)))"
+    }
+    if n.op=="Universe" {return if n.text=="Nat" {"(>= $v 0)"} else {"true"}}
+    if n.op=="SET_FILTER" {
+        if n.text.contains(":") {fail Unsupported {why:"Tuple filter"}}
+        let domain=t.domainGuard(v,n.xs[0],d,fuel-1)?
+        let label=n.text.clone()
+        let body=t.smt(n.xs[1],d,fuel-1)?
+        return "(and $domain (let ((b_$label $v)) $body))"
+    }
+    if n.op=="INT_RANGE" {
+        let lo=t.smt(n.xs[0],d,fuel-1)?
+        let hi=t.smt(n.xs[1],d,fuel-1)?
+        return "(and (<= $lo $v) (<= $v $hi))"
+    }
+    if n.op=="SET_ENUM" {
+        let pred="(or false"
+        for y in n.xs {
+            if t.nodes[y].op!="Int" {fail Unsupported {why:"Expected literal integer set"}}
+            let item=t.nodes[y].text.clone()
+            pred.push(" (= $v $item)")
+        }
+        pred.push(")")
+        return pred
+    }
+    fail Unsupported {why:"Not an integer domain"}
+}
+
+fn direct(t:Task,sorts:Vec<str>)->Program fails {Unsupported} {
+    if sorts.contains("Seq(Int)") {
+        for node in t.nodes {
+            if node.op=="EQ" || node.op=="NE" {
+                for j in 0..sorts.len() {
+                    if sorts[j]=="Seq(Int)" && t.nodes[node.xs[0]].op=="Var" && t.nodes[node.xs[0]].text==t.vars[j] && t.nodes[node.xs[1]].op!="Gen" {fail Unsupported {why:"Sequence equality"}}
+                }
+            }
+        }
+    }
+    let frames=Vec.new<ScalarFrame>()
+    let parts=Vec.new<u64>()
+    initParts(t,t.init,mut parts)
+    let prefix="(and true"
+    let width=0u64
+    let generated=Vec.new<str>()
+    for k in parts {
+        let n=t.nodes[k].clone()
+        if n.op=="EQ" && t.nodes[n.xs[0]].op=="Var" && t.nodes[n.xs[1]].op=="Gen" {
+            let name=t.nodes[n.xs[0]].text.clone()
+            let size=t.natural(t.nodes[n.xs[1]].xs[0],100)?
+            for i in 0..t.vars.len() {
+                if t.vars[i]!=name {continue}
+                if sorts[i]=="Seq(Int)" {
+                    if size>4096 {fail Unsupported {why:"Sequence bound too large"}}
+                    if size>width {width=size}
+                    generated.push(name.clone())
+                    prefix.push(" (<= 0 (select v_${name}_0 0)) (<= (select v_${name}_0 0) $size)")
+                } else if sorts[i]!="Int" && sorts[i]!="Bool" {fail Unsupported {why:"Generator type"}}
+            }
+        } else {prefix.push(" ${t.smt(k,0,180)?}")}
+    }
+    prefix.push(")")
+    for i in 0..sorts.len() {
+        if sorts[i]=="Seq(Int)" && (!generated.contains(t.vars[i]) || !t.fixedInput(t.step,t.vars[i])) {fail Unsupported {why:"Need generated sequence"}}
+    }
+    for d in 0..=t.bound {
+        let rel=t.smt(t.step,d,180)?
+        let prop=if t.temporal {t.lasso(d,sorts)?} else if actionProperty(t,t.prop) {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
+        let names=Vec.new<str>()
+        for j in 0..t.vars.len() {
+            let v=t.vars[j].clone()
+            let ty=if sorts[j]=="Seq(Int)" {"(Array Int Int)"} else if sorts[j]=="Str" {"Int"} else {sorts[j].clone()}
+            let step=d+1
+            names.push("(v_${v}_$step $ty)")
+        }
+        let bound=std.text.join(names," ")
+        frames.push(ScalarFrame {extend:"(assert $prefix)",bad:"(assert (not $prop))",deadlock:"(assert (not (exists ($bound) $rel)))"})
+        prefix=rel
+    }
+    Program {vars:t.vars.clone(),sorts:sorts.clone(),width,constant:"",frames}
+}
+
+fn Task.lasso(t:Task,end:u64,sorts:Vec<str>)->str fails {Unsupported} {
+    let clauses=Vec.new<str>()
+    for start in 0..end {
+        let equal=Vec.new<str>()
+        for v in t.vars {equal.push("(= v_${v}_$start v_${v}_$end)")}
+        let same=std.text.join(equal," ")
+        let prop=t.atTime(t.prop,0,start,end,sorts,128)?
+        clauses.push("(=> (and $same) $prop)")
+    }
+    if clauses.is_empty() {return "true"}
+    "(and ${std.text.join(clauses," ")})"
+}
+
+fn Task.atTime(t:Task,k:u64,pos:u64,start:u64,end:u64,sorts:Vec<str>,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Temporal formula depth"}}
+    let n=t.nodes[k].clone()
+    let op=n.op.clone()
+    let xs=n.xs.clone()
+    if op=="WeakFair" || op=="StrongFair" {
+        // ENABLED quantifies fresh successors, independent of the actual edge.
+        let join=if op=="WeakFair" {"or"} else {"and"}
+        let disabled="($join"
+        let taken="(or"
+        for j in start..end {
+            let action=t.smt(xs[1],j,fuel-1)?
+            let changed=t.changedAt(xs[0],j,fuel-1)?
+            let edge="(and $action $changed)"
+            let names=Vec.new<str>()
+            for i in 0..sorts.len() {
+                if sorts[i]!="Int" && sorts[i]!="Bool" {fail Unsupported {why:"Fairness requires integer or Boolean state"}}
+                names.push("(v_${t.vars[i]}_${j+1} ${sorts[i]})")
+            }
+            disabled.push(" (not (exists (${std.text.join(names," ")}) $edge))")
+            taken.push(" $edge")
+        }
+        return "(or $taken) $disabled))"
+    }
+    if op=="EVENTUALLY" || op=="GLOBALLY" {
+        if t.nodes[xs[0]].op==op {return t.atTime(xs[0],pos,start,end,sorts,fuel-1)?}
+        let fromPos=if pos<start {pos} else {start}
+        let join=if op=="GLOBALLY" {"and"} else {"or"}
+        let parts=Vec.new<str>()
+        for j in fromPos..end {
+            parts.push(t.atTime(xs[0],j,start,end,sorts,fuel-1)?)
+        }
+        return "($join ${std.text.join(parts," ")})"
+    }
+    if op=="STUTTER" || op=="NO_STUTTER" {
+        let action=t.smt(xs[0],pos,fuel-1)?
+        let changed=t.changedAt(xs[1],pos,fuel-1)?
+        if op=="STUTTER" {return "(or $action (not $changed))"}
+        return "(and $action $changed)"
+    }
+    let join=match op {"AND"=>"and","OR"=>"or","IMPLIES"=>"=>","NOT"=>"not","EQUIV"=>"=",_=>""}
+    if join=="" {return t.smt(k,pos,fuel-1)?}
+    let parts=Vec.new<str>()
+    for y in xs {parts.push(t.atTime(y,pos,start,end,sorts,fuel-1)?)}
+    "($join ${std.text.join(parts," ")})"
+}
+
+fn Task.changedAt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Subscript depth"}}
+    if t.nodes[k].op=="TUPLE" {
+        let any="(or false"
+        for x in t.nodes[k].xs {any.push(" ${t.changedAt(x,d,fuel-1)?}")}
+        return "$any)"
+    }
+    let before=t.smt(k,d,fuel-1)?
+    let after=t.smt(k,d+1,fuel-1)?
+    "(distinct $before $after)"
+}

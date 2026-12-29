@@ -1,0 +1,9 @@
+namespace qwasm
+@export("process_json")
+pub fn process_json(data: [u8], mut dest: [u8]) -> u64 {
+    let s = qcheck.handle(data)
+    if dest.len() >= s.len() {
+        for i in 0..s.len() { dest[i] = s.byte(i) }
+    }
+    s.len()
+}

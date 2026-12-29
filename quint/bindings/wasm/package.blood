@@ -1,0 +1,1 @@
+Package { name: "qwasm", ffi: Ffi { symbols: ["process_json"] }, deps: [Dep { name: "qcheck" }] }

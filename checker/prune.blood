@@ -1,0 +1,46 @@
+namespace ridge
+
+// Remove only alternatives proved unreachable at this prefix. Batch the
+// assumptions so the solver can reuse its learned clauses across candidates.
+fn Encoder.prune(mut m:Encoder,t:Task,d:u64,ctx:u64)->bool needs {Z3} fails {Problem,std.Malformed,NotFound} {
+    let changed=false
+    for v in t.vars {
+        let options=m.states[d].get(v)?
+        if options.len()<2 || options.len()>256 {continue}
+        let queryText=""
+        for a in options {queryText.push("(push 1)\n(assert ${a.g})\n(check-sat)\n(pop 1)\n")}
+        let answers=query(ctx,queryText)?.trim().lines()
+        if answers.len()!=options.len() {fail Problem {why:"Invalid reachability response"}}
+        let keep=Vec.new<Alt>()
+        for i in 0..answers.len() {
+            if answers[i].trim()!="unsat" {keep.push(options[i].clone())}
+        }
+        if keep.len()<options.len() {
+            changed=true
+            m.states[d].insert(v.clone(),move keep)
+        }
+    }
+    changed
+}
+
+// For path generation only, commit to a satisfying prefix. A failed
+// extension is inconclusive and must never establish a safety property.
+fn Encoder.pin(mut m:Encoder,t:Task,d:u64,ctx:u64)->str needs {Z3} fails {Problem,std.Malformed} {
+    let names=Vec.new<str>()
+    for v in t.vars {names.push("v_${v}_$d")}
+    let raw=query(ctx,"(get-value (${std.text.join(names," ")}))")?
+    let words=raw.replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let vals:Vec<str>=[s.clone() for s in words if s!=""]
+    let block=""
+    for j in 0..t.vars.len() {
+        let v=t.vars[j].clone()
+        if 2*j+1>=vals.len() || vals[2*j]!=names[j] {fail Problem {why:"Bad path model"}}
+        let literal=vals[2*j+1].clone()
+        let id=std.num.parse_u64_radix(literal.replace("#x",""),16) ?? fail Problem {why:"Bad cell id"}
+        if id>=m.pool.cells.len() {fail Problem {why:"Unknown path value"}}
+        let one:Vec<Alt>=[Alt {v:id}]
+        m.states[d].insert(v,move one)
+        block.push("(assert (= ${names[j]} $literal))\n")
+    }
+    block
+}

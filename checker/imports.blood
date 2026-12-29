@@ -1,0 +1,31 @@
+namespace ridge
+
+// Operator schemes for the standard TLC module distributed with SANY.
+// Parse them using the same type grammar as user annotations.
+fn tlcScheme(name:str)->str {
+    match name {
+        ":>"=>"(a,b) => (a -> b)",
+        "@@"=>"((a -> b),(a -> b)) => (a -> b)",
+        "Any"=>"() => a",
+        "Assert"=>"(Bool,Str) => Bool",
+        "JavaTime"=>"() => Int",
+        "Permutations"=>"Set(a) => Set(a -> a)",
+        "Print"=>"(a,b) => b",
+        "PrintT"=>"a => Bool",
+        "RandomElement"=>"Set(a) => a",
+        "SortSeq"=>"(Seq(a),(a,a) => Bool) => (Int -> a)",
+        "TLCEval"=>"a => a",
+        "TLCGet"=>"a => b",
+        "TLCSet"=>"(a,b) => Bool",
+        "ToString"=>"a => Str",
+        _=>""
+    }
+}
+
+test "TLC schemes preserve permutation and comparison parameter types" {
+    let u=Types {}
+    let perm=u.read(tlcScheme("Permutations"),48)?
+    assert u.irTag(perm)=="((Set(a0)) => Set((a0 -> a0)))"
+    let sort=u.read(tlcScheme("SortSeq"),48)?
+    assert u.irTag(sort)=="((Seq(a0), ((a0, a0) => Bool)) => (Int -> a0))"
+}

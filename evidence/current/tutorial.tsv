@@ -1,0 +1,21 @@
+id	apalache	command
+1	0	check BinSearch0.tla
+2	0	check BinSearch1.tla
+3	255	check BinSearch2.tla
+4	0	check MC2_8.tla
+5	12	check --inv=ReturnValueIsCorrect MC3_8.tla
+6	0	check --inv=Postcondition MC3_8.tla
+7	0	check --inv=Postcondition MC4_8.tla
+8	0	check --inv=Postcondition --write-intermediate=1 --run-dir=out MC4_8.tla
+9	12	check --cinit=ConstInit --inv=Postcondition MC5_8.tla
+10	12	check --cinit=ConstInit --inv=Postcondition MC5_8.tla
+11	124	check --cinit=ConstInit --inv=PostconditionSorted MC5_8.tla
+12	124	check --cinit=ConstInit --inv=Termination MC6_8.tla
+13	124	check --cinit=ConstInit --inv=PostconditionSorted MC7_8.tla
+14	12	check --cinit=ConstInit --inv=Progress MC7_8.tla
+15	124	check --cinit=ConstInit --inv=Termination MC7_8.tla
+16	12	check --cinit=ConstInit --inv=InBounds MC8_8.tla
+17	124	check --cinit=ConstInit --inv=InBounds MC9_8.tla
+18	124	check --cinit=ConstInit --inv=Progress MC9_8.tla
+19	124	check --cinit=ConstInit --inv=Termination MC9_8.tla
+20	124	check --cinit=ConstInit --inv=PostconditionSorted MC9_8.tla

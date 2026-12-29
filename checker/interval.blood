@@ -1,0 +1,57 @@
+namespace ridge
+// For a nondecreasing integer sequence, elements equal to a fixed key form
+// an interval [lo, hi). Every concrete bad path therefore satisfies these
+// constraints. The converse is unnecessary: SAT always retries the full query.
+fn Task.expect(t:Task,k:u64,op:str,arity:u64)->Vec<u64> fails {Unsupported} {
+    let n=t.nodes[k].clone()
+    if n.op!=op || n.xs.len()!=arity {fail Unsupported {why:"Shape"}}
+    n.xs.clone()
+}
+fn Task.closedIndex(t:Task,k:u64,fuel:u64)->bool {
+    if fuel==0 {return false}
+    let n=t.nodes[k].clone()
+    if n.op=="Bound" || n.op=="PRIME" || n.op=="UNCHANGED" {return false}
+    for x in n.xs {if !t.closedIndex(x,fuel-1) {return false}}
+    true
+}
+fn Task.intervalBad(t:Task,d:u64,p:Program)->str fails {Unsupported} {
+    if t.temporal || !p.sorts.contains("Seq(Int)") {return ""}
+    let goal=t.expect(t.prop,"AND",1)?
+    let implication=t.expect(goal[0],"IMPLIES",2)?
+    let disj=t.expect(implication[1],"OR",2)?
+    let negated=t.expect(disj[0],"NOT",1)?
+    let sorted=t.expect(negated[0],"FORALL3",2)?
+    let domain=t.expect(sorted[0],"DOMAIN",1)?
+    let seq=domain[0]
+    if t.nodes[seq].op!="Var" || !t.fixedInput(t.step,t.nodes[seq].text) {return ""}
+    let body=t.expect(sorted[1],"IMPLIES",2)?
+    let guard=t.expect(body[0],"SET_IN",2)?
+    let successor=t.expect(guard[0],"PLUS",2)?
+    let i=successor[0]
+    let one=t.nodes[successor[1]].clone()
+    if guard[1]!=sorted[0] || one.op!="Int" || one.text!="1" || t.nodes[i].op!="Bound" || t.nodes[i].text!=t.nodes[negated[0]].text {return ""}
+    let cmp=t.expect(body[1],"LE",2)?
+    if t.expect(cmp[0],"FUN_APP",2)?!=[seq,i] || t.expect(cmp[1],"FUN_APP",2)?!=[seq,guard[0]] {return ""}
+    let branch=t.expect(disj[1],"IF",3)?
+    let nonempty=t.expect(branch[0],"NE",2)?
+    let _=t.expect(nonempty[1],"SET_ENUM",0)?
+    let filter=t.expect(nonempty[0],"SET_FILTER",2)?
+    let predicate=t.expect(filter[1],"EQ",2)?
+    let read=t.expect(predicate[0],"FUN_APP",2)?
+    let hit=t.expect(branch[1],"SET_IN",2)?
+    if hit[1]!=nonempty[0] || filter[0]!=sorted[0] || read[0]!=seq || t.nodes[read[1]].op!="Bound" || t.nodes[read[1]].text!=t.nodes[nonempty[0]].text || !t.closedIndex(predicate[1],80) {return ""}
+    let array=t.smt(seq,d,120)?
+    let key=t.smt(predicate[1],d,120)?
+    let result=t.smt(hit[0],d,120)?
+    let inactive=t.smt(branch[2],d,120)?
+    let active=t.smt(implication[0],d,120)?
+    let query="(declare-const cutL Int) (declare-const cutR Int) (assert (and $active (<= 1 cutL) (<= cutL cutR) (<= cutR (+ 1 (select $array 0))) (ite (< cutL cutR) (or (< $result cutL) (>= $result cutR)) (not $inactive))))"
+    for n in t.nodes {
+        if n.op!="FUN_APP" || n.xs[0]!=seq || !t.closedIndex(n.xs[1],80) {continue}
+        for j in 0..=d {
+            let at=t.smt(n.xs[1],j,120)?
+            query.push("\n(assert (let ((idx $at)) (=> (and (<= 1 idx) (<= idx (select $array 0))) (let ((value (select $array idx))) (ite (< idx cutL) (< value $key) (ite (< idx cutR) (= value $key) (> value $key)))))))")
+        }
+    }
+    query
+}

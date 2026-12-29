@@ -1,0 +1,340 @@
+namespace ridge
+@derive(Show)
+struct Unsupported { why: str }
+@derive(std.Json)
+struct ScalarFrame { extend: str, bad: str, deadlock: str }
+@derive(std.Json)
+struct Program { vars: Vec<str>, sorts: Vec<str>, width: u64, constant: str, frames: Vec<ScalarFrame> }
+
+fn Tree.definition(t: Tree, name: str) -> u64 fails { Unsupported, NotFound } {
+    let root = t.value(1,"RootModule")
+    for id in t.refs.keys_view() {
+        let k = t.refs.get(id)?
+        if t.nodes[k].tag == "UserDefinedOpKind" && t.value(k,"uniquename") == name && t.value(t.child(k,"location"),"filename") == root {
+            return t.first(t.child(k,"body"))
+        }
+    }
+    fail Unsupported { why: "Missing definition $name" }
+}
+fn Tree.name(t: Tree, id: u64) -> str fails { NotFound } {
+    t.value(t.op(id)?,"uniquename")
+}
+fn Tree.expr(t: Tree, id: u64, d: u64, env: Map<u64,str>, fuel: u64) -> str fails { Unsupported, NotFound } {
+    if fuel == 0 { fail Unsupported { why: "Recursive or too deep" } }
+    if t.nodes[id].tag == "NumeralNode" { return t.value(id,"IntValue") }
+    if t.nodes[id].tag != "OpApplNode" { fail Unsupported { why: t.nodes[id].tag.clone() } }
+    let k = t.op(id)?
+    let name = t.value(k,"uniquename")
+    let kind = t.nodes[k].tag.clone()
+    if kind == "OpDeclNode" && t.value(k,"kind") == "3" { return "v_${name}_$d" }
+    if kind == "OpDeclNode" && name == t.constant { return "(bvnot (_ bv0 ${t.width}))" }
+    if kind == "FormalParamNode" { return env.get(k)? }
+    let args = t.child(id,"operands")
+    let n = t.nodes[args].kids.len()
+    let x = t.first(args)
+    if name == "'" { return t.expr(x,d+1,env,fuel-1)? }
+    let w = t.width
+    if name == "$$BoundedExists" || name == "$$BoundedForall" {
+        if w==0 {
+            let scope=env.clone()
+            let binders=Vec.new<str>()
+            let constraints=Vec.new<str>()
+            for b in t.nodes[t.child(id,"boundSymbols")].kids {
+                let parts=t.nodes[b].kids.clone()
+                let domain=parts[parts.len()-1]
+                let bounds=t.nodes[t.child(domain,"operands")].kids.clone()
+                let op=t.name(domain)?
+                for j in 0..parts.len()-1 {
+                    let key=t.refs.get(t.value(parts[j],"UID"))?
+                    let sym="b_$key"
+                    scope.insert(key,sym.clone())
+                    binders.push("($sym Int)")
+                    if op=="Nat" {constraints.push("(>= $sym 0)")}
+                    else if op==".." && bounds.len()==2 {
+                        let lo=t.expr(bounds[0],d,env,fuel-1)?
+                        let hi=t.expr(bounds[1],d,env,fuel-1)?
+                        constraints.push("(and (<= $lo $sym) (<= $sym $hi))")
+                    } else if op!="Int" {fail Unsupported {why:"Unknown quantifier domain"}}
+                }
+            }
+            if binders.is_empty() {fail Unsupported {why:"Empty binder"}}
+            let body=t.expr(x,d,scope,fuel-1)?
+            let guard="(and true ${std.text.join(constraints," ")})"
+            let bound=std.text.join(binders," ")
+            if name=="$$BoundedExists" {return "(exists ($bound) (and $guard $body))"}
+            return "(forall ($bound) (=> $guard $body))"
+        }
+        let b = t.first(t.child(id,"boundSymbols"))
+        let param = t.refs.get(t.value(t.first(b),"UID"))?
+        let domain = t.expr(t.nodes[b].kids[1],d,env,fuel-1)?
+        let exists = name == "$$BoundedExists"
+        let result = if exists { "(or" } else { "(and" }
+        for j in 0..w {
+            let scope = env.clone()
+            scope.insert(param,"$j")
+            let body = t.expr(x,d,scope,fuel-1)?
+            let member = "(= ((_ extract $j $j) $domain) #b1)"
+            if exists { result.push(" (and $member $body)") }
+            else { result.push(" (=> $member $body)") }
+        }
+        result.push(")")
+        return result
+    }
+    if name == "$$SetEnumerate" && w > 0 {
+        let bits = "(_ bv0 $w)"
+        for y in t.nodes[args].kids {
+            let value = t.expr(y,d,env,fuel-1)?
+            let j = std.num.parse_u64(value) ?? w
+            if j >= w { fail Unsupported { why: "Expected literal or bound element in finite domain" } }
+            bits = "(bvor $bits (bvshl (_ bv1 $w) (_ bv$j $w)))"
+        }
+        return bits
+    }
+    if name == "Cardinality" && w > 0 {
+        let set = t.expr(x,d,env,fuel-1)?
+        let sum = "(+ 0"
+        for j in 0..w { sum.push(" (ite (= ((_ extract $j $j) $set) #b1) 1 0)") }
+        sum.push(")")
+        return sum
+    }
+    if name == "UNCHANGED" {
+        let clauses = Vec.new<str>()
+        let ids = Vec.new<u64>()
+        if t.name(x)? == "$$Tuple" {
+            for y in t.nodes[t.child(x,"operands")].kids { ids.push(y) }
+        } else { ids.push(x) }
+        for y in ids {
+            let a = t.expr(y,d,env,fuel-1)?
+            let b = t.expr(y,d+1,env,fuel-1)?
+            clauses.push("(= $a $b)")
+        }
+        return "(and ${std.text.join(clauses," ")})"
+    }
+    if (name == "\\in" || name == "\\notin") && n == 2 {
+        let val = t.expr(x,d,env,fuel-1)?
+        let rhs = t.nodes[args].kids[1]
+        let op = t.name(rhs)?
+        let ys = Vec.new<str>()
+        for y in t.nodes[t.child(rhs,"operands")].kids { ys.push(t.expr(y,d,env,fuel-1)?) }
+        let pred = ""
+        if op == ".." && ys.len() == 2 {
+            pred = "(and (<= ${ys[0]} $val) (<= $val ${ys[1]}))"
+        } else if op == "$$SetEnumerate" {
+            pred = "(or false"
+            for y in ys { pred.push(" (= $val $y)") }
+            pred.push(")")
+        } else if op == "Nat" { pred = "(>= $val 0)" }
+        else if op == "Int" { pred = "(= $val $val)" }
+        else if w > 0 {
+            let set = t.expr(rhs,d,env,fuel-1)?
+            pred = "(or false"
+            for j in 0..w { pred.push(" (and (= $val $j) (= ((_ extract $j $j) $set) #b1))") }
+            pred.push(")")
+        } else { fail Unsupported { why: "Membership in $op" } }
+        if name == "\\notin" { return "(not $pred)" }
+        return pred
+    }
+    let values = Vec.new<str>()
+    for y in t.nodes[args].kids { values.push(t.expr(y,d,env,fuel-1)?) }
+    if name == "%" {
+        let divisor = std.num.parse_u64(values[1]) ?? 0
+        if divisor == 0 { fail Unsupported { why: "Need literal positive modulus" } }
+        return "(mod ${values[0]} $divisor)"
+    }
+    if name == "\\" { return "(bvand ${values[0]} (bvnot ${values[1]}))" }
+    let op = match name {
+        "\\union" => "bvor",
+        "\\intersect" => "bvand",
+        "TRUE" => return "true",
+        "FALSE" => return "false",
+        "\\land" | "$$ConjList" => "and",
+        "\\lor" | "$$DisjList" => "or",
+        "\\lnot" | "~" => "not",
+        "=>" => "=>",
+        "=" | "\\equiv" | "<=>" => "=",
+        "/=" => "distinct",
+        "\\geq" => ">=",
+        "\\leq" => "<=",
+        ">" => ">",
+        "<" => "<",
+        "+" => "+",
+        "-" | "-." => "-",
+        "*" => "*",
+        "$$IfThenElse" => "ite",
+        _ => ""
+    }
+    if op != "" {
+        let body = std.text.join(values," ")
+        return "($op $body)"
+    }
+    if kind == "UserDefinedOpKind" && t.value(t.child(k,"location"),"filename") == t.value(1,"RootModule") {
+        let params = t.child(k,"params")
+        let scope = Map.new<u64,str>()
+        if t.nodes[params].kids.len() != n { fail Unsupported { why: name } }
+        for i in 0..n {
+            let p = t.nodes[params].kids[i]
+            scope.insert(t.refs.get(t.value(t.first(p),"UID"))?,values[i].clone())
+        }
+        return t.expr(t.first(t.child(k,"body")),d,scope,fuel-1)?
+    }
+    fail Unsupported { why: name }
+}
+
+fn compile(move t: Tree, init: str, next: str, inv: str, limit: u64, lines: Vec<str>, cinit: str) -> Program fails { Unsupported, NotFound } {
+    let vars = Vec.new<str>()
+    let sorts = Vec.new<str>()
+    for id in t.refs.keys_view() {
+        let k = t.refs.get(id)?
+        if t.nodes[k].tag == "OpDeclNode" {
+            let name = t.value(k,"uniquename")
+            let ty = annotation(lines,t.line(k),name)?
+            t.types.insert(name.clone(),ty.clone())
+            if t.value(k,"kind") == "3" {
+                vars.push(name)
+                sorts.push(ty)
+            } else {
+                if ty != "Set(Int)" || t.constant != "" { fail Unsupported { why: "Expected one finite set constant" } }
+                t.constant = name
+            }
+        }
+        if t.nodes[k].tag == "AssumeNode" { fail Unsupported { why: "ASSUME" } }
+    }
+    if t.constant != "" {
+        let c = t.definition(cinit)?
+        let args = t.child(c,"operands")
+        if t.name(c)? != "=" || t.name(t.first(args))? != t.constant { fail Unsupported { why: "Expected constant = 0..N" } }
+        let rhs = t.nodes[args].kids[1]
+        let rs = t.child(rhs,"operands")
+        if t.name(rhs)? != ".." || t.value(t.first(rs),"IntValue") != "0" { fail Unsupported { why: "Expected range 0..N" } }
+        let hi = t.value(t.nodes[rs].kids[1],"IntValue")
+        let n = std.num.parse_u64(hi) ?? 999
+        if n > 63 { fail Unsupported { why: "Finite set width > 64" } }
+        t.width = n+1
+    } else if cinit != "" || sorts.contains("Set(Int)") { fail Unsupported { why: "Need a finite range constant" } }
+    let i = t.definition(init)?
+    let a = t.definition(next)?
+    let p = if inv == "" { 0 } else { t.definition(inv)? }
+    let frames = Vec.new<ScalarFrame>()
+    let e = Map.new<u64,str>()
+    for entry in [i,a,p] {
+        if entry != 0 && t.scalarInfer(entry,e,100)? != "Bool" { fail Unsupported { why: "Expected Boolean predicate" } }
+    }
+    // Assert a prefix once and scope every property query independently.
+    let prefix = t.expr(i,0,e,100)?
+    for d in 0..=limit {
+        let rel = t.expr(a,d,e,100)?
+        let property = if p == 0 { "true" } else { t.expr(p,d,e,100)? }
+        let binders = Vec.new<str>()
+        for v in vars {
+            let ty = t.types.get(v)?
+            let sort = if ty == "Set(Int)" { "(_ BitVec ${t.width})" } else { ty.clone() }
+            binders.push("(v_${v}_${d+1} $sort)")
+        }
+        let bound = std.text.join(binders," ")
+        let enabled = if vars.is_empty() { rel.clone() } else { "(exists ($bound) $rel)" }
+        frames.push(ScalarFrame {
+            extend: "(assert $prefix)",
+            bad: "(assert (not $property))",
+            deadlock: "(assert (not $enabled))"
+        })
+        prefix = rel
+    }
+    Program { vars, sorts, width: t.width, constant: t.constant, frames }
+}
+
+fn annotation(lines: Vec<str>, line: str, name: str) -> str fails { Unsupported } {
+    let n = std.num.parse_u64(line) ?? 0
+    if n >= 2 && n <= lines.len() {
+        let s = lines[n-2].trim()
+        if s.starts_with("\\*") || (s.starts_with("(*") && s.ends_with("*)")) {
+            let parts = s.split("@type:")
+            if parts.len() == 2 && parts[0].trim().len() == 2 {
+                let body = parts[1].split(";")
+                if body.len() == 2 && (body[1].trim() == "" || body[1].trim() == "*)") {
+                    let ty = body[0].replace(" ","").trim()
+                    if ty == "Int" || ty == "Bool" || ty == "Set(Int)" { return ty.clone() }
+                }
+            }
+        }
+    }
+    fail Unsupported { why: "Line $line, $name needs @type: Int; Bool; or Set(Int); immediately above it" }
+}
+fn Tree.scalarInfer(t: Tree, id: u64, env: Map<u64,str>, fuel: u64) -> str fails { Unsupported, NotFound } {
+    if fuel == 0 { fail Unsupported { why: "Recursive definition" } }
+    if t.nodes[id].tag == "NumeralNode" { return "Int" }
+    let k = t.op(id)?
+    let name = t.value(k,"uniquename")
+    if t.nodes[k].tag == "OpDeclNode" { return t.types.get(name)? }
+    if t.nodes[k].tag == "FormalParamNode" { return env.get(k)? }
+    let args = t.child(id,"operands")
+    let xs = Vec.new<str>()
+    let scope = env.clone()
+    if name == "$$BoundedExists" || name == "$$BoundedForall" {
+        let bounds = t.child(id,"boundSymbols")
+        let b = t.first(bounds)
+        if t.width==0 {
+            for group in t.nodes[bounds].kids {
+                let parts=t.nodes[group].kids.clone()
+                if parts.len()<2 || t.child(group,"tuple")!=0 {fail Unsupported {why:"Expected integer binder"}}
+                let domain=parts[parts.len()-1]
+                let op=t.name(domain)?
+                if op!="Int" && op!="Nat" && op!=".." {fail Unsupported {why:"Expected integer domain"}}
+                if t.scalarInfer(domain,env,fuel-1)?!="Set(Int)" {fail Unsupported {why:"Expected integer domain"}}
+                for j in 0..parts.len()-1 {scope.insert(t.refs.get(t.value(parts[j],"UID"))?,"Int")}
+            }
+        } else {
+        if t.nodes[bounds].kids.len() != 1 || t.nodes[b].kids.len() != 2 {
+            fail Unsupported { why: "Expected single finite set binder" }
+        }
+        let domain = t.nodes[b].kids[1]
+        if t.scalarInfer(domain,env,fuel-1)? != "Set(Int)" { fail Unsupported { why: "Expected finite set" } }
+        scope.insert(t.refs.get(t.value(t.first(b),"UID"))?,"Int")
+        }
+    }
+    for y in t.nodes[args].kids { xs.push(t.scalarInfer(y,scope,fuel-1)?) }
+    let reason = "Line ${t.line(id)}: $name applied to (${std.text.join(xs,", ")})"
+    let need = match name {
+        "TRUE" | "FALSE" | "UNCHANGED" => return "Bool",
+        "$$Tuple" => return "Tuple",
+        "'" => return xs[0].clone(),
+        "=" | "/=" => {
+            if xs[0] != xs[1] || xs[0] == "Tuple" { fail Unsupported { why: reason } }
+            return "Bool"
+        },
+        "\\in" | "\\notin" => {
+            if xs[0] != "Int" || xs[1] != "Set(Int)" { fail Unsupported { why: reason } }
+            return "Bool"
+        },
+        "$$IfThenElse" => {
+            if xs[0] != "Bool" || xs[1] != xs[2] { fail Unsupported { why: reason } }
+            return xs[1].clone()
+        },
+        "Nat" | "Int" => return "Set(Int)",
+        ".." | "$$SetEnumerate" | "+" | "-" | "-." | "*" | "%" | "\\geq" | "\\leq" | ">" | "<" => "Int",
+        "\\union" | "\\intersect" | "\\" | "Cardinality" => "Set(Int)",
+        "\\land" | "$$ConjList" | "\\lor" | "$$DisjList" | "\\lnot" | "~" | "=>" | "\\equiv" | "<=>" | "$$BoundedExists" | "$$BoundedForall" => "Bool",
+        _ => {
+            let ps = t.child(k,"params")
+            if t.nodes[k].tag != "UserDefinedOpKind" || t.nodes[ps].kids.len() != xs.len() || t.value(t.child(k,"location"),"filename") != t.value(1,"RootModule") {
+                fail Unsupported { why: reason }
+            }
+            let local = Map.new<u64,str>()
+            for j in 0..xs.len() {
+                let p = t.nodes[ps].kids[j]
+                local.insert(t.refs.get(t.value(t.first(p),"UID"))?,xs[j].clone())
+            }
+            return t.scalarInfer(t.first(t.child(k,"body")),local,fuel-1)?
+        }
+    }
+    for ty in xs { if ty != need { fail Unsupported { why: reason } } }
+    match name {
+        "$$SetEnumerate" | ".." | "\\union" | "\\intersect" | "\\" => "Set(Int)",
+        "+" | "-" | "-." | "*" | "%" | "Cardinality" => "Int",
+        _ => "Bool"
+    }
+}
+
+test "annotation is bound to the declaration" {
+    let lines = "\\* @type: Set(Int);\n  items".lines()
+    assert annotation(lines,"2","items")? == "Set(Int)"
+}

@@ -1,0 +1,118 @@
+namespace ridge
+// Every syntactic action alternative must constrain the entire next state.
+// Fail closed when this conservative analysis cannot certify coverage.
+fn assigns(t:Task,k:u64,name:str,initial:bool)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="AND" {
+        for y in n.xs { if assigns(t,y,name,initial) {return true} }
+    }
+    if n.op=="OR" {
+        for y in n.xs {if !assigns(t,y,name,initial) {return false}}
+        return !n.xs.is_empty()
+    }
+    if n.op=="IF" {return assigns(t,n.xs[1],name,initial) && assigns(t,n.xs[2],name,initial)}
+    if n.op=="EXISTS3" {return assigns(t,n.xs[1],name,initial)}
+    if n.op=="UNCHANGED" && !initial {
+        let v=t.nodes[n.xs[0]].clone()
+        if v.op=="Var" {return v.text==name}
+        for part in v.xs {if t.nodes[part].op=="Var" && t.nodes[part].text==name {return true}}
+    }
+    if n.op=="SET_IN" || n.op=="EQ" {
+        let lhs=t.nodes[n.xs[0]].clone()
+        if initial && lhs.op=="Var" {return lhs.text==name}
+        return lhs.op=="PRIME" && t.nodes[lhs.xs[0]].op=="Var" && t.nodes[lhs.xs[0]].text==name
+    }
+    false
+}
+test "value equality is structural and sets are extensional" {
+    let p=Pool {}
+    let a=p.num(4)
+    let b=p.num(7)
+    let s=p.set([a,b,a])
+    assert p.set([b,a])==s
+    let x=p.set([s,s])
+    assert p.set([s])==x
+    let f=p.obj("Map",[a,b,b,a])?
+    assert p.obj("Map",[b,a,a,b])?==f
+}
+test "sequence indexing starts at one" {
+    let p=Pool {}
+    let a=p.num(42)
+    let b=p.num(1)
+    let s=p.put("TUPLE","",[a,b])
+    assert p.apply("FUN_APP",[s,b])?==a
+}
+test "unification rejects recursive type" {
+    let u=Types {}
+    let a=u.fresh()
+    let s=u.make("Set",[a])
+    let rejected=try { u.unify(a,s)?;false } catch { Problem {..}=>true }
+    assert rejected
+}
+test "function types share their result variable" {
+    let u=Types {}
+    let x=u.fresh()
+    let y=u.make("Int",[])
+    let f=u.make("Fun",[x,x])
+    let g=u.make("Fun",[y,y])
+    u.unify(f,g)?
+    assert u.root(x)==y
+}
+fn actionProperty(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="ENABLED" {return false}
+    if n.op=="PRIME" || n.op=="UNCHANGED" {return true}
+    for y in n.xs {if actionProperty(t,y) {return true}}
+    false
+}
+test "union removes overlap and handles empty families" {
+    let p=Pool {}
+    let a=p.num(4)
+    let b=p.num(7)
+    let left=p.set([a,b])
+    let right=p.set([a])
+    let family=p.set([left,right])
+    assert p.apply("SET_FLATTEN",[family])?==left
+    let empty=p.set([])
+    assert p.apply("SET_FLATTEN",[empty])?==empty
+}
+
+test "set canonicalization is independent of order and multiplicity" {
+    verify.property(seed: 3274, trials: 256) { mut trial =>
+        let a=trial.draw<u64>()
+        let b=trial.draw<u64>()
+        let c=trial.draw<u64>()
+        let p=Pool {}
+        let left=p.set([a,b,a,c,b])
+        let right=p.set([c,b,a])
+        left==right
+    }
+}
+test "operator type parameters share constraints" {
+    let u=Types {}
+    let sig=u.read("(a, Set(a)) => a",32)?
+    let args=u.get(sig).args.clone()
+    assert args[0]==args[2]
+    assert u.get(args[1]).args[0]==args[0]
+}
+test "tuple binder checks exact arity" {
+    let p=Pool {}
+    let pair=p.put("TUPLE","",[7,9])
+    let env=Map.new<str,u64>()
+    p.bindValue(mut env,"x:y",pair)?
+    assert env.get("x")?==7
+    assert env.get("y")?==9
+    let bad=try {p.bindValue(mut env,"x:y:z",pair)?;false} catch {Problem {..}=>true}
+    assert bad
+}
+test "TLC override keeps the left binding and adds new keys" {
+    let p=Pool {}
+    let a=p.num(1)
+    let b=p.num(2)
+    let c=p.num(3)
+    let f=p.obj("Map",[a,b])?
+    let g=p.obj("Map",[a,c,c,b])?
+    let merged=p.apply("Override",[f,g])?
+    assert merged==p.obj("Map",[a,b,c,b])?
+    assert p.apply("Override",[g,f])?==g
+}

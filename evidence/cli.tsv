@@ -1,0 +1,345 @@
+line_or_case	expected	status	arguments	first_output_excerpt
+219	EXITCODE: ERROR (255)	1	parse blank.tla	blood failure: std.sys.Nonzero
+234	EXITCODE: OK	0	parse Empty.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+242	EXITCODE: OK	1	parse --features=rows Empty.tla	Ridge: --features=rows
+250	EXITCODE: OK	1	parse --features=no-rows Empty.tla	Ridge: --features=no-rows
+265	EXITCODE: OK	0	parse LocalDefClash576.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+274	EXITCODE: OK	0	parse LocalInstanceClash576.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+283	EXITCODE: OK	0	parse Select575.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+292	EXITCODE: OK	0	parse Rec12.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+300	EXITCODE: OK	0	parse Annotations.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+309	EXITCODE: OK	0	parse Test1254.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+321	EXITCODE: OK	0	parse Test1275.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+334	EXITCODE: OK	0	parse Bug2429.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+345	EXITCODE: OK	1	parse --output=output.tla Annotations.tla	Ridge: --output=output.tla
+367	EXITCODE: OK	1	parse --output=output.json Annotations.tla	Ridge: --output=output.json
+391	EXITCODE: ERROR (255)	1	parse foo.itf.json	blood failure: std.sys.Nonzero
+406	EXITCODE: OK	1	typecheck --output=megaspec1.json MegaSpec1.tla	Ridge: --output=megaspec1.json
+409	EXITCODE: OK	1	check --length=0 --cinit=CInit megaspec1.json	blood failure: std.sys.Nonzero
+420	EXITCODE: OK	1	typecheck --output=output.tla Annotations.tla	Ridge: --output=output.tla
+442	EXITCODE: OK	1	typecheck --output=output.json Annotations.tla	Ridge: --output=output.json
+464	EXITCODE: OK	1	typecheck --output=output.json Annotations.tla	Ridge: --output=output.json
+476	EXITCODE: OK	1	typecheck Bug3274.tla	Ridge: Unknown operator $UnboundedChoose
+484	EXITCODE: ERROR (255)	1	parse FormulaRefs.tla	Ridge: Unsupported TLAPS subformula reference
+519	EXITCODE: OK	1	check y2k_instance.tla	Ridge: Unsupported assumption
+530	EXITCODE: ERROR (12)	1	check --tuning-options=cvc5.smt.logic=QF_UFNIA --length=2 --inv=Inv factorization.tla	Ridge: --tuning-options=cvc5.smt.logic=QF_UFNIA
+541	EXITCODE: OK	1	check --length=1 Fix531.tla	Unresolved name or binding
+551	EXITCODE: OK	1	check --cinit=ConstInit --length=1 UnchangedExpr471.tla	Ridge: Unbound constant
+563	EXITCODE: OK	1	check --length=1 Unchanged3143.tla	Ridge: Incomplete assignment to myVar1
+573	EXITCODE: OK	1	check --length=1 ExistTuple476.tla	Unresolved name or binding
+583	EXITCODE: OK	1	check --length=1 --inv=InvSub SafeMath.tla	Ridge: Type mismatch: Set(Int) and Int
+593	EXITCODE: OK	1	check --length=1 --inv=InvAdd SafeMath.tla	Ridge: Type mismatch: Set(Int) and Int
+603	EXITCODE: OK	0	check --length=10 Fix365_ExistsSubset.tla	Depth 10 · 25 cells · 124 guards
+613	EXITCODE: OK	124	check --length=10 Fix365_ExistsSubset2.tla	
+623	EXITCODE: OK	0	check --length=10 Fix365_ExistsSubset3.tla	Depth 10 · 82 cells · 2023 guards
+633	EXITCODE: OK	1	check --length=10 --init=Init --next=Next --inv=Inv Bug20201118.tla	Ridge: Unbound state in relation
+643	EXITCODE: OK	0	check --length=2 --init=Init --next=Next --inv=Inv Fix333.tla	Depth 2 · 2 cells · 0 guards
+653	EXITCODE: OK	1	check --cinit=CInit Bug540.tla	Ridge: Expected constant definition
+663	EXITCODE: ERROR (255)	1	check Bug593.tla	Ridge: Operator shadows state variable
+671	EXITCODE: OK	1	check --length=0 --init=Init --next=Next --inv=Inv Bug3491.tla	Unresolved name or binding
+684	EXITCODE: ERROR (255)	1	check --init=IndInv1 --next=Next --inv=IndInv1 Bug3400.tla	blood failure: std.sys.Nonzero
+695	EXITCODE: OK	0	check --length=1 --init=Init --next=Next --inv=Inv Bug20190118.tla	Depth 1 · 40 cells · 111 guards
+705	EXITCODE: OK	1	check --cinit=AvoidBug --length=5 --inv=IsIndependent mis.tla	Ridge: Product exceeds enumeration budget
+715	EXITCODE: ERROR (12)	1	check --cinit=IntroBug --length=5 --inv=IsIndependent mis.tla	Ridge: Product exceeds enumeration budget
+727	EXITCODE: OK	124	check --length=5 ast.tla	
+737	EXITCODE: OK	1	check --length=2 pr.tla	Ridge: Unbound state in relation
+747	EXITCODE: OK	1	check --length=5 --inv=Inv EWD840.tla	Ridge: Unsupported SANY node LabelNode
+757	EXITCODE: OK	124	check --length=5 --inv=Inv Paxos.tla	
+767	EXITCODE: OK	0	check --length=1 Bug20190118.tla	Depth 1 · 40 cells · 87 guards
+777	EXITCODE: OK	1	check --length=5 --cinit=CInit Bug20190921.tla	Ridge: Expected constant definition
+787	EXITCODE: OK	0	check --cinit=CInit --inv=Inv --length=1 RangeWithConst.tla	Depth 1 · 7 cells · 1 guards
+797	EXITCODE: OK	0	check --inv=Inv --length=1 SelectSeqTests.tla	Depth 1 · 10 cells · 0 guards
+807	EXITCODE: OK	1	check --inv=Inv --length=1 Folds.tla	Ridge: Unsupported SANY node
+817	EXITCODE: OK	0	check --inv=Inv --length=1 LocalFold.tla	Depth 1 · 12 cells · 1 guards
+827	EXITCODE: OK	0	check --inv=Inv --length=1 LocalFold2.tla	Depth 1 · 12 cells · 1 guards
+837	EXITCODE: OK	1	check --inv=Inv --length=1 FoldSetSeq.tla	Ridge: Unsupported SANY node
+847	EXITCODE: ERROR (12)	1	check --inv=Inv --length=1 FoldSetSeqBad.tla	Ridge: Unsupported SANY node
+857	EXITCODE: OK	1	check --inv=Inv --length=1 FoldSetSet.tla	Ridge: Unsupported SANY node
+867	EXITCODE: ERROR (12)	1	check --inv=Inv --length=1 FoldSetSetBad.tla	Ridge: Unsupported SANY node
+877	EXITCODE: OK	1	check --inv=Inv --length=1 FoldSetFun.tla	Ridge: Unsupported SANY node
+887	EXITCODE: ERROR (12)	1	check --inv=Inv --length=1 FoldSetFunBad.tla	Ridge: Unsupported SANY node
+897	EXITCODE: OK	0	check --inv=Inv --length=1 FoldSeqSeq.tla	Depth 1 · 10 cells · 1 guards
+907	EXITCODE: ERROR (12)	12	check --inv=Inv --length=1 FoldSeqSeqBad.tla	Depth 0 · 10 cells · 0 guards
+917	EXITCODE: OK	0	check --inv=Inv --length=1 FoldSeqSet.tla	Depth 1 · 15 cells · 1 guards
+927	EXITCODE: ERROR (12)	12	check --inv=Inv --length=1 FoldSeqSetBad.tla	Depth 0 · 15 cells · 0 guards
+937	EXITCODE: OK	0	check --inv=Inv --length=1 FoldSeqFun.tla	Depth 1 · 16 cells · 1 guards
+947	EXITCODE: ERROR (12)	12	check --inv=Inv --length=1 FoldSeqFunBad.tla	Depth 0 · 16 cells · 0 guards
+957	EXITCODE: OK	1	check --inv=Inv FoldSetInInit.tla	Ridge: Unsupported SANY node
+967	EXITCODE: OK	1	check --inv=Inv --length=0 Repeat.tla	Unresolved name or binding
+977	EXITCODE: ERROR (255)	1	check --inv=Inv --length=0 RepeatBad.tla	Unresolved name or binding
+985	EXITCODE: ERROR (12)	12	check --length=10 --inv=Inv Counter.tla	Depth 7 · 2 cells · 0 guards
+998	EXITCODE: ERROR (12)	1	check --length=20 --inv=Safety --cinit=ConstInit y2k_cinit.tla 	Ridge: Expected constant definition
+1009	EXITCODE: OK	1	check --length=19 --inv=Safety y2k_instance.tla	Ridge: Unsupported assumption
+1020	EXITCODE: ERROR (12)	1	check --length=30 --inv=Safety y2k_instance.tla	Ridge: Unsupported assumption
+1031	EXITCODE: ERROR (12)	12	check --length=10 --inv=Inv Counter.tla	Depth 7 · 2 cells · 0 guards
+1042	EXITCODE: ERROR (12)	12	check --length=10 --inv=Inv NatCounter.tla 	Depth 4 · 2 cells · 0 guards
+1052	EXITCODE: OK	1	check --length=10 --cinit=ConstInit --inv=Inv NeedForTypesWithTypes.tla	Ridge: Application outside domain
+1062	EXITCODE: OK	1	check --length=4 --inv=Inv HandshakeWithTypes.tla	Ridge: Infinite domain cannot be enumerated
+1072	EXITCODE: ERROR (12)	1	check --length=5 --inv=Inv HandshakeWithTypes.tla	Ridge: Infinite domain cannot be enumerated
+1086	EXITCODE: OK	1	check --length=5 --no-deadlock=1 --inv=Inv HandshakeWithTypes.tla	Ridge: --no-deadlock=1
+1099	EXITCODE: OK	1	check --length=5 --config=HandshakeWithTypes_no_deadlock.cfg HandshakeWithTypes.tla	Ridge: --config=HandshakeWithTypes_no_deadlock.cfg
+1112	EXITCODE: ERROR (12)	1	check --length=5 --config=HandshakeWithTypes_deadlock.cfg --inv=Inv HandshakeWithTypes.tla	Ridge: --config=HandshakeWithTypes_deadlock.cfg
+1122	EXITCODE: ERROR (12)	12	check --length=2 --inv=Inv Bug20200306.tla	Depth 0 · 2 cells · 0 guards
+1132	EXITCODE: ERROR (255)	1	check --length=1 --inv=Inv Assignments20200309.tla	Ridge: Incomplete assignment to a
+1141	EXITCODE: OK	0	check --length=5 Inline.tla	Depth 5 · 2 cells · 0 guards
+1151	EXITCODE: OK	1	typecheck Rec1.tla	Ridge: Cyclic or too deep
+1161	EXITCODE: ERROR (255)	1	check --length=5 --inv=Inv Rec1.tla	Ridge: Cyclic or too deep
+1169	EXITCODE: OK	1	typecheck Rec2.tla	Ridge: Unknown operator $BoundedChoose
+1179	EXITCODE: ERROR (255)	1	check --length=5 --inv=Inv Rec2.tla	Ridge: Unknown operator $BoundedChoose
+1187	EXITCODE: OK	1	typecheck Rec3.tla	Ridge: Unknown operator $RecursiveFcnSpec
+1196	EXITCODE: ERROR (255)	1	check --length=10 --inv=Inv Rec3.tla	Ridge: Unknown operator $RecursiveFcnSpec
+1204	EXITCODE: OK	1	typecheck Rec4.tla	Ridge: Cyclic or too deep
+1216	EXITCODE: ERROR (255)	1	check --length=10 --inv=Inv Rec4.tla	Ridge: Cyclic or too deep
+1224	EXITCODE: OK	1	typecheck Rec5.tla	Ridge: Unknown operator $BoundedChoose
+1234	EXITCODE: ERROR (255)	1	check --length=5 --inv=Inv Rec5.tla	Ridge: Unknown operator $BoundedChoose
+1242	EXITCODE: OK	1	typecheck Rec6.tla	Ridge: Unknown operator $BoundedChoose
+1252	EXITCODE: ERROR (255)	1	check --length=5 --inv=Inv Rec6.tla	Ridge: Unknown operator $BoundedChoose
+1260	EXITCODE: OK	1	typecheck Rec8.tla	Ridge: Unknown operator $RecursiveFcnSpec
+1270	EXITCODE: ERROR (255)	1	check --length=10 --inv=Inv Rec8.tla	Ridge: Unknown operator $RecursiveFcnSpec
+1278	EXITCODE: OK	1	typecheck Rec9.tla	Ridge: Unknown operator $BoundedChoose
+1288	EXITCODE: ERROR (255)	1	check --length=3 --inv=Inv Rec9.tla	Ridge: Unknown operator $BoundedChoose
+1296	EXITCODE: OK	1	typecheck Rec10.tla	Ridge: Cyclic or too deep
+1306	EXITCODE: ERROR (255)	1	check Rec10.tla	Ridge: Cyclic or too deep
+1314	EXITCODE: OK	1	typecheck Rec11.tla	Ridge: Cyclic or too deep
+1324	EXITCODE: ERROR (255)	1	check Rec11.tla	Ridge: Cyclic or too deep
+1332	EXITCODE: OK	1	typecheck Rec12.tla	Ridge: Cyclic or too deep
+1342	EXITCODE: ERROR (255)	1	check --inv=Inv Rec12.tla	Ridge: Cyclic or too deep
+1350	EXITCODE: OK	1	check --inv=Inv Rec13.tla	Ridge: Unknown operator $NonRecursiveFcnSpec
+1360	EXITCODE: OK	0	check --inv=Inv ExistsAsValue.tla	Depth 10 · 5 cells · 0 guards
+1370	EXITCODE: OK	1	check --next=MayFail --tuning-options-file=reorderTest.properties reorderTest.tla	Ridge: --tuning-options-file=reorderTest.properties
+1380	EXITCODE: ERROR (255)	1	check --next=MustFail reorderTest.tla	Ridge: Unbound state in relation
+1389	EXITCODE: ERROR (255)	1	check Empty.tla	Ridge: Unknown operator Init
+1398	EXITCODE: OK	0	check --inv=Inv --length=1 NoVars.tla	Depth 1 · 2 cells · 0 guards
+1408	EXITCODE: ERROR (255)	1	check --init=NonExistantInit HourClock.tla	Ridge: Unknown operator NonExistantInit
+1417	EXITCODE: ERROR (255)	1	check --next=NonExistantNext HourClock.tla	Ridge: Unknown operator Init
+1426	EXITCODE: ERROR (255)	1	check --inv=NonExistantInv HourClock.tla	Ridge: Unknown operator Init
+1435	EXITCODE: OK	0	check NonNullaryLet.tla	Depth 10 · 4 cells · 0 guards
+1445	EXITCODE: OK	1	check CaseNoOther.tla	Ridge: Unknown operator $Case
+1455	EXITCODE: OK	1	check CaseNoOtherBool.tla	Ridge: Unknown operator $Case
+1468	EXITCODE: OK	1	check Callback.tla	Unresolved name or binding
+1478	EXITCODE: ERROR (255)	1	check Selections.tla	Ridge: Empty frontier at 1
+1488	EXITCODE: OK	0	check test1.tla	Depth 10 · 66 cells · 63 guards
+1498	EXITCODE: ERROR (255)	1	check ITE_CASE.tla	Ridge: Unbound state in relation
+1509	EXITCODE: OK	0	check Deadlock712.tla	Depth 10 · 2 cells · 0 guards
+1520	EXITCODE: OK	1	check --inv=Inv SimpleLambda.tla	Unresolved name or binding
+1529	EXITCODE: OK	0	check --inv=Inv NestedCallByName.tla	Depth 10 · 5 cells · 0 guards
+1542	EXITCODE: ERROR (120)	1	typecheck Bug914.tla	Ridge: Bad field
+1556	EXITCODE: OK	0	check RecordExcept987.tla	Depth 10 · 827 cells · 13382 guards
+1567	EXITCODE: OK	0	check Bug985.tla	Depth 10 · 5 cells · 31 guards
+1578	EXITCODE: ERROR (75)	1	check Bug1126.tla	Ridge: Type mismatch: Seq(Int) and (Int -> Int)
+1588	EXITCODE: ERROR (255)	1	check --inv=FalseLiveness LongPrefix.tla	Ridge: Infinite domain cannot be enumerated
+1597	EXITCODE: ERROR (12)	1	check --temporal=FalseLiveness LongPrefix.tla	Ridge: Infinite domain cannot be enumerated
+1606	EXITCODE: OK	1	check --temporal=Liveness LongPrefix.tla	Ridge: Infinite domain cannot be enumerated
+1614	EXITCODE: OK	1	check --temporal=Liveness LongLoops.tla	Ridge: Infinite domain cannot be enumerated
+1622	EXITCODE: ERROR (12)	1	check --temporal=FalseLiveness LongLoops.tla	Ridge: Infinite domain cannot be enumerated
+1631	EXITCODE: OK	1	check --temporal=Liveness NoLoopsNoProblems.tla	Ridge: Infinite domain cannot be enumerated
+1637	EXITCODE: OK	1	check --temporal=FalseLiveness NoLoopsNoProblems.tla	Ridge: Infinite domain cannot be enumerated
+1645	EXITCODE: OK	124	check --temporal=Liveness ManyBoxes.tla	
+1651	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness ManyBoxes.tla	Depth 2 · 5 cells · 11 guards
+1660	EXITCODE: OK	0	check --temporal=Liveness ManyDiamonds.tla	Depth 10 · 17 cells · 895 guards
+1666	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness ManyDiamonds.tla	Depth 8 · 15 cells · 129 guards
+1675	EXITCODE: OK	0	check --temporal=Liveness DiamondBox.tla	Depth 10 · 17 cells · 233 guards
+1681	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness DiamondBox.tla	Depth 8 · 15 cells · 121 guards
+1690	EXITCODE: OK	0	check --temporal=Liveness BoxDiamond.tla	Depth 10 · 4 cells · 242 guards
+1696	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness BoxDiamond.tla	Depth 2 · 4 cells · 11 guards
+1705	EXITCODE: OK	0	check --temporal=Liveness NestedTemporalInBool.tla	Depth 10 · 5 cells · 422 guards
+1711	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness NestedTemporalInBool.tla	Depth 2 · 5 cells · 16 guards
+1720	EXITCODE: OK	0	check --temporal=Property NoTemporalOperatorsInTemporalProp.tla	Depth 10 · 4 cells · 186 guards
+1726	EXITCODE: OK	0	check --temporal=PropertyWithTemporal NoTemporalOperatorsInTemporalProp.tla	Depth 10 · 4 cells · 186 guards
+1732	EXITCODE: ERROR (12)	12	check --temporal=ExplicitInvariant NoTemporalOperatorsInTemporalProp.tla	Depth 2 · 4 cells · 12 guards
+1741	EXITCODE: OK	0	check --temporal=Liveness TemporalPropsOverActions.tla	Depth 10 · 13 cells · 1290 guards
+1747	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness TemporalPropsOverActions.tla	Depth 4 · 7 cells · 161 guards
+1756	EXITCODE: OK	0	check --temporal=Liveness LetIn.tla	Depth 10 · 5 cells · 256 guards
+1762	EXITCODE: ERROR (12)	12	check --temporal=FalseLiveness LetIn.tla	Depth 2 · 5 cells · 12 guards
+1773	EXITCODE: OK	0	check --temporal=P1 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1779	EXITCODE: OK	0	check --temporal=P2 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1785	EXITCODE: OK	0	check --temporal=P3 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1796	EXITCODE: OK	0	check --inv=Inv --length=6 --cinit=CInit SetSndRcv.tla	Depth 6 · 2 cells · 0 guards
+1807	EXITCODE: OK	0	check --inv=Inv --length=6 --cinit=CInit SetAddDel.tla	Depth 6 · 2 cells · 0 guards
+1815	EXITCODE: ERROR (12)	1	check --cinit=ConstInit --inv=NoDoubleDelivery PizzaOrder.tla	Ridge: Expected constant definition
+1828	EXITCODE: OK	0	check OracleFunSet.tla	Depth 10 · 11 cells · 52 guards
+1839	EXITCODE: ERROR (12)	1	check Verifier_functionComparison.tla	Ridge: Empty frontier at 0
+1849	EXITCODE: OK	1	check --discard-disabled=0 --tuning-options=search.invariant.mode=after PickPerf.tla	Ridge: --discard-disabled=0
+1859	EXITCODE: OK	1	check --discard-disabled=0 --tuning-options=search.invariant.mode=after PickPerf2.tla	Ridge: --discard-disabled=0
+1869	EXITCODE: ERROR (12)	1	check --inv=Inv --discard-disabled=false TrivialFail.tla	Ridge: --discard-disabled=false
+1881	EXITCODE: OK	1	check --length=0 --inv=Inv ConstantOperatorImpl.tla	Ridge: Unbound constant
+1895	EXITCODE: OK	1	simulate --timeout-smt=1 --length=10 --inv=Inv Paxos.tla	Ridge: --timeout-smt=1
+1902	EXITCODE: OK	1	simulate --out-dir=./test-out-dir --length=10 --max-run=5 --output-traces --inv=Safety y2k_instance.tla	Ridge: --max-run=5
+1949	EXITCODE: ERROR (255)	1	check --smt-solver=cvc5 --length=0 --inv=SquareNonNegative NonLinearArithmetic.tla	Ridge: --smt-solver=cvc5
+1957	EXITCODE: OK	1	check --smt-solver=cvc5 --tuning-options=cvc5.smt.logic=QF_UFNIA --length=0 --inv=SquareNonNegative NonLinearArithmetic.tla	Ridge: --smt-solver=cvc5
+1971	EXITCODE: OK	0	check Config.tla	Depth 10 · 2 cells · 0 guards
+1984	EXITCODE: OK	0	check --inv=Inv Config.tla	Depth 10 · 2 cells · 0 guards
+1996	EXITCODE: ERROR (12)	12	check --init=Init1 --next=Next1 --inv=Inv Config.tla	Depth 0 · 2 cells · 0 guards
+2010	EXITCODE: OK	1	check --config=Config1.cfg Config.tla	Ridge: --config=Config1.cfg
+2025	EXITCODE: ERROR (12)	1	check --config=Config1.cfg --init=Init2 --next=Next2 Config.tla	Ridge: --config=Config1.cfg
+2045	EXITCODE: ERROR (255)	1	check --config=Config3.cfg Config.tla	Ridge: --config=Config3.cfg
+2057	EXITCODE: OK	1	check --config=Config2.cfg Config.tla	Ridge: --config=Config2.cfg
+2075	EXITCODE: OK	1	check --config=Config4.cfg Config.tla	Ridge: --config=Config4.cfg
+2093	EXITCODE: OK	1	check --config=Config5.cfg Config.tla	Ridge: --config=Config5.cfg
+2111	EXITCODE: ERROR (255)	1	check ConfigUnsorted.tla	Ridge: Unsupported operator override
+2119	EXITCODE: OK	1	check --config=ConfigParams.cfg ConfigParams.tla	Ridge: --config=ConfigParams.cfg
+2142	EXITCODE: OK	1	check --config=ConfigReplacements2.cfg ConfigReplacements.tla	Ridge: --config=ConfigReplacements2.cfg
+2170	EXITCODE: ERROR (255)	1	check --inv=Inv --config=ThisConfigDoesNotExist.cfg ConfigReplacements.tla	Ridge: --config=ThisConfigDoesNotExist.cfg
+2180	EXITCODE: ERROR (12)	12	check --inv=Inv ConfigReplacements.tla	Depth 0 · 2 cells · 0 guards
+2190	EXITCODE: OK	1	check --out-dir=./test-out-dir --length=0 --debug Counter.tla	Ridge: --debug
+2204	EXITCODE: OK	1	check --smt-solver=z3 --out-dir=./test-out-dir --length=0 --debug --tuning-options=smt.randomSeed=4242 Counter.tla	Ridge: --smt-solver=z3
+2220	EXITCODE: OK	1	check --smt-solver=cvc5 --out-dir=./test-out-dir --length=0 --debug --tuning-options=smt.randomSeed=4242 Counter.tla	Ridge: --smt-solver=cvc5
+2235	EXITCODE: ERROR (12)	12	check --inv=Inv Slicer1.tla	Depth 1 · 5 cells · 1 guards
+2245	EXITCODE: ERROR (12)	12	check --inv=Inv Slicer2.tla	Depth 1 · 9 cells · 1 guards
+2255	EXITCODE: ERROR (12)	12	check --inv=Inv Slicer3.tla	Depth 1 · 9 cells · 1 guards
+2265	EXITCODE: ERROR (12)	12	check --inv=Inv Slicer4.tla	Depth 1 · 12 cells · 1 guards
+2275	EXITCODE: ERROR (12)	1	check --inv=Inv Slicer5.tla	Ridge: Incomplete assignment to n
+2285	EXITCODE: OK	0	check --inv=IncreaseInv ActionInv.tla	Depth 10 · 23 cells · 960 guards
+2295	EXITCODE: ERROR (12)	12	check --inv=KeepInv ActionInv.tla	Depth 1 · 5 cells · 3 guards
+2305	EXITCODE: OK	124	check --inv=StateInv Invariants.tla	
+2315	EXITCODE: ERROR (12)	12	check --inv=BuggyStateInv Invariants.tla	Depth 1 · 47 cells · 975 guards
+2325	EXITCODE: OK	0	check --inv=ActionInv Invariants.tla	Depth 10 · 72 cells · 47901 guards
+2335	EXITCODE: ERROR (12)	12	check --inv=BuggyActionInv Invariants.tla	Depth 1 · 47 cells · 650 guards
+2345	EXITCODE: OK	1	check --inv=TraceInv Invariants.tla	Unresolved name or binding
+2355	EXITCODE: ERROR (12)	1	check --inv=BuggyTraceInv Invariants.tla	Unresolved name or binding
+2365	EXITCODE: ERROR (12)	1	check --inv=Inv --max-error=50 --view=View1 View.tla	Ridge: --max-error=50
+2376	EXITCODE: ERROR (12)	1	check --inv=Inv --max-error=50 --view=View1 View2.tla	Ridge: --max-error=50
+2387	EXITCODE: ERROR (255)	1	check --inv=Inv --max-error=10 View2.tla	Ridge: --max-error=10
+2403	EXITCODE: ERROR (120)	1	typecheck Bug874.tla	Ridge: Unexpected field or tag b
+2415	EXITCODE: OK	0	check letpoly.tla	Depth 10 · 10 cells · 31 guards
+2425	EXITCODE: OK	0	check letpoly_inst.tla	Depth 10 · 11 cells · 0 guards
+2435	EXITCODE: OK	1	check --cinit=ConstInit --inv=Inv Bug1023.tla	Ridge: Expected constant definition
+2445	EXITCODE: OK	1	check --cinit=ConstInit --inv=Inv Bug880.tla	Ridge: Expected constant definition
+2455	EXITCODE: ERROR (255)	1	check --inv=Inv Bug931.tla	Ridge: Unresolved element type
+2465	EXITCODE: OK	1	check --init=Inv --inv=Inv --length=1 Bug1682.tla	Ridge: Type mismatch: RequestVote({term:Int,from:Str}) and Set(Vote({term:Int,to:Str,from:Str}))
+2473	EXITCODE: ERROR (12)	12	check --inv=Inv --length=1 Bug1735.tla	Depth 0 · 9 cells · 0 guards
+2481	EXITCODE: OK	1	check --length=1 Bug1794.tla	Ridge: Unsupported assumption
+2489	EXITCODE: OK	0	check --length=1 Bug1880.tla	Depth 1 · 3 cells · 1 guards
+2497	EXITCODE: OK	0	check --length=1 Bug1903.tla	Depth 1 · 2 cells · 0 guards
+2505	EXITCODE: OK	1	check --length=1 --cinit=CInit Bug2268.tla	Ridge: Expected constant definition
+2513	EXITCODE: ERROR (255)	1	check --config=Bug2750.cfg Bug2750.tla	Ridge: --config=Bug2750.cfg
+2521	EXITCODE: OK	1	check --config=Test2750.cfg Test2750.tla	Ridge: --config=Test2750.cfg
+2531	EXITCODE: ERROR (255)	0	check --inv=ErrInv --length=1 Bug2772.tla	Depth 1 · 10 cells · 0 guards
+2541	EXITCODE: OK	0	check --inv=OkInv --length=1 Bug2772.tla	Depth 1 · 9 cells · 0 guards
+2553	EXITCODE: OK	1	check --run-dir=./profile-run-dir --smtprof schroedinger_cat.tla	Ridge: --run-dir=./profile-run-dir
+2564	EXITCODE: OK	1	check --out-dir=./test-out-dir --length=10 --output-traces --inv=Safety y2k_instance.tla	Ridge: --output-traces
+2592	EXITCODE: OK	1	check --cinit=CInit --inv=Inv ModelVal.tla	Ridge: Expected constant definition
+2602	EXITCODE: ERROR (120)	1	check --cinit=CInit --inv=Inv ModelValFail.tla	Ridge: Expected constant definition
+2612	EXITCODE: OK	124	check --inv=TCConsistent MC3_TwoPhaseUFO.tla	
+2622	EXITCODE: OK	0	check --inv=TCConsistent --length=3 MC3_TwoPhaseTyped.tla	Depth 3 · 119 cells · 1452 guards
+2632	EXITCODE: OK	1	check --length=0 OptionTests.tla	Ridge: Unsupported SANY node
+2640	EXITCODE: OK	1	check --inv=Inv --length=1 PolyFold.tla	Ridge: Unsupported SANY node
+2648	EXITCODE: ERROR (255)	1	check Test669.tla	Ridge: Unbound constant
+2660	EXITCODE: OK	0	check Bug1058.tla	Depth 10 · 7 cells · 10 guards
+2668	EXITCODE: OK	1	check --inv=Inv --length=0 --no-deadlock EmptyFunctionSet.tla	Ridge: --no-deadlock
+2676	EXITCODE: OK	1	check --inv=Inv Bug1136.tla	Ridge: Type mismatch: Int and Set(Int)
+2684	EXITCODE: OK	0	check --inv=NoFail --length=1 Test928.tla	Depth 1 · 3 cells · 0 guards
+2692	EXITCODE: ERROR (255)	1	check --inv=Fail --length=1 Test928.tla	Ridge: Unknown operator $BoundedChoose
+2702	EXITCODE: OK	0	check --inv=Inv Test1182.tla	Depth 10 · 53 cells · 2283 guards
+2710	EXITCODE: OK	1	check --inv=Inv Test951.tla	Ridge: Application outside domain
+2718	EXITCODE: OK	0	check Test1259.tla	Depth 10 · 6 cells · 10 guards
+2726	EXITCODE: OK	1	check --length=1 --inv=Inv Test1226.tla	Ridge: Unknown operator $BoundedChoose
+2734	EXITCODE: OK	1	check --debug --cinit=CInit MegaSpec1.tla	Ridge: --debug
+2744	EXITCODE: ERROR (12)	1	check --inv=Inv --view=View  --max-error=10 Test1305.tla	Ridge: --view=View
+2754	EXITCODE: OK	0	check --length=0 --inv=AllTests TestSequences.tla	Depth 0 · 57 cells · 0 guards
+2762	EXITCODE: OK	1	check --length=0 --inv=AllTests TestSequencesExt.tla	blood failure: std.sys.Nonzero
+2770	EXITCODE: OK	1	check --length=0 --inv=Inv TestBags.tla	Ridge: Unknown operator $BoundedChoose
+2781	EXITCODE: OK	1	check --smt-solver=z3 --length=0 --inv=AllTests TestBagsExt.tla	Ridge: --smt-solver=z3
+2789	EXITCODE: OK	1	check --length=0 --inv=AllTests TestInlining.tla	Ridge: Unsupported SANY node
+2797	EXITCODE: ERROR (75)	1	check --length=0 --inv=AllTests TestFolds.tla	blood failure: std.sys.Nonzero
+2809	EXITCODE: OK	0	check --length=2 Test1343.tla	Depth 2 · 6 cells · 6 guards
+2817	EXITCODE: OK	1	check --length=0 --inv=AllTests TestSets.tla	Ridge: Unknown operator $BoundedChoose
+2825	EXITCODE: ERROR (255)	1	check --length=0 --inv=FailExpandLargePowerset TestSets.tla	Ridge: Powerset exceeds enumeration budget
+2835	EXITCODE: OK	1	check --length=0 --inv=AllTests TestCommunityFunctions.tla	blood failure: std.sys.Nonzero
+2843	EXITCODE: OK	1	check --length=0 --inv=AllTests TestFiniteSetsExt.tla	blood failure: std.sys.Nonzero
+2856	EXITCODE: OK	0	check --length=0 --inv=AllTests TestFunctions.tla	Depth 0 · 10252 cells · 0 guards
+2864	EXITCODE: OK	1	check --length=0 --inv=AllTests TestBuiltinAsArg1626.tla	Ridge: Unsupported SANY node
+2874	EXITCODE: OK	1	check --inv=Inv --cinit=ConstInit TestHash2.tla	Ridge: Expected constant definition
+2884	EXITCODE: OK	1	check --length=1 Test1425.tla	Ridge: Unbound state in relation
+2894	EXITCODE: OK	1	check --length=3 --config=Test1623.cfg --inv=Inv Test1623.tla	Ridge: --config=Test1623.cfg
+2904	EXITCODE: OK	1	check --inv=DriftInv --next=NextSlow antipatterns/fold-except/MC_FoldExcept3.tla	blood failure: std.sys.Nonzero
+2914	EXITCODE: OK	1	check --inv=DriftInv --next=NextFast antipatterns/fold-except/MC_FoldExcept3.tla	blood failure: std.sys.Nonzero
+2924	EXITCODE: OK	1	check --inv=TypeOK --length=1 RecMem1627.tla	Ridge: Infinite domain cannot be enumerated
+2934	EXITCODE: OK	1	check --inv=Inv --length=1 UnchangedAsInv1663.tla	Ridge: Unsupported operator UNCHANGED
+2944	EXITCODE: OK	0	check TestRecordsNew.tla	Depth 10 · 2 cells · 0 guards
+2954	EXITCODE: OK	1	check --length=4 MC_LamportMutexTyped.tla	Ridge: Unsupported assumption
+2964	EXITCODE: OK	0	check --inv=AllTests TestVariants.tla	Depth 10 · 18 cells · 10 guards
+2972	EXITCODE: OK	124	check TestReqAckVariants.tla	
+2982	EXITCODE: ERROR (12)	1	check --inv=Inv InfDomFun.tla	Ridge: Infinite domain cannot be enumerated
+2992	EXITCODE: OK	124	check --inv=Safety Consensus_epr.tla	
+3002	EXITCODE: OK	0	check --inv=Sanity FunExcept1.tla	Depth 10 · 11 cells · 41 guards
+3012	EXITCODE: OK	0	check --inv=Sanity FunExcept2.tla	Depth 10 · 11 cells · 41 guards
+3022	EXITCODE: OK	0	check --inv=Sanity FunExcept3.tla	Depth 10 · 11 cells · 41 guards
+3034	EXITCODE: OK	1	check --init=TypeOkay_ --inv=TypeOkay --length=1 FunInInfiniteSubset.tla	Ridge: Infinite domain cannot be enumerated
+3042	EXITCODE: OK	1	check --length=5 --inv=NoNegativeBalances MC_ERC20.tla	Ridge: Infinite domain cannot be enumerated
+3054	EXITCODE: OK	1	check --length=1 --init=InitSameArgs Bug2973.tla	Ridge: Type mismatch: Int and Set(?)
+3066	EXITCODE: OK	1	check --length=1 --init=InitDifferentArgs Bug2973.tla	Ridge: Type mismatch: Int and Set(?)
+3079	EXITCODE: ERROR (12)	1	check --length=0 --inv=Inv --run-dir=_run3158 Bug3158.tla	Ridge: --run-dir=_run3158
+3089	EXITCODE: OK	1	check --length=10 --init=Init --next=Next --inv=Inv Bug20201118.tla	Ridge: Unbound state in relation
+3101	EXITCODE: ERROR (12)	1	check --inv=Inv TestInvLabels.tla	Ridge: Unsupported SANY node LabelNode
+3123	EXITCODE: OK	1	check --inv=Inv InlineAssumptions3318.tla	Ridge: Unsupported assumption
+3133	EXITCODE: OK	1	typecheck Empty.tla	Ridge: No monomorphic entry points
+3141	EXITCODE: OK	1	typecheck Empty.tla	Ridge: No monomorphic entry points
+3149	EXITCODE: OK	1	typecheck ExistTuple476.tla	Unresolved name or binding
+3161	EXITCODE: OK	1	typecheck CarTalkPuzzleTyped.tla	Ridge: Unknown operator $BoundedChoose
+3175	EXITCODE: OK	1	typecheck CigaretteSmokersTyped.tla	Ridge: Unsupported assumption
+3188	EXITCODE: OK	1	typecheck GameOfLifeTyped.tla	Ridge: Unsupported assumption
+3202	EXITCODE: OK	0	typecheck MissionariesAndCannibalsTyped.tla	Types: {"bank_of_boat":"Str","who_is_on_bank":"(Str -> Set(PERSON))"}
+3216	EXITCODE: OK	1	typecheck PrisonersTyped.tla	Ridge: Unsupported assumption
+3233	EXITCODE: OK	1	typecheck QueensTyped.tla	Ridge: Unsupported assumption
+3248	EXITCODE: OK	1	typecheck SlidingPuzzlesTyped.tla	Ridge: Unknown operator $BoundedChoose
+3262	EXITCODE: OK	0	typecheck TwoPhaseTyped.tla	Types: {"rmState":"(RM -> Str)","tmState":"Str","tmPrepared":"Set(RM)","msgs":"Set(Abort(NIL) | Commit(NIL) | Prepared(RM))"}
+3276	EXITCODE: OK	1	typecheck FunctionsTyped.tla	Ridge: No monomorphic entry points
+3291	EXITCODE: OK	0	typecheck FiniteSetsExtTyped.tla	Types: {}
+3306	EXITCODE: OK	0	typecheck HourClockTyped.tla	Types: {"hr":"Int"}
+3321	EXITCODE: ERROR (255)	1	typecheck Channel.tla	Ridge: Missing @type for Data at line 5
+3331	EXITCODE: OK	0	typecheck ChannelTyped.tla	Types: {"chan":"{val:DATUM,rdy:Int,ack:Int}"}
+3346	EXITCODE: OK	1	typecheck PascalTriangle.tla	Ridge: Unknown operator $RecursiveFcnSpec
+3361	EXITCODE: OK	1	typecheck ChangRobertsTyped.tla	Ridge: Unsupported assumption
+3376	EXITCODE: OK	1	typecheck ChangRobertsTyped_Test.tla	Ridge: Unsupported operator override
+3391	EXITCODE: OK	1	typecheck AnnotationsAndInstances592.tla	Ridge: No monomorphic entry points
+3406	EXITCODE: OK	1	typecheck AnnotationsAndSubstitutions596.tla	Ridge: Missing @type for myArr at line 4
+3421	EXITCODE: OK	0	typecheck Except617.tla	Types: {"table1":"(Int -> {foo:Int,bar:Str})","table2":"(Str -> Str)","table3":"{num:Int,tup:<<Str,Int>>}"}
+3436	EXITCODE: OK	0	typecheck Unchanged660.tla	Types: {"x":"Int","y":"Int"}
+3451	EXITCODE: ERROR (255)	1	typecheck UntypedConst.tla	Ridge: Missing @type for N at line 7
+3463	EXITCODE: ERROR (255)	1	typecheck UntypedVar.tla	Ridge: Missing @type for x at line 11
+3475	EXITCODE: OK	1	typecheck TestAnnotations.tla	Ridge: Missing @type for S at line 17
+3490	EXITCODE: OK	0	typecheck schroedinger_cat.tla	Types: {"state":"Str"}
+3510	EXITCODE: ERROR (255)	1	typecheck Bug860.tla	Ridge: No monomorphic entry points
+3526	EXITCODE: ERROR (255)	1	typecheck Bug832.tla	Ridge: Use <<...>> for tuple types
+3541	EXITCODE: ERROR (120)	1	typecheck Bug925.tla	Ridge: No monomorphic entry points
+3553	EXITCODE: OK	0	typecheck letpoly.tla	Types: {"strToInt":"(Str -> Int)","intToStr":"(Int -> Str)"}
+3570	EXITCODE: OK	0	typecheck letpoly_inst.tla	Types: {"pair":"<<Int,Bool>>"}
+3587	EXITCODE: OK	0	typecheck Poly1084.tla	Types: {}
+3604	EXITCODE: OK	1	typecheck Poly1085.tla	Ridge: Unsupported SANY node
+3621	EXITCODE: OK	1	typecheck Poly1085.tla	Ridge: Unsupported SANY node
+3638	EXITCODE: OK	1	typecheck Poly1107.tla	Ridge: Unsupported SANY node
+3655	EXITCODE: OK	1	typecheck LamportMutexTyped.tla	Ridge: Unsupported assumption
+3665	EXITCODE: OK	1	typecheck MC_LamportMutexTyped.tla	Ridge: Unsupported assumption
+3675	EXITCODE: OK	1	typecheck TestFolds.tla	blood failure: std.sys.Nonzero
+3685	EXITCODE: OK	0	typecheck TestRecordsNew.tla	Types: {}
+3695	EXITCODE: ERROR (120)	1	typecheck TestRecordsNewIll1.tla	Ridge: Missing field or tag b
+3705	EXITCODE: ERROR (120)	1	typecheck TestRecordsNewIll2.tla	Ridge: Unexpected field or tag c
+3715	EXITCODE: ERROR (120)	1	typecheck TestRecordsNewIll3.tla	Ridge: Unexpected field or tag c
+3725	EXITCODE: ERROR (120)	1	typecheck TestRecordsNewIll4.tla	Ridge: Unexpected field or tag c
+3735	EXITCODE: OK	0	typecheck TestVariants.tla	Types: {"x":"Int"}
+3743	EXITCODE: OK	0	typecheck TestReqAckVariants.tla	Types: {"balance":"Int","msgs":"Set(Req({ask:Int}) | Ack({success:Bool}))","log":"Seq(Withdraw(Int) | Lacking(Int))"}
+3751	EXITCODE: OK	0	typecheck TestAliasOld.tla	Types: {}
+3761	EXITCODE: OK	1	typecheck TestAliasNew.tla	Ridge: No monomorphic entry points
+3769	EXITCODE: ERROR (255)	1	typecheck TestAliasNewMissing.tla	Ridge: No monomorphic entry points
+3779	EXITCODE: ERROR (120)	1	typecheck TestUnsafeRecord.tla	Ridge: Unexpected field or tag b
+3789	EXITCODE: ERROR (120)	1	typecheck TestGetX.tla	Ridge: No monomorphic entry points
+3799	EXITCODE: OK	1	typecheck TestGetXWithRows.tla	Ridge: No monomorphic entry points
+3807	EXITCODE: OK	1	typecheck PolyTooGeneral.tla	Ridge: No monomorphic entry points
+3817	EXITCODE: OK	0	typecheck PrintTypes.tla	Types: {"a":"Str","b":"Bool","c":"Int","d":"Set(Str)","e":"Seq(Str)","f":"{x:Str,y:Str}"}
+3827	EXITCODE: OK	1	typecheck CommentedTypeAnnotation.tla	Ridge: No monomorphic entry points
+3841	EXITCODE: OK	1	typecheck ConstantOperator.tla	Ridge: Unknown type (Int, Int) => Bool
+3854	EXITCODE: OK	1	typecheck ConstantOperatorImpl.tla	Unresolved name or binding
+3866	EXITCODE: OK	1	check --out-dir=./test-out-dir --write-intermediate=0 --length=0 Counter.tla	Ridge: --write-intermediate=0
+3908	EXITCODE: OK	1	check --out-dir=./test-out-dir --write-intermediate=true --length=0 Counter.tla	Ridge: --write-intermediate=true
+3947	EXITCODE: OK	1	check --out-dir=./test-out-dir --profiling=true --length=0 Counter.tla	Ridge: --profiling=true
+3957	EXITCODE: ERROR (12)	1	check --tuning-options=cvc5.smt.logic=QF_UFNIA --out-dir=./test-out-dir --write-intermediate=0 --length=2 --inv=Inv factorization.tla	Ridge: --tuning-options=cvc5.smt.logic=QF_UFNIA
+3978	EXITCODE: OK	1	check --out-dir=./test-out-dir --run-dir=./test-run-dir --write-intermediate=true --length=0 Counter.tla	Ridge: --run-dir=./test-run-dir
+4017	EXITCODE: ERROR (12)	1	check --tuning-options=cvc5.smt.logic=QF_UFNIA --out-dir=./test-out-dir --write-intermediate=0 --length=2 --inv=Inv --run-dir=./test-run-dir factorization.tla	Ridge: --tuning-options=cvc5.smt.logic=QF_UFNIA
+4041	EXITCODE: OK	0	check --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4055	EXITCODE: ERROR (255)	1	check --config-file=.apalache.cfg --length=0 Counter.tla	Ridge: --config-file=.apalache.cfg
+4066	EXITCODE: OK	1	check --config-file=cli-config.json --length=0 Counter.tla	Ridge: --config-file=cli-config.json
+4078	EXITCODE: OK	1	check --config-file=cli-config.json --run-dir=./configured-run-dir --length=0 Counter.tla	Ridge: --config-file=cli-config.json
+4107	EXITCODE: ERROR (255)	0	check --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4118	EXITCODE: ERROR (255)	0	check --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4210	EXITCODE: OK	1	parse --output=output.tla module-lookup/subdir/Including.tla	Ridge: --output=output.tla

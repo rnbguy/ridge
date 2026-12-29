@@ -1,0 +1,54 @@
+namespace ridge
+
+test "row tail excludes the fixed fields and checks residual types" {
+    let u=Types {}
+    let left=u.read("{a: Int, r}",48)?
+    let right=u.read("{b: Bool, r}",48)?
+    let first=u.read("{a: Int, extra: Str}",48)?
+    let second=u.read("{b: Bool, extra: Int}",48)?
+    u.unify(left,first)?
+    let failed=try {u.unify(right,second)?;false} catch {Problem {..}=>true}
+    assert failed
+}
+test "variant tails share payload types across signatures" {
+    let u=Types {}
+    let x=u.read("A(Int) | r",48)?
+    let y=u.read("B(Str) | r",48)?
+    let a=u.read("A(Int) | C(Bool)",48)?
+    let b=u.read("B(Str) | C(Bool)",48)?
+    u.unify(x,a)?
+    u.unify(y,b)?
+    assert u.get(y).closed
+}
+test "higher order function and cyclic open record" {
+    let u=Types {}
+    let fun=u.read("(Int -> Str) -> (Bool -> Int)",48)?
+    assert u.render(fun)=="((Int -> Str) -> (Bool -> Int))"
+    let x=u.push(Ty {tag:"Record"})
+    let y=u.push(Ty {tag:"Record",labels:["self"],args:[x]})
+    let rejected=try {u.unify(x,y)?;false} catch {Problem {..}=>true}
+    assert rejected
+}
+test "guarded nested sets use membership in both directions" {
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let inner=m.pool.set([x])
+    let guarded=m.pack("Family",[Alt {v:x,g:"p"}])
+    let outer=m.pool.set([guarded])
+    assert m.includes(outer,inner)?=="p"
+    let pair=m.pool.set([inner,guarded])
+    let _=m.card(pair)?
+    assert m.defs.contains("(ite (not p) 1 0)")
+}
+test "intersection and flatten propagate both presence guards" {
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let a=m.pack("Family",[Alt {v:x,g:"p"}])
+    let b=m.pack("Family",[Alt {v:x,g:"q"}])
+    let outer=m.pack("Family",[Alt {v:b,g:"p"}])
+    let left=m.collection("SET_INTERSECT",[a,b])? ?? []
+    let right=m.collection("SET_FLATTEN",[outer])? ?? []
+    assert left.len()==1 && right.len()==1
+    assert left[0].v==right[0].v
+    assert m.defs.contains("(and p q)")
+}

@@ -1,0 +1,71 @@
+namespace ridge
+
+// Evaluate bounded natural size expressions without overflowing the host.
+fn Task.natural(t:Task,k:u64,fuel:u64)->u64 fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Bound depth"}}
+    let n=t.nodes[k].clone()
+    if n.op=="Int" {return std.num.parse_u64(n.text) ?? fail Unsupported {why:"Natural literal required"}}
+    if n.xs.len()==2 {
+        let a=t.natural(n.xs[0],fuel-1)?
+        let b=t.natural(n.xs[1],fuel-1)?
+        if n.op=="MINUS" && a>=b {return a-b}
+        if a<65536 && b<65536 {
+            if n.op=="PLUS" {return a+b}
+            if n.op=="MULT" {return a*b}
+            if n.op=="Power" && b<=32 {
+                let v=1u64
+                for j in 0..b {
+                    if v>65536 {fail Unsupported {why:"Size overflow"}}
+                    v*=a
+                }
+                return v
+            }
+        }
+    }
+    fail Unsupported {why:"Nonconstant size"}
+}
+fn Task.positiveDivisor(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="Int" {return (std.num.parse_u64(n.text) ?? 0)>0}
+    if n.op=="Power" {return t.positiveDivisor(n.xs[0])}
+    false
+}
+fn Task.project(t:Task,k:u64,i:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Projection depth"}}
+    let n=t.nodes[k].clone()
+    if n.op=="TUPLE" && i>0 && i<=n.xs.len() {return t.smt(n.xs[i-1],d,fuel-1)?}
+    if n.op=="IF" {
+        let cond=t.smt(n.xs[0],d,fuel-1)?
+        let a=t.project(n.xs[1],i,d,fuel-1)?
+        let b=t.project(n.xs[2],i,d,fuel-1)?
+        return "(ite $cond $a $b)"
+    }
+    fail Unsupported {why:"Tuple projection"}
+}
+
+fn Task.indexLimit(t:Task,k:u64)->Option<u64> {
+    let n=t.nodes[k].clone()
+    if n.op!="DOMAIN" || t.nodes[n.xs[0]].op!="Var" {return .None}
+    let parts=Vec.new<u64>()
+    initParts(t,t.init,mut parts)
+    for i in parts {
+        let a=t.nodes[i].clone()
+        if a.op=="EQ" && a.xs[0]==n.xs[0] && t.nodes[a.xs[1]].op=="Gen" {
+            return try {.Some(t.natural(t.nodes[a.xs[1]].xs[0],100)?)} catch {Unsupported {..}=>.None}
+        }
+    }
+    .None
+}
+// Quantifiers over bounded sequence indices admit exact finite expansion.
+fn instances(limit:u64,symbol:str,body:str,exists:bool)->str fails {Unsupported} {
+    if limit>512 || body.len()*(limit+1)>2000000 {fail Unsupported {why:"Index expansion budget"}}
+    let result=if exists {"(or false"} else {"(and true"}
+    for i in 1..=limit {result.push(" (let (($symbol $i)) $body)")}
+    result.push(")")
+    result
+}
+fn Task.fixedInput(t:Task,k:u64,name:str)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="AND" {for y in n.xs {if t.fixedInput(y,name) {return true}}}
+    n.op=="UNCHANGED" && t.nodes[n.xs[0]].op=="Var" && t.nodes[n.xs[0]].text==name
+}

@@ -1,0 +1,66 @@
+namespace ridge
+
+// Preserve the caller's choice order. Only visit subsets reached by
+// removing the chosen element, instead of constructing a full powerset.
+fn Pool.applyFoldArg(mut ir:Pool,fun:u64,args:Vec<u64>)->u64 fails {Problem} {
+    let n=ir.cells[fun].clone()
+    let labels=n.text.split(":")
+    if n.op!="Closure" || labels.len()!=args.len() {fail Problem {why:"Invalid fold operator arity"}}
+    let local=Map.new<str,u64>()
+    for j in 0..args.len() {local.insert(labels[j].clone(),args[j])}
+    ir.substitute(n.xs[0],local,160)?
+}
+fn Pool.mapFold(mut ir:Pool,xs:Vec<u64>)->u64 fails {Problem} {
+    if xs.len()!=5 {fail Problem {why:"Invalid MapThenFoldSet arity"}}
+    let name="fold${ir.cells.len()}"
+    let label="set$name"
+    let set=ir.put("Bound",label,[])
+    let empty=ir.put("SET_ENUM","",[])
+    let done=ir.put("EQ","",[set,empty])
+    let key=ir.applyFoldArg(xs[3],[set])?
+    let item=ir.applyFoldArg(xs[2],[key])?
+    let singleton=ir.put("SET_ENUM","",[key])
+    let rest=ir.put("SET_MINUS","",[set,singleton])
+    let tail=ir.put("SelfCall",name,[rest])
+    let step=ir.applyFoldArg(xs[0],[item,tail])?
+    let body=ir.put("IF","",[done,xs[1],step])
+    let input=ir.put("FiniteCases","",[xs[4]])
+    ir.put("RecOp","$name:$label",[input,body])
+}
+
+// Separate finite membership alternatives before evaluating a chooser.
+// Each concrete subset shares one memoized fold result.
+fn Encoder.finiteCases(mut m:Encoder,domain:Alt)->Vec<Alt> fails {Problem} {
+    let node=m.pool.cells[domain.v].clone()
+    if node.op=="Set" && !m.pool.hasTerm(domain.v) {return [domain.clone()]}
+    if node.op!="Family" || m.pool.hasTerm(domain.v) {fail Problem {why:"Expected finite concrete candidate keys"}}
+    if node.xs.len()>4096 {fail Problem {why:"Set membership candidate budget"}}
+    let rows:Vec<Row>=[Row {g:domain.g.clone()}]
+    for item in m.representatives(domain.v)? {
+        let next=Vec.new<Row>()
+        for row in rows {
+            let yes=m.gate("and",row.g,item.g)
+            let no=m.gate("and",row.g,neg(item.g))
+            if no!="false" {next.push(Row {g:no,args:row.args.clone()})}
+            if yes!="false" {
+                let args=row.args.clone()
+                args.push(item.v)
+                next.push(Row {g:yes,args})
+            }
+        }
+        if next.len()>4096 {fail Problem {why:"Set membership alternative budget"}}
+        rows=move next
+    }
+    let out=Vec.new<Alt>()
+    for row in rows {out.push(Alt {v:m.pool.set(row.args.clone()),g:row.g.clone()})}
+    out
+}
+
+test "finite cases distinguish absent members and merge repeated keys" {
+    let m=initEncoder()
+    let x=m.pool.num(5)
+    let key=m.pack("Family",[Alt {v:x,g:"a"},Alt {v:x,g:"b"}])
+    let cases=m.finiteCases(Alt {v:key})?
+    for path in cases {assert m.pool.cells[path.v].xs.len()<=1}
+    assert cases.len()>1
+}

@@ -1,0 +1,240 @@
+namespace ridge
+// Constraint store. An entry with tag '?' is a fresh type variable. Links
+// preserve sharing between a binder and all uses of its inferred parameter.
+struct Tail { id:u64, prefix:Vec<str> }
+struct Ty { tails:Vec<Tail>=[], tag:str, args:Vec<u64> = [], labels:Vec<str> = [], closed:bool=false }
+struct Types {
+    declarations:Map<str,u64> = Map.new<str,u64>(),
+    ts:Vec<Ty> = [], links:Map<u64,u64> = Map.new<u64,u64>(),
+    aliases:Map<str,str> = Map.new<str,str>(),
+    annotations:Map<str,str> = Map.new<str,str>(),
+    generic:Map<str,u64> = Map.new<str,u64>(),
+    named:Map<str,u64> = Map.new<str,u64>()
+}
+fn Types.push(mut u:Types,move ty:Ty)->u64 {
+    let i=u.ts.len()
+    u.ts.push(move ty)
+    i
+}
+fn Types.make(mut u:Types,tag:str,move args:Vec<u64>)->u64 { u.push(Ty {tag:tag.clone(),args}) }
+fn Types.fresh(mut u:Types)->u64 { u.make("?",[]) }
+fn Types.root(u:Types,id:u64)->u64 {
+    let j=id
+    loop {
+        if u.links.lookup(j) is .Some(k) { j=k } else { return j }
+    }
+}
+fn Types.get(u:Types,id:u64)->Ty { u.ts[u.root(id)].clone() }
+fn Types.render(u:Types,id:u64)->str {
+    let t=u.get(id)
+    let parts=Vec.new<str>()
+    for i in 0..t.args.len() {
+        let v=u.render(t.args[i])
+        if t.tag=="Record" { parts.push("${t.labels[i]}:$v") }
+        else if t.tag=="Variant" { parts.push("${t.labels[i]}($v)") }
+        else { parts.push(v.clone()) }
+    }
+    let body=std.text.join(parts,",")
+    if t.tag=="Record" { return "{$body}" }
+    if t.tag=="Variant" { return std.text.join(parts," | ") }
+    if t.tag=="Fun" { return "(${parts[0]} -> ${parts[1]})" }
+    if t.tag=="Tuple" { return "<<$body>>" }
+    if t.args.is_empty() { return t.tag.clone() }
+    "${t.tag}($body)"
+}
+fn Types.occurs(u:Types,i:u64,j:u64)->bool {
+    if i==u.root(j) { return true }
+    let t=u.get(j)
+    for k in t.args { if u.occurs(i,k) { return true } }
+    false
+}
+fn Types.unify(mut u:Types,a:u64,b:u64) fails { Problem } {
+    let i=u.root(a)
+    let j=u.root(b)
+    if i==j { return }
+    let x=u.get(i)
+    let y=u.get(j)
+    if x.tag=="?" || y.tag=="?" {
+        if x.tag!="?" { u.unify(j,i)?;return }
+        if u.occurs(i,j) { fail Problem {why:"Infinite type"} }
+        u.links.insert(i,j)
+        return
+    }
+    if u.occurs(i,j) || u.occurs(j,i) { fail Problem {why:"Infinite structural type"} }
+    if x.tag=="Tuple" && y.tag=="Seq" { u.unify(j,i)?;return }
+    if x.tag=="Seq" && y.tag=="Tuple" {
+        for z in y.args { u.unify(x.args[0],z)? }
+        u.links.insert(j,i)
+        return
+    }
+    if x.tag!=y.tag {
+        fail Problem {why:"Type mismatch: ${u.render(a)} and ${u.render(b)}"}
+    }
+    if x.tag=="Record" || x.tag=="Variant" {
+        for k in 0..y.labels.len() {
+            let found=false
+            for n in 0..x.labels.len() {
+                if y.labels[k]==x.labels[n] { u.unify(x.args[n],y.args[k])?; found=true }
+            }
+            if !found {
+                if x.closed { fail Problem {why:"Unexpected field or tag ${y.labels[k]}"} }
+                u.ts[i].labels.push(y.labels[k].clone())
+                u.ts[i].args.push(y.args[k])
+            }
+        }
+        if y.closed {
+            for label in x.labels { if !y.labels.contains(label) { fail Problem {why:"Missing field or tag $label"} } }
+            u.ts[i].closed=true
+        }
+        for tail in y.tails {u.ts[i].tails.push(tail.clone())}
+        u.links.insert(j,i)
+        let merged=u.get(i)
+        for tail in merged.tails {
+            let rest=Ty {tag:merged.tag.clone(),closed:merged.closed}
+            for h in 0..merged.labels.len() {
+                if tail.prefix.contains(merged.labels[h]) {continue}
+                rest.labels.push(merged.labels[h].clone())
+                rest.args.push(merged.args[h])
+            }
+            let residual=u.push(move rest)
+            u.unify(tail.id,residual)?
+        }
+        return
+    }
+    if x.tag=="Tuple" && x.args.len()!=y.args.len() {
+        let elem=u.fresh()
+        let seq=u.make("Seq",[elem])
+        u.unify(seq,i)?;u.unify(seq,j)?
+        return
+    }
+    if x.args.len()!=y.args.len() { fail Problem {why:"Arity mismatch"} }
+    for k in 0..x.args.len() { u.unify(x.args[k],y.args[k])? }
+}
+fn splitType(s:str,sep:str)->Vec<str> {
+    let parts=Vec.new<str>()
+    let depth:i64=0
+    let pos:u64=0
+    for i in 0..s.len() {
+        if !s.is_char_boundary(i) { continue }
+        if depth==0 && s[i..s.len()].starts_with(sep) { parts.push(s[pos..i].trim().clone());pos=i+sep.len() }
+        let c=s.byte(i)
+        if c==40 || c==123 || c==60 { depth+=1 }
+        if c==41 || c==125 || (c==62 && i>0 && s.byte(i-1)!=45 && s.byte(i-1)!=61) { depth-=1 }
+    }
+    parts.push(s[pos..s.len()].trim().clone())
+    parts
+}
+fn Types.read(mut u:Types,s:str,fuel:u64)->u64 fails { Problem } {
+    if fuel==0 || s.is_empty() { fail Problem {why:"Invalid or cyclic annotation"} }
+    let signature=splitType(s,"=>")
+    if signature.len()==2 {
+        let lhs=signature[0].clone()
+        if lhs.starts_with("(") && lhs.ends_with(")") {lhs=lhs[1..lhs.len()-1].trim().clone()}
+        let args=Vec.new<u64>()
+        if lhs!="" { for part in splitType(lhs,",") {args.push(u.read(part,fuel-1)?)} }
+        args.push(u.read(signature[1],fuel-1)?)
+        return u.make("Operator",move args)
+    }
+    if typeVariable(s) is .Some(index) {
+        let key="var:$index"
+        if u.generic.contains("row:$index") {fail Problem {why:"Row kind mismatch"}}
+        if u.generic.lookup(key) is .Some(v) {return v}
+        let v=u.fresh()
+        u.generic.insert(key,v)
+        return v
+    }
+    let arrow=splitType(s,"->")
+    if arrow.len()==2 {
+        let a=u.read(arrow[0],fuel-1)?
+        let b=u.read(arrow[1],fuel-1)?
+        return u.make("Fun",[a,b])
+    }
+    if s.starts_with("(") && s.ends_with(")") && splitType(s[1..s.len()-1],",").len()>1 {fail Problem {why:"Use <<...>> for tuple types"}}
+    let name=s.replace("$$","")
+    if u.aliases.lookup(name) is .Some(def) { return u.read(def,fuel-1)? }
+    if s.starts_with("(") && s.ends_with(")") { return u.read(s[1..s.len()-1].trim(),fuel-1)? }
+    let variants=splitType(s,"|")
+    if variants.len()>1 || (s.byte(0)>=65 && s.byte(0)<=90 && s.contains("(") && s.ends_with(")") && !s.starts_with("Set(") && !s.starts_with("Seq(")) {
+        let ty=Ty {tag:"Variant",closed:true}
+        for v in variants {
+            if !ty.closed {fail Problem {why:"Row variable must be last"}}
+            if typeVariable(v)!=.None {
+                u.openRow(mut ty,v)?
+                continue
+            }
+            if !v.ends_with(")") {fail Problem {why:"Bad tag $v"}}
+            let idx=v.find("(") ?? fail Problem {why:"Bad tag $v"}
+            if idx==0 || ty.labels.contains(v[0..idx].trim().clone()) {fail Problem {why:"Duplicate or empty tag"}}
+            ty.labels.push(v[0..idx].trim().clone())
+            ty.args.push(u.read(v[idx+1..v.len()-1].trim(),fuel-1)?)
+        }
+        return u.push(move ty)
+    }
+    if (s.starts_with("Set(") || s.starts_with("Seq(")) && s.ends_with(")") {
+        let arg=u.read(s[4..s.len()-1].trim(),fuel-1)?
+        return u.make(s[0..3],[arg])
+    }
+    if s.starts_with("{") && s.ends_with("}") {
+        let ty=Ty {tag:"Record",closed:true}
+        for field in splitType(s[1..s.len()-1],",") {
+            let pair=splitType(field,":")
+            if field=="" && s=="{}" {continue}
+            if !ty.closed {fail Problem {why:"Row variable must be last"}}
+            if pair.len()==1 && typeVariable(field)!=.None {u.openRow(mut ty,field)?;continue}
+            if pair[0]=="" || ty.labels.contains(pair[0]) {fail Problem {why:"Duplicate or empty field"}}
+            if pair.len()!=2 { fail Problem {why:"Bad field $field"} }
+            ty.labels.push(pair[0].clone())
+            ty.args.push(u.read(pair[1],fuel-1)?)
+        }
+        return u.push(move ty)
+    }
+    if s.starts_with("<<") && s.ends_with(">>") {
+        let args=Vec.new<u64>()
+        for f in splitType(s[2..s.len()-2],",") { args.push(u.read(f,fuel-1)?) }
+        return u.make("Tuple",move args)
+    }
+    if name.contains("(") || name.contains(" ") || s.starts_with("$$") { fail Problem {why:"Unknown type $s"} }
+    u.make(s,[])
+}
+fn Types.element(mut u:Types,ty:u64,kind:str)->u64 fails {Problem} {
+    let v=u.fresh()
+    let target=u.make(kind,[v])
+    u.unify(ty,target)?
+    v
+}
+fn Types.field(mut u:Types,ty:u64,label:str,kind:str)->u64 fails {Problem} {
+    let value=u.fresh()
+    let field=u.push(Ty {tag:kind.clone(),labels:[label.clone()],args:[value]})
+    u.unify(ty,field)?
+    value
+}
+
+fn Types.openRow(mut u:Types,mut ty:Ty,name:str) fails {Problem} {
+    let index=typeVariable(name) ?? fail Problem {why:"Invalid row variable"}
+    if u.generic.contains("var:$index") {fail Problem {why:"Row kind mismatch"}}
+    let key="row:$index"
+    let id=if u.generic.lookup(key) is .Some(row) {row} else {
+        let row=u.push(Ty {tag:ty.tag.clone()})
+        u.generic.insert(key,row)
+        row
+    }
+    if u.get(id).tag!=ty.tag {fail Problem {why:"Row kind mismatch"}}
+    ty.closed=false
+    ty.tails.push(Tail {id,prefix:ty.labels.clone()})
+}
+
+fn typeVariable(s:str)->Option<u64> {
+    if s.len()==1 && s.byte(0)>=97 && s.byte(0)<=122 {return .Some(s.byte(0).to_u64()-97)}
+    if s.len()<2 || !s.starts_with("a") {return .None}
+    for i in 1..s.len() {if s.byte(i)<48 || s.byte(i)>57 {return .None}}
+    let n=std.num.parse_u64(s[1..s.len()]) ?? return .None
+    if n>2147483647 {return .None}
+    .Some(n)
+}
+test "indexed Snowcat variables share bindings with short spellings" {
+    let u=Types {}
+    let b=u.read("b",48)?
+    assert b==u.read("a1",48)?
+    assert b!=u.read("a27",48)?
+    assert typeVariable("abc")==.None
+}

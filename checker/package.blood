@@ -1,0 +1,10 @@
+Package {
+ name: "ridge"
+ entry: "ridge.main"
+ deps: [Dep { name: "xml", source: .Blood }]
+ ffi: Ffi {
+   symbols: ["Z3_*","verify"]
+   linux: Link { libs: ["z3"], lib_dirs: ["lib"] }
+ }
+ test_deps: [Dep { name: "verify", source: .Blood }]
+}

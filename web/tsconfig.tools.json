@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.tests.json",
+  "compilerOptions": { "noEmit": true },
+  "files": [
+    "build.mts",
+    "wasm.mts",
+    "screenshots.mts",
+    "pages.test.mts",
+    "share.test.mts",
+    "quint/shim.cts"
+  ]
+}

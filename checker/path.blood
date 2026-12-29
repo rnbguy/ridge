@@ -1,0 +1,38 @@
+namespace ridge
+@derive(std.Json)
+struct Filter { depth:u64, name:str, value:str, exclude:bool }
+@derive(std.Json)
+struct Prefix { synthetic:Vec<u64>=[], choices:Vec<u64>=[], filters:Vec<Filter>=[] }
+
+fn Task.branch(t:Task,d:u64,index:u64)->u64 fails {Problem} {
+    let k=if d==0 {t.init} else {t.step}
+    let node=t.nodes[k].clone()
+    if node.op=="OR" && index<node.xs.len() {return node.xs[index]}
+    if index==0 {return k}
+    fail Problem {why:"Unknown transition"}
+}
+fn constrain(t:Task,p:Program,d:u64,path:Prefix)->str fails {Problem} {
+    let text=""
+    if !path.synthetic.contains(d) && d<path.choices.len() {
+        let k=t.branch(d,path.choices[d])?
+        if t.nodes[if d==0 {t.init} else {t.step}].op=="OR" {
+            let at=if d==0 {0u64} else {d-1}
+            let rel=t.smt(k,at,180) ?? fail Problem {why:"Unsupported transition constraint"}
+            text.push("\n(assert $rel)")
+        }
+    }
+    for f in path.filters {
+        if f.depth!=d {continue}
+        let sort=""
+        for i in 0..p.vars.len() {if p.vars[i]==f.name {sort=p.sorts[i].clone()}}
+        let value=f.value.clone()
+        if sort=="Int" {
+            let num=std.num.parse_i64(value) ?? fail Problem {why:"Invalid integer assumption"}
+            value="$num"
+            if num<0 {value="(- ${value[1..value.len()]})"}
+        } else if sort!="Bool" || (value!="true" && value!="false") {fail Problem {why:"Expected Boolean or integer assumption"}}
+        let op=if f.exclude {"distinct"} else {"="}
+        text.push("\n(assert ($op v_${f.name}_$d $value))")
+    }
+    text
+}

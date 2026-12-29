@@ -1,0 +1,22 @@
+namespace ridge
+
+// Evaluate repeated reads of a single state map under one selector.
+// For mutually exclusive s_i, E(f) = union_i (s_i AND E(f_i)).
+// This avoids forming impossible products of independent reads of f.
+fn Encoder.mapRhs(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,name:str)->Vec<Alt> fails {Problem,NotFound} {
+    let choices=m.states[d].get(name)?
+    if choices.len()<2 || m.pool.cells[choices[0].v].op!="Map" {return m.values(t,k,d,env)?}
+    let path=m.path.clone()
+    let out=Vec.new<Alt>()
+    for choice in choices {
+        m.states[d].insert(name.clone(),[Alt {v:choice.v}])
+        m.path=m.gate("and",path,choice.g)
+        for value in m.values(t,k,d,env)? {
+            let g=m.gate("and",choice.g,value.g)
+            m.add(mut out,value.v,g)
+        }
+    }
+    m.path=path
+    m.states[d].insert(name.clone(),choices)
+    out
+}

@@ -1,0 +1,85 @@
+namespace ridge
+
+test "nonconstant sequences stay outside the array encoding" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let stay=p.put("UNCHANGED","",[x])
+    let yes=p.put("TRUE","",[])
+    let t=Task {vars:["x"],nodes:p.cells,init:yes,prop:yes,step:stay,bound:1,temporal:false}
+    assert t.fixedInput(stay,"x")
+    assert !t.fixedInput(yes,"x")
+    assert t.readsOld(stay)
+}
+test "literal capacities support finite powers and differences" {
+    let p=Pool {}
+    let two=p.num(2)
+    let seven=p.num(7)
+    let one=p.num(1)
+    let power=p.put("Power","",[two,seven])
+    let max=p.put("MINUS","",[power,one])
+    let t=Task {vars:[],nodes:p.cells,init:0,prop:0,step:0,bound:0,temporal:false}
+    assert t.natural(max,10)?==127
+    assert instances(0,"i","false",false)?=="(and true)"
+}
+test "function membership compares domains without generating functions" {
+    let p=Pool {}
+    let one=p.num(1)
+    let dom=p.put("SET_ENUM","",[one])
+    let ints=p.put("Universe","Int",[])
+    let powers=p.put("SET_POWERSET","",[ints])
+    let functions=p.put("FUN_SET","",[dom,powers])
+    let t=Task {vars:[],nodes:p.cells,init:0,prop:0,step:0,bound:0,temporal:false}
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let y=m.pool.num(2)
+    let set=m.pool.set([x,y])
+    let good=m.pool.obj("Map",[x,set])?
+    let bad=m.pool.obj("Map",[y,set])?
+    let env=Map.new<str,u64>()
+    assert m.member(t,good,functions,0,env)?=="true"
+    assert m.member(t,bad,functions,0,env)?=="false"
+}
+test "record equality preserves symbolic values" {
+    let m=initEncoder()
+    let k=m.pool.put("Str","n",[])
+    let x=m.integerTerm("")
+    let y=m.pool.num(2)
+    let a=m.pool.obj("Record",[k,x])?
+    let b=m.pool.obj("Record",[k,y])?
+    assert m.pool.equalTerm(a,b)?.contains("(= z0 2)")
+}
+
+test "guarded lookup keeps the shared selector across map fields" {
+    let m=initEncoder()
+    let x=m.pool.num(4)
+    let y=m.pool.num(9)
+    let a=m.pool.obj("Map",[x,x,y,y])?
+    let b=m.pool.obj("Map",[x,y,y,x])?
+    let v=m.combine([Alt {v:a,g:"p"},Alt {v:b,g:"q"}])?
+    let left=m.pool.apply("FUN_APP",[v,x])?
+    let right=m.pool.apply("FUN_APP",[v,y])?
+    assert m.pool.items(left)[0].g=="p"
+    assert m.pool.items(right)[0].g=="p"
+    assert m.pool.items(right)[0].v==y
+}
+test "a subset constraint accounts for absent members" {
+    let m=initEncoder()
+    let x=m.pool.num(42)
+    let empty=m.pool.set([])
+    let set=m.pack("Family",[Alt {v:x,g:"p"}])
+    assert m.subset(set,empty)?=="(not p)"
+    assert m.subset(empty,set)?=="true"
+}
+
+test "total integer maps preserve both overrides and default values" {
+    let p=Pool {}
+    let zero=p.num(0)
+    let one=p.num(1)
+    let empty=p.obj("Map",[])?
+    let f=p.put("Total","",[zero,empty])
+    let path=p.put("TUPLE","",[zero])
+    let updated=p.apply("EXCEPT",[f,path,one])?
+    assert p.apply("FUN_APP",[updated,zero])?==one
+    assert p.apply("FUN_APP",[updated,one])?==zero
+    assert p.apply("EXCEPT",[updated,path,zero])?==f
+}

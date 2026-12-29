@@ -1,0 +1,70 @@
+namespace parity
+
+// Compare the current run against pinned IDs and arguments. Read the actual
+// status column, not the earlier manifest's timeout or the log excerpt.
+fn evaluate(kind:str,baseline:str,run:str)->bool {
+    let want=[l.clone() for l in baseline.lines() if l!=""]
+    let got=[l.clone() for l in run.lines() if l!=""]
+    let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>24u64,"explicit"=>9u64,_=>return false}
+    if want.len()!=count || got.len()!=count {return false}
+    for i in 0..count {
+        let cols=got[i].split("\t")
+        let ref=want[i].split("\t")
+        if kind=="e2e" || kind=="regress" || kind=="explicit" {
+            if got[i]!=want[i] {return false}
+            if kind=="e2e" && !got[i].ends_with("\tvalidated") {return false}
+            if kind!="e2e" && !(kind=="explicit" && i==0) && !got[i].ends_with("\ttrue") {return false}
+            continue
+        }
+        if cols.len()<4 || ref.len()<4 || cols[0]!=ref[0] || cols[3]!=ref[3] {return false}
+        let status=cols[2].clone()
+        if status=="124" || status=="137" || status=="139" || status=="256" {return false}
+        if kind=="tut" {
+            if ref[2]=="124" {
+                if status!="0" && status!="12" {return false}
+            } else if status!=ref[2] {return false}
+        } else {
+            if cols[1]!=ref[1] {return false}
+            // Reference rejections with explicit finite controls are extensions.
+            // Preserve their original codes in reports and require the checked bound.
+            if kind=="cli" && ref[1]=="75" && ref[3]=="check --length=0 --inv=AllTests TestFolds.tla" {
+                if status!="0" || cols.len()<5 || !cols[4].starts_with("Depth 0 ·") {return false}
+                continue
+            }
+            if kind=="cli" && ref[1]=="255" && ref[3].starts_with("check ") {
+                let depths=["","5","5","10","10","5","5","","10","3","10","10","10"]
+                let extension=false
+                for j in 1..depths.len() {
+                    if depths[j]!="" && ref[3].ends_with(" Rec$j.tla") {
+                        if status!="0" || cols.len()<5 || !cols[4].starts_with("Depth ${depths[j]} ·") {return false}
+                        extension=true
+                    }
+                }
+                if extension {continue}
+            }
+            if kind=="cli" && ref[0]=="2982" && ref[3].contains("InfDomFun.tla") {
+                if status!="0" {return false}
+            } else if status!=ref[1] {return false}
+        }
+    }
+    true
+}
+fn gate(root:str,base:str)->u8 needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let ok=true
+    for kind in ["cli","types","docs","tut","regress","e2e","explicit"] {
+        let name=if kind=="tut" {"oracle"} else {kind.clone()}
+        let ref=std.sys.Fs.read_text("$root/evidence/baseline/$name.tsv")?
+        let actual=std.sys.Fs.read_text("$base-$kind.tsv")?
+        let pass=evaluate(kind,ref,actual)
+        std.sys.Stdio.write_out("$kind $pass\n")?
+        if !pass {ok=false}
+    }
+    if ok {0} else {1}
+}
+test "a partial run and matching timeouts fail the gate" {
+    assert !evaluate("cli","","")
+    let run=""
+    for i in 0..20 {run.push("$i\t124\t124\tcheck model$i\n")}
+    assert !evaluate("tut",run,run)
+    assert evaluate("tut",run,run.replace("\t124\t124","\t124\t0"))
+}

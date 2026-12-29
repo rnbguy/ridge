@@ -1,0 +1,251 @@
+namespace ridge
+struct Report { initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+    let probe=o.prop=="" || (o.cmd=="check" && !t.lowerBound().is_none())
+    for n in t.nodes {
+        if n.op=="Head" || (n.op=="SET_POWERSET" && !factored(t)) {probe=true}
+    }
+    if probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
+        let first:Option<Report>=try {.Some(search(t,tree,o,source,types,web,true)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
+        if first is .Some(r) {
+            if r.initialEmpty || r.trace!="" || ((o.prop=="" || r.inductive) && r.depth==t.bound) {return r}
+        }
+    }
+    // An empty successor set is only a hint. Require an independent
+    // enabledness check and a real prefix before reporting a deadlock.
+    try {search(t,tree,o,source,types,web,false)?} catch {
+        Problem {why}=>{
+            if !why.starts_with("Empty frontier at ") || o.exact || o.skipDeadlock || t.temporal || o.cmd!="check" || o.pathFile!="" || o.outputTraces || o.maxErrors!=1 {fail Problem {why}}
+            let strict=o.clone()
+            strict.exact=true
+            let replay=search(t,tree,strict,source,types,web,false)?
+            if replay.trace=="" {fail Problem {why}}
+            replay
+        },
+        _=>?
+    }
+}
+priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+    for n in t.nodes {
+        if n.op=="SET_FLATTEN" {t.checkExpansion(n.xs[0])?}
+        if n.op=="Seq" {fail Problem {why:"Unsupported expression: ${n.op}"}}
+    }
+    let needsIndexing=false
+    for n in t.nodes {if n.op=="Head" || n.op=="Append" {needsIndexing=true}}
+    let assigned=Vec.new<str>()
+    t.order(t.step,mut assigned)?
+    if !t.temporal && containsTemporal(t,t.prop) {fail Problem {why:"Temporal operator in invariant"}}
+    for v in t.vars { if !assigns(t,t.init,v,true) || !assigns(t,t.step,v,false) { fail Problem {why:"Incomplete assignment to $v"} } }
+    let compact=chooseScalar(t,tree,o,source,types)
+    let symmetric=if o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
+    let m=initEncoder()
+    m.encoding=o.encoding.clone()
+    m.typeInfo=types.clone()
+    m.probe=probe
+    m.pinOnly=o.prop=="" && needsIndexing
+    m.symbolic=supportsTerms(t)
+    m.packed= !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && factored(t)
+    let cfg=Z3.config()
+    let ctx=Z3.new_context(cfg)
+    Z3.free_config(cfg)
+    defer Z3.drop_context(ctx)
+    if !web {let _=query(ctx,"(set-option :timeout ${o.timeoutMs})")?}
+    if o.seed!="" {let _=query(ctx,"(set-option :smt.random_seed ${o.seed})")?}
+    if probe && o.cmd=="check" && !o.temporal && o.prop!="" && !t.temporal && t.view.is_empty() {m.certificate=t.inductive(ctx)?}
+    let all=Vec.new<str>()
+    let names=Vec.new<str>()
+    let bytes=0u64
+    let latest=0u64
+    let example=""
+    for d in 0..=t.bound {
+        if probe && !m.certificate && d>2 && o.prop!="" && !needsIndexing {fail Problem {why:"Preliminary search limit"}}
+        let f=if compact is .Some(p) {
+            let frame=if o.prefix.synthetic.contains(d) {
+                for name in p.vars {
+                    let fixed=false
+                    for pin in o.prefix.filters {if pin.depth==d && pin.name==name && !pin.exclude {fixed=true}}
+                    if !fixed {fail Problem {why:"Incomplete synthetic state"}}
+                }
+                let modified=p.clone()
+                modified.frames[d].extend="(assert true)"
+                scalarFrame(modified,d,false)
+            } else {scalarFrame(p,d,symmetric)}
+            if o.pathFile!="" {frame.extend.push(constrain(t,p,d,o.prefix)?)}
+            frame
+        } else if o.pathFile!="" {
+            if !o.prefix.filters.is_empty() || !o.prefix.synthetic.is_empty() {fail Problem {why:"State constraints require a scalar program"}}
+            let selected=t.clone()
+            if d<o.prefix.choices.len() {
+                let k=t.branch(d,o.prefix.choices[d])?
+                if d==0 {selected.init=k} else {selected.step=k}
+            }
+            m.frame(selected,d)?
+        } else {m.frame(t,d)?}
+        let view=addView(t,d,!compact.is_none(),mut names)?
+        bytes+=f.extend.len()+f.bad.len()+view.len()
+        let extra=f.extend.clone()
+        if f.before!="false" {
+            let chunks=extra.split(";ridge-transition")
+            let defined=query(ctx,"${chunks[0]}\n(push 1)\n(assert ${f.before})\n(check-sat)\n(pop 1)")?
+            if defined.trim()!="unsat" {fail Problem {why:"Potential undefined transition application"}}
+            extra=chunks[1].clone()
+        }
+        let reach=if m.packed && !m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"} else {"(check-sat)"}
+        let check=query(ctx,"$extra\n$view\n$reach")?
+        if m.invalid!="false" {
+            let defined=query(ctx,"(push 1)\n(assert ${m.invalid})\n(check-sat)\n(pop 1)")?
+            if defined.trim()!="unsat" {fail Problem {why:"Potential undefined property application"}}
+        }
+        if check.trim()=="unsat" {
+            if m.witnessOnly {fail Problem {why:"Inconclusive: sampled domains exhausted"}}
+            if !all.is_empty() {break}
+            if probe {fail Problem {why:"No path in preliminary search"}}
+            if d==0 {return Report {initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count}}
+            if o.skipDeadlock && !t.temporal && !o.outputTraces {break}
+            fail Problem {why:"Empty frontier at $d"}
+        }
+        if check.trim()!="sat" { fail Problem {why:"Frontier at depth $d: $check"} }
+        if o.cmd=="simulate" && compact is .Some(p) && d<t.bound {
+            let names=Vec.new<str>()
+            for v in p.vars {names.push("v_${v}_$d")}
+            if p.sorts.contains("Seq(Int)") {fail Problem {why:"Simulation cannot pin array inputs"}}
+            let fixed=projectModel(ctx,names)?
+            let _=query(ctx,"(assert $fixed)")?
+        }
+        if compact.is_none() && d<t.bound && !t.temporal && !o.exact && !t.vars.is_empty() && (((o.prop=="" || m.certificate) && probe) || o.cmd=="simulate") && !m.witnessOnly {
+            let block=m.pin(t,d,ctx)?
+            let _=query(ctx,block)?
+        } else if compact.is_none() && d<t.bound && !t.temporal && !o.exact && t.bound>=4 && (m.invalid!="false" || f.before!="false" || m.symbolic || needsIndexing) && !probe {
+            let _=m.prune(t,d,ctx)?
+            if o.outputTraces {let _=query(ctx,"(check-sat)")?}
+        }
+        if o.outputTraces && d==t.bound {
+            if m.invalid!="false" {let _=query(ctx,"(check-sat)")?}
+            let raw=query(ctx,f.read)?
+            example=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
+        }
+        if o.atDepth && d<t.bound {continue}
+        let blocks=Vec.new<str>()
+        let tactic=if !m.packed {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
+        let bad=if o.postOnly && d==0 {"(assert false)"} else {f.bad.clone()}
+        if compact is .Some(program) && o.pathFile=="" {
+            let interval=t.intervalBad(d,program) ?? ""
+            if interval!="" {
+                let proof=query(ctx,"(push 1)\n$interval\n(check-sat)\n(pop 1)")?
+                bytes+=interval.len()
+                if proof.trim()=="unsat" {bad="(assert false)"}
+            }
+        }
+        let s=query(ctx,"(push 1)\n$bad\n$tactic")?
+        while s.trim()=="sat" {
+
+            let raw=query(ctx,f.read)?
+            let json=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
+            let trace=json.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
+            if t.temporal && compact.is_none() {
+                let loopValue=query(ctx,"(get-value (ridge_loop_$d))")?.replace("(","").replace(")","").trim().split(" ")
+                if loopValue.len()!=2 {fail Problem {why:"Missing loop witness"}}
+                let at=std.num.parse_u64(loopValue[1]) ?? fail Problem {why:"Invalid loop witness"}
+                if at>=d {fail Problem {why:"Loop start outside prefix"}}
+                trace=trace.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"loopStart\":$at")
+            }
+            let parameters=Vec.new<str>()
+            for uid in tree.refs.keys_view() {
+                let key=tree.refs.get(uid)?
+                if tree.nodes[key].tag=="OpDeclNode" && tree.value(key,"kind")!="3" && tree.top(key) {
+                    let name=tree.value(key,"uniquename")
+                    if t.vars.contains(name) {parameters.push(name)}
+                }
+            }
+            if !parameters.is_empty() {
+                let vars=[v.clone() for v in t.vars if !parameters.contains(v)]
+                let all=std.json.encode(t.vars)
+                let names=std.json.encode(vars)
+                let params=std.json.encode(parameters)
+                trace=trace.replace("\"vars\":$all","\"params\":$params,\"vars\":$names")
+            }
+            latest=d
+            if o.maxErrors==1 {return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count}}
+            all.push(trace)
+            if all.len()>=o.maxErrors {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count}}
+            let block=blockView(ctx,names)?
+            blocks.push(block.clone())
+            s=query(ctx,"$block\n(check-sat)")?
+        }
+        if s.trim()!="unsat" { fail Problem {why:"Property at depth $d: $s"} }
+        let _=query(ctx,"(pop 1)")?
+        for block in blocks {let _=query(ctx,block)?}
+        if !o.skipDeadlock && d<t.bound && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
+            let enabled=if o.exact {m.enabledAt(t,t.step,d,.None,Map.new<str,u64>())?} else {m.mayStep(t,t.step,d)}
+            let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
+            if dead.trim()=="sat" {
+                let trace=m.traceWithModel(t,d,query(ctx,f.read)?,ctx)?.replace("\"description\":\"Ridge Blood\"","\"description\":\"Deadlock\",\"varTypes\":$types")
+                return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count}
+            }
+            if dead.trim()!="unsat" {fail Problem {why:dead}}
+            let _=query(ctx,"(pop 1)")?
+        }
+        if m.packed && d<t.bound && t.vars.len()<=4 && d>0 {
+            for name in t.vars {
+                let opts=m.states[d].get(name)?
+                if opts.len()==1 && opts[0].g=="true" {
+                    let v=m.reachable(opts[0].v,ctx)?
+                    m.states[d].insert(name.clone(),[Alt {v}])
+                }
+            }
+        }
+        if o.exact && d<t.bound {
+            if compact is .Some(p) {
+                let dead=query(ctx,"(push 1)\n${p.frames[d].deadlock}\n(check-sat)")?
+                if dead.trim()=="sat" {
+                    let trace=scalarTrace(t,p,d,query(ctx,f.read)?)?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"description\":\"Deadlock\"")
+                    return Report {bytes,depth:d,trace,cells:0,guards:0}
+                }
+                if dead.trim()!="unsat" {fail Problem {why:dead}}
+                let _=query(ctx,"(pop 1)")?
+            }
+        }
+    }
+
+    if !all.is_empty() {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count}}
+
+    if m.witnessOnly {fail Problem {why:"Inconclusive: incomplete search of generated values"}}
+    Report {inductive:m.certificate,bytes,depth:t.bound,example,trace:"",cells:m.pool.cells.len(),guards:m.count}
+}
+@derive(std.Json)
+struct Request { xml:str, source:str, extra:str, args:Vec<str> }
+fn webRun(input:[u8])->str needs { Z3 } fails {Problem,NotFound,std.Malformed,xml.Error,std.json.Bad} {
+    let req=std.json.decode<Request>(std.text.from_utf8_slice(input)?)?
+    let opts=arguments(req.args)?
+    let tree=parse(req.xml)?
+    validateModule(tree)?
+    let t=prepare(tree,opts)?
+    let types=checkTypes(t,tree,req.source,req.extra)?
+    if opts.cmd=="typecheck" {return "Types: $types"}
+    let report=solve(t,tree,opts,req.source,types,true)?
+    if report.initialEmpty {return "Inconclusive: no initial states satisfy Init."}
+    if report.trace!="" {return report.trace.clone()}
+    "No violation through depth ${report.depth}.\nTypes: $types"
+}
+@export("verify")
+pub fn verify(input:[u8],mut output:[u8])->u32 {
+    provide { Z3 } {
+        let response=try {webRun(input)?} catch {
+            Problem {why}=>"Inconclusive: $why",
+            NotFound {..}=>"Inconclusive: unresolved binding",
+            std.Malformed {..}=>"Inconclusive: malformed text",
+            xml.Error.Malformed {..} | xml.Error.Truncated {..} | xml.Error.TooLarge {..} | xml.Error.TooManyAttributes {..} | xml.Error.WrongState {..}=>"Inconclusive: invalid semantic tree",
+            std.json.Bad {..}=>"Inconclusive: invalid request"
+        }
+        if response.len()>output.len {return 0}
+        for j in 0..response.len() {output[j]=response.byte(j)}
+        response.len().to_u32()
+    }
+}
+
+fn containsTemporal(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="GLOBALLY" || n.op=="EVENTUALLY" || n.op=="WeakFair" || n.op=="StrongFair" {return true}
+    for y in n.xs {if containsTemporal(t,y) {return true}}
+    false
+}

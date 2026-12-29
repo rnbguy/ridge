@@ -1,0 +1,112 @@
+namespace ridge
+
+// Import the reachable first-order fragment of ADR-005. Decode selected
+// definitions and assumptions into the same DAG used by the SANY frontend.
+struct Imported {
+    pool:Pool=Pool {}, defs:Map<str,str>=Map.new<str,str>(),
+    symbols:Map<str,u64>=Map.new<str,u64>(), fuel:u64=100000
+}
+priv fn identifier(name:str)->bool {
+    if name=="" || name.len()>512 {return false}
+    for i in 0..name.len() {
+        let c=name.byte(i)
+        if !(c==95 || (c>=65 && c<=90) || (c>=97 && c<=122) || (i>0 && c>=48 && c<=57)) {return false}
+    }
+    true
+}
+priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
+    if depth==0 || m.fuel==0 {fail Problem {why:"Input error: recursive or oversized IR"}}
+    m.fuel-=1
+    let kind=node.field("kind")?.as_str()?
+    if kind=="NameEx" {return m.symbols.get(node.field("name")?.as_str()?)?}
+    if kind=="ValEx" {
+        let value=node.field("value")?
+        let tag=value.field("kind")?.as_str()?
+        if tag=="TlaIntSet" {return m.pool.put("Universe","Int",[])}
+        if tag=="TlaNatSet" {return m.pool.put("Universe","Nat",[])}
+        if tag=="TlaBoolSet" {return m.pool.put("BOOLEAN","",[])}
+        let raw=value.field("value")?
+        if tag=="TlaStr" {return m.pool.put("Str",raw.as_str()?,[])}
+        if tag=="TlaBool" {return m.pool.put(if raw.as_bool()? {"TRUE"} else {"FALSE"},"",[])}
+        if tag=="TlaInt" {
+            if raw.kind()? == .Number {return m.pool.num(raw.as_i64()?)}
+            let i=std.num.parse_i64(raw.field("bigInt")?.as_str()?) ?? fail Problem {why:"IR literal exceeds machine range"}
+            return m.pool.num(i)
+        }
+    }
+    if kind!="OperEx" {fail Problem {why:"Unsupported IR expression $kind"}}
+    let op=node.field("oper")?.as_str()?
+    let args=node.field("args")?
+    if op=="OPER_APP" {
+        let .Some(target)=args.next_elem()? else {fail Problem {why:"Input error: missing operator"}}
+        if !args.next_elem()?.is_none() || target.field("kind")?.as_str()? !="NameEx" {fail Problem {why:"Only nullary IR calls supported"}}
+        return m.definition(target.field("name")?.as_str()?,depth-1)?
+    }
+    let xs=Vec.new<u64>()
+    loop {
+        let .Some(a)=args.next_elem()? else {break}
+        xs.push(m.expression(a,depth-1)?)
+    }
+    let symbol=match op {"IF_THEN_ELSE"=>"IF","DIV"=>"Divide","POW"=>"Power","UNARY_MINUS"=>"Negate",_=>op.clone()}
+    let arity=match symbol {
+        "AND"|"OR"|"SET_ENUM"|"TUPLE"=>xs.len(),
+        "IF"=>3u64,
+        "NOT"|"Negate"|"PRIME"|"UNCHANGED"|"DOMAIN"|"SET_POWERSET"=>1u64,
+        "EQ"|"NE"|"GT"|"GE"|"LE"|"LT"|"PLUS"|"MINUS"|"MULT"|"Divide"|"Power"|"MOD"|"IMPLIES"|"EQUIV"|"SET_IN"|"SET_NOT_IN"|"INT_RANGE"|"SET_UNION2"|"SET_MINUS"|"SET_INTERSECT"|"SET_SUBSET_EQ"|"FUN_APP"=>2u64,
+        _=>fail Problem {why:"Unsupported IR operator $op"}
+    }
+    if arity!=xs.len() {fail Problem {why:"Input error: IR operator arity"}}
+    m.pool.put(symbol,"",move xs)
+}
+priv fn Imported.definition(mut m:Imported,name:str,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
+    let source=m.defs.get(name)?
+    let node=std.json.Cursor.new(source)
+    let params=node.field("formalParams")?
+    if !params.next_elem()?.is_none() {fail Problem {why:"IR definition requires parameters"}}
+    m.expression(node.field("body")?,depth)?
+}
+fn importIR(source:str,o:Options)->(Task,str) fails {Problem,std.json.Bad,std.Malformed,NotFound} {
+    let doc=std.json.Cursor.new(source)
+    if doc.field("version")?.as_str()? !="1.0" {fail Problem {why:"Input error: expected ApalacheIR 1.0"}}
+    let modules=doc.field("modules")?
+    let .Some(module)=modules.next_elem()? else {fail Problem {why:"Input error: missing module"}}
+    if !modules.next_elem()?.is_none() || module.field("kind")?.as_str()? !="TlaModule" {fail Problem {why:"Input error: expected one TLA module"}}
+    let decls=module.field("declarations")?
+    let m=Imported {}
+    let vars=Vec.new<str>()
+    let stable=Vec.new<u64>()
+    let assumptions=Vec.new<str>()
+    let types=Types {}
+    for ty in ["Int","Bool","Str"] {let _=types.make(ty,[])}
+    loop {
+        let .Some(decl)=decls.next_elem()? else {break}
+        let kind=decl.field("kind")?.as_str()?
+        if kind=="TlaAssumeDecl" {assumptions.push(std.text.from_utf8_slice(decl.field("body")?.raw()?)?.clone());continue}
+        let name=decl.field("name")?.as_str()?
+        if !identifier(name) || m.symbols.contains(name) || m.defs.contains(name) {fail Problem {why:"Input error: invalid IR identifier"}}
+        if kind=="TlaOperDecl" {m.defs.insert(name,std.text.from_utf8_slice(decl.raw()?)?.clone());continue}
+        if kind!="TlaVarDecl" && kind!="TlaConstDecl" {fail Problem {why:"Input error: unknown declaration"}}
+        let tag=decl.field("type")?.as_str()?
+        if tag=="Untyped" {fail Problem {why:"Input error: IR variable requires type"}}
+        let ty=types.read(tag,48)?
+        types.named.insert(name.clone(),ty)
+        let id=m.pool.put("Var",name,[])
+        m.symbols.insert(name.clone(),id)
+        vars.push(name.clone())
+        if kind=="TlaConstDecl" {stable.push(m.pool.put("UNCHANGED","",[id]))}
+    }
+    let conjuncts=Vec.new<u64>()
+    if o.cinit!="" {conjuncts.push(m.definition(o.cinit,180)?)}
+    for a in assumptions {conjuncts.push(m.expression(std.json.Cursor.new(a),180)?)}
+    conjuncts.push(m.definition(o.init,180)?)
+    stable.push(m.definition(o.step,180)?)
+    let prop=if o.prop=="" {m.pool.put("TRUE","",[])} else {m.definition(o.prop,180)?}
+    let init=m.pool.put("AND","",move conjuncts)
+    let step=m.pool.put("AND","",move stable)
+    let task=Task {vars,nodes:m.pool.cells,init,step,prop,bound:o.bound,temporal:o.temporal}
+    let env=Map.new<str,u64>()
+    for k in [init,step,prop] {let ty=types.infer(task,k,env)?;types.unify(ty,1)?}
+    let fields=Vec.new<str>()
+    for v in task.vars {fields.push("\"$v\":${std.json.encode(types.render(types.named.get(v)?))}")}
+    (task,"{${std.text.join(fields,",")}}")
+}

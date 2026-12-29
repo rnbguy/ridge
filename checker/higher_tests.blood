@@ -1,0 +1,71 @@
+namespace ridge
+
+test "quantified bodies do not export index-dependent assertions" {
+    let m=initEncoder()
+    let x=m.pool.put("Str","x",[])
+    let param=m.pool.put("ExprBound","x",[])
+    let one=m.pool.num(1)
+    let add=m.pool.put("ExprPLUS","",[param,one])
+    let f=m.pool.put("Lambda","Int",[param,x])
+    let g=m.pool.put("Lambda","Int",[add,x])
+    let h=m.pool.put("Lambda","Nat",[param,x])
+    let n=m.pool.cells.len()
+    let eq=m.same(f,g)?
+    assert eq.contains("forall") && eq.contains("(+ idx1 1)")
+    assert m.same(f,h)?=="false"
+    assert m.defs=="" && m.pool.cells.len()==n && m.symbols.is_empty()
+}
+
+test "disabled guarded stores preserve prior aliases" {
+    let m=initEncoder()
+    let x=m.integerTerm("")
+    let zero=m.pool.num(0)
+    let set=m.pack("Family",[Alt {v:zero},Alt {v:x,g:"false"}])
+    let encoded=m.setArray(set)? ?? fail Problem {why:"No array"}
+    assert encoded.contains("(ite false (store prev z0 true) prev)")
+}
+
+test "a projected action is enabled independently of a stuttering trace" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let xp=p.put("PRIME","",[x])
+    let yes=p.put("TRUE","",[])
+    let moveToTrue=p.put("EQ","",[xp,yes])
+    let t=Task {nodes:p.cells,vars:["x"],init:yes,step:moveToTrue,prop:yes,bound:1,temporal:true}
+    let m=initEncoder()
+    let frame=Map.new<str,Vec<Alt>>()
+    frame.insert("x",[Alt {v:0}])
+    m.states.push(frame.clone())
+    m.states.push(frame)
+    let env=Map.new<str,u64>()
+    let enabled=m.enabledAt(t,moveToTrue,0,.Some(x),env)?
+    assert enabled.contains("(exists") && enabled.contains("v_x_1")
+    assert m.states[1].get("x")?[0].v==0 && m.defs==""
+    assert truth(m.values(t,moveToTrue,0,env)?)?=="false"
+}
+
+test "operator parameters share input and result constraints" {
+    let p=Pool {}
+    let v=p.put("Bound","v",[])
+    let first=p.put("ParamCall","f",[v])
+    let second=p.put("ParamCall","f",[first])
+    let op=p.put("Definition","1:f:v",[second])
+    let t=Task {nodes:p.cells,vars:[],init:op,step:op,prop:op,bound:0,temporal:false}
+    let u=Types {}
+    let _=u.make("Int",[])
+    let _=u.make("Bool",[])
+    let _=u.make("Str",[])
+    let ty=u.infer(t,op,Map.new<str,u64>())?
+    u.nameParams(ty)
+    assert u.irTag(ty)=="((((a0) => a0), a0) => a0)"
+}
+
+test "a fold skips disabled members and duplicate representatives" {
+    let m=initEncoder()
+    let a=m.pool.num(7)
+    let b=m.pool.num(9)
+    let set=m.pack("Family",[Alt {v:a,g:"false"},Alt {v:b},Alt {v:b},Alt {v:a}])
+    let reps=m.representatives(set)?
+    assert reps.len()==2 && reps[0].v==b && reps[1].v==a
+    assert reps[0].g=="true" && reps[1].g=="true"
+}

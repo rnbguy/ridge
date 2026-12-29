@@ -1,0 +1,83 @@
+namespace ridge
+
+fn settings(mut o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError,std.Malformed,std.json.Bad} {
+    if o.configFile.ends_with(".cfg") {fail Problem {why:"Configuration error: legacy .cfg file"}}
+    let files:Vec<str>=[".apalache.json"]
+    if o.configFile!="" {files.push(o.configFile.clone())}
+    if o.configFile!="" && !std.sys.Fs.exists(o.configFile)? {fail Problem {why:"Configuration error: file not found"}}
+    for path in files {
+        if !std.sys.Fs.exists(path)? {continue}
+        let cfg=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+        loop {
+            let .Some(field)=cfg.next_field()? else {break}
+            let key=std.text.from_utf8_slice(field.key_raw)?
+            if key=="checker" {checkerSettings(mut o,field.value)?}
+            else if key=="run-dir" {
+                if !o.explicitRun {o.runDir=field.value.as_str()?.clone()}
+            } else if key=="features" {
+                let features=field.value
+                loop {
+                    let .Some(feature)=features.next_elem()? else {break}
+                    let value=feature.as_str()?
+                    if value!="rows" {fail Problem {why:"Configuration error: unexpected feature $value"}}
+                }
+            } else {fail Problem {why:"Configuration error: unsupported key $key"}}
+        }
+    }
+    if o.tuning!="" {
+        for line in std.sys.Fs.read_text(o.tuning)?.lines() {
+            if line.trim()=="" || line.trim().starts_with("#") {continue}
+            let pair=line.split("=")
+            if pair.len()!=2 || pair[0].trim()!="smt.randomSeed" {fail Problem {why:"Configuration error: unsupported tuning key"}}
+            let seed=std.num.parse_u64(pair[1].trim()) ?? fail Problem {why:"Configuration error: invalid seed"}
+            o.seed="$seed"
+        }
+    }
+    if o.runDir!="" {o.dir=o.runDir.clone()}
+}
+
+// Merge JSON only where the CLI did not supply the same option.
+fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,std.Malformed} {
+    let entries=c
+    while entries.next_field()? is .Some(field) {
+        let key=std.text.from_utf8_slice(field.key_raw)?
+        if o.cli.contains("--$key") {continue}
+        let value=field.value
+        if key=="inv" || key=="temporal" {
+            if o.cli.contains("--inv") || o.cli.contains("--temporal") {continue}
+            let names=Vec.new<str>()
+            let items=value
+            while items.next_elem()? is .Some(item) {
+                let name=item.as_str()?
+                if name=="" || name.contains(",") {fail Problem {why:"Configuration error: expected an operator name"}}
+                names.push(name.clone())
+            }
+            if key=="inv" {o.prop=std.text.join(names,",")}
+            else if names.len()>1 {fail Problem {why:"Configuration error: expected one temporal property"}}
+            else {o.live=std.text.join(names,",")}
+        } else if key=="length" || key=="timeout-smt" {
+            let count=value.as_i64()?
+            if count<0 || count>4294967 {fail Problem {why:"Configuration error: invalid $key"}}
+            if key=="length" {o.bound=count.to_u64()}
+            else {o.timeoutMs=count.to_u64()*1000}
+        } else if key=="init" {o.init=value.as_str()?;o.explicitInit=true}
+        else if key=="next" {o.step=value.as_str()?;o.explicitNext=true}
+        else if key=="config" {o.config=value.as_str()?}
+        else if key=="cinit" {o.cinit=value.as_str()?}
+        else if key=="no-deadlock" {o.skipDeadlock=value.as_bool()?}
+        else if key=="smt-encoding" {
+            let enc=value.as_str()?
+            if enc!="arrays" && enc!="funArrays" && enc!="oopsla19" {fail Problem {why:"Configuration error: invalid encoding"}}
+            o.encoding=enc.clone()
+        } else if key=="smt-solver" {
+            let solver=value.as_str()?
+            if solver!="z3" && solver!="cvc5" {fail Problem {why:"Configuration error: invalid solver"}}
+            o.cvc=solver=="cvc5"
+        } else {fail Problem {why:"Configuration error: unsupported checker key $key"}}
+    }
+}
+test "command line overrides nested checker settings" {
+    let o=arguments(["check","--length=2","M.tla"])?
+    checkerSettings(mut o,std.json.Cursor.new("{\"length\":7,\"inv\":[\"Safe\",\"TypeOK\"],\"init\":\"Start\"}"))?
+    assert o.bound==2 && o.prop=="Safe,TypeOK" && o.init=="Start"
+}

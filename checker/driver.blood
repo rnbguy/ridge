@@ -1,0 +1,534 @@
+namespace ridge
+struct Options {
+    cli:Vec<str>=[],postOnly:bool=false,
+    prefix:Prefix=Prefix {}, pathFile:str="",
+    encoding:str="auto", atDepth:bool=false,
+    subscript:u64=0, fairness:Vec<u64>=[],
+    maxRuns:u64=1,profile:bool=false,cvc:bool=false,logic:str="QF_UFLIA",
+    file:str="", init:str="Init", step:str="Next", prop:str="", bound:u64=10,
+    temporal:bool=false, cmd:str="check", dir:str="_ridge-out", cinit:str="", trace:str="",skipDeadlock:bool=false,exact:bool=false,
+    config:str="", configValues:Vec<str>=[], explicitInit:bool=false, explicitNext:bool=false,
+    live:str="", output:str="", debug:bool=false, seed:str="",
+    runDir:str="", configFile:str="", explicitRun:bool=false, tuning:str="", timeoutMs:u64=60000, intermediate:bool=false,foreignTuning:bool=false,
+    view:str="", maxErrors:u64=1, outputTraces:bool=false
+}
+fn prepare(t:Tree,o:Options)->Task fails {Problem,NotFound} {
+    let ir=Pool {checking:o.cmd=="typecheck"}
+    let scope=Map.new<u64,u64>()
+    let vars=Vec.new<str>()
+    let root=t.value(1,"RootModule")
+    let assumptions=Vec.new<u64>()
+    let stable=Vec.new<u64>()
+    let symbolic=false
+    let free=Vec.new<str>()
+    t.configBindings(mut ir,mut scope,o.configValues)?
+    if o.cinit!="" {
+        let c=t.first(t.child(t.defn(o.cinit)?,"body"))
+        let bindings=scope.clone()
+        try {
+            t.bindConstants(c,mut ir,mut bindings)?
+            scope=move bindings
+        } catch {
+            Problem {why}=>{
+                if why!="Expected constant definition" {fail Problem {why}}
+                symbolic=true
+                assumptions.push(t.lower(mut ir,c,scope,180)?)
+            },
+            _=>?
+        }
+    }
+    for uid in t.refs.keys_view() {
+        let k=t.refs.get(uid)?
+        if t.nodes[k].tag=="OpDeclNode" && t.top(k) {
+            if t.value(k,"kind")=="3" { vars.push(t.value(k,"uniquename")) }
+            else if o.cmd!="typecheck" && !scope.contains(k) {
+                if !symbolic {free.push(t.value(k,"uniquename"));continue}
+                let name=t.value(k,"uniquename")
+                vars.push(name.clone())
+                let param=ir.put("Var",name,[])
+                stable.push(ir.put("UNCHANGED","",[param]))
+            }
+        }
+        if o.cmd!="typecheck" && t.value(k,"uniquename").starts_with("OVERRIDE_") {fail Problem {why:"Unsupported operator override"}}
+        if t.nodes[k].tag=="AssumeNode" && t.top(k) {
+            assumptions.push(t.lower(mut ir,t.first(t.child(k,"body")),scope,180)?)
+        }
+    }
+    let i=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.init=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.lower(mut ir,t.first(t.child(t.defn(o.init)?,"body")),scope,180)? }
+    if !assumptions.is_empty() {assumptions.push(i);i=ir.put("AND","",move assumptions)}
+    let a=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.step=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.lower(mut ir,t.first(t.child(t.defn(o.step)?,"body")),scope,180)? }
+    if !stable.is_empty() {stable.push(a);a=ir.put("AND","",move stable)}
+    let ps=Vec.new<u64>()
+    if o.prop!="" {
+        for name in o.prop.split(",") {
+            if o.cmd=="tracee" && vars.contains(name) {ps.push(ir.put("Var",name,[]));continue}
+            let k=t.defn(name)?
+            let bindings=scope.clone()
+            if t.value(k,"arity")=="1" && !o.temporal {
+                let param=t.first(t.first(t.child(k,"params")))
+                let key=t.refs.get(t.value(param,"UID"))?
+                bindings.insert(key,ir.put("History","",[]))
+            }
+            ps.push(t.lower(mut ir,t.first(t.child(k,"body")),bindings,180)?)
+        }
+    }
+    if o.cmd=="typecheck" && o.prop=="" {
+        let defs=Vec.new<u64>()
+        let entries=Vec.new<u64>()
+        for uid in t.refs.keys_view() {
+            let modId=t.refs.get(uid)?
+            if t.nodes[modId].tag=="ModuleNode" && t.value(modId,"uniquename")==root {
+                for r in t.nodes[modId].kids { if t.nodes[r].tag=="UserDefinedOpKindRef" {entries.push(t.refs.get(t.value(r,"UID"))?)} }
+            }
+        }
+        for uid in t.refs.keys_view() {
+            let k=t.refs.get(uid)?
+            if t.nodes[k].tag=="UserDefinedOpKind" && t.value(k,"arity")=="0" && t.value(t.child(k,"location"),"filename")==root {
+                let binding=t.child(k,"originallyDefinedInModule")
+                if binding!=0 && entries.contains(k) {
+                    let body=t.first(t.child(k,"body"))
+                    let value=t.lower(mut ir,body,scope,180)?
+                    let loc=t.child(body,"location")
+                    let line=t.child(loc,"line")
+                    let col=t.child(loc,"column")
+                    let span="${t.value(line,"begin")}:${t.value(col,"begin")}-${t.value(line,"end")}:${t.value(col,"end")}"
+                    let label="$k|$root.tla:$span (${t.value(k,"uniquename")})"
+                    defs.push(ir.put("TypedDecl",label,[value]))
+                }
+            }
+        }
+        if !entries.is_empty() {
+            for k in entries {
+                if t.value(t.child(k,"location"),"filename")!=root || t.value(k,"arity")=="0" {continue}
+                let labels=Vec.new<str>()
+                labels.push(t.signatureLine(k)?)
+                for param in t.nodes[t.child(k,"params")].kids {
+                    let key=t.refs.get(t.value(t.first(param),"UID"))?
+                    labels.push("$key")
+                }
+                let node=t.first(t.child(k,"body"))
+                let body=t.lower(mut ir,node,scope,180)?
+                let loc=t.child(node,"location")
+                let line=t.child(loc,"line")
+                let col=t.child(loc,"column")
+                let span="${t.value(line,"begin")}:${t.value(col,"begin")}-${t.value(line,"end")}:${t.value(col,"end")}"
+                let label="$k|$root.tla:$span (${t.value(k,"uniquename")})"
+                let decl=ir.put("Definition",std.text.join(labels,":"),[body])
+                defs.push(ir.put("TypedDecl",label,[decl]))
+            }
+        }
+        ps.push(ir.put("CheckDefinitions","",move defs))
+    }
+    let p=ir.put(if o.cmd=="tracee" {"CheckDefinitions"} else {"AND"},"",move ps)
+    if o.temporal && o.subscript!=0 {
+        let sub=t.lower(mut ir,o.subscript,scope,180)?
+        let idle=ir.put("UNCHANGED","",[sub])
+        a=ir.put("OR","",[a,idle])
+    }
+    if o.temporal && !o.fairness.is_empty() {
+        let clauses=Vec.new<u64>()
+        for k in o.fairness {clauses.push(t.lower(mut ir,k,scope,180)?)}
+        let fair=ir.put("AND","",move clauses)
+        p=ir.put("IMPLIES","",[fair,p])
+    }
+    let view=Vec.new<u64>()
+    if o.view!="" {
+        let key=t.defn(o.view)?
+        let expression=t.lower(mut ir,t.first(t.child(key,"body")),scope,180)?
+        ir.flattenTuple(expression,mut view)
+        if view.is_empty() {fail Problem {why:"Configuration error: empty view"}}
+    }
+    for cell in ir.cells {if cell.op=="Var" && free.contains(cell.text) {fail Problem {why:"Unbound constant"}}}
+    Task { view, nodes:ir.cells, vars, init:i, step:a, prop:p, bound:o.bound, temporal:o.temporal }
+}
+fn Pool.itf(p:Pool,id:u64)->str {
+    let v=p.cells[id].clone()
+    if v.op=="Lambda" || v.op.starts_with("Expr") {
+        let parts=Vec.new<str>()
+        for child in v.xs {parts.push(p.itf(child))}
+        let tag=if v.op=="Lambda" {"#ridgeLambda"} else {"#ridgeExpr"}
+        return "{\"$tag\":[${std.json.encode(v.op)},${std.json.encode(v.text)}${if parts.is_empty() {""} else {","}}${std.text.join(parts,",")}]}"
+    }
+    if v.op=="Total" {return "{\"#ridgeTotal\":{\"default\":${p.itf(v.xs[0])} ,\"overrides\":${p.itf(v.xs[1])}}}"}
+    if v.op=="Int" { return "{\"#bigint\":\"${v.text}\"}" }
+    if v.op=="Str" { return std.json.encode(v.text) }
+    if v.op=="Bool" { return v.text.clone() }
+    let items=Vec.new<str>()
+    if v.op=="Record" || v.op=="Map" {
+        for j in 0..(v.xs.len()/2) {
+            let k=p.itf(v.xs[2*j])
+            let value=p.itf(v.xs[2*j+1])
+            items.push(if v.op=="Record" { "$k:$value" } else { "[$k,$value]" })
+        }
+        let pairs=std.text.join(items,",")
+        if v.op=="Record" { return "{$pairs}" }
+        return "{\"#map\":[$pairs]}"
+    }
+    let seen=Map.new<str,bool>()
+    for child in v.xs {
+        let item=p.itf(child)
+        if v.op=="Set" {
+            if seen.contains(item) {continue}
+            seen.insert(item.clone(),true)
+        }
+        items.push(item)
+    }
+    let content=std.text.join(items,",")
+    if v.op=="Set" { return "{\"#set\":[$content]}" }
+    if v.op=="Variant" { return "{\"tag\":${items[0]},\"value\":${items[1]}}" }
+    if v.op=="TUPLE" { return "{\"#tup\":[$content]}" }
+    "[$content]"
+}
+fn Encoder.trace(m:Encoder,t:Task,d:u64,result:str)->str fails { Problem } {
+    let parts=result.replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let vals=Vec.new<str>()
+    for part in parts { if part!="" { vals.push(part.clone()) } }
+    let i:u64=0
+    let states=Vec.new<str>()
+    for j in 0..=d {
+        let fields=Vec.new<str>()
+        fields.push("\"#meta\":{\"index\":$j}")
+        for v in t.vars {
+            if i+1>=vals.len() || vals[i]!="v_${v}_$j" { fail Problem {why:"Bad model $result"} }
+            let id=std.num.parse_u64_radix(vals[i+1].replace("#x",""),16) ?? fail Problem {why:"Invalid model value"}
+            if id>=m.pool.cells.len() { fail Problem {why:"Unknown cell in model"} }
+            fields.push("\"${v}\":${m.pool.itf(id)}")
+            i+=2
+        }
+        states.push("{${std.text.join(fields,",")}}")
+    }
+    "{\"#meta\":{\"format\":\"ITF\",\"description\":\"Ridge Blood\"},\"vars\":${std.json.encode(t.vars)},\"states\":[${std.text.join(states,",")}]}"
+}
+fn initEncoder()->Encoder {
+    let m=Encoder {}
+    let _=m.pool.put("Bool","false",[])
+    let _=m.pool.put("Bool","true",[])
+    m
+}
+fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std.sys.Env,Z3 } fails { Problem, std.Malformed, std.sys.IoError, xml.Error,std.json.Bad,NotFound } {
+    let o=input.clone()
+    if o.cmd=="highlight" {std.sys.Stdio.write_out(paint(std.sys.Fs.read_text(o.file)?))?;return 0}
+    if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
+    if o.cmd=="check" || o.cmd=="simulate" {settings(mut o)?}
+    if o.prop=="" && o.live!="" && o.config=="" {o.prop=o.live.clone();o.live="";o.temporal=true}
+    if o.pathFile!="" {
+        if !o.atDepth || !o.outputTraces || o.cvc || o.cmd!="check" {fail Problem {why:"Invalid exploration mode"}}
+        o.prefix=std.json.decode<Prefix>(std.sys.Fs.read_text(o.pathFile)?)?
+    }
+    if o.foreignTuning && !o.cvc {std.sys.Stdio.eprintln("Backend-specific option ignored on Z3")}
+    if o.file.ends_with(".json") && o.cmd=="check" {
+        if o.config!="" || o.view!="" || o.output!="" || o.temporal {fail Problem {why:"Unsupported JSON check options"}}
+        let (task,types)=importIR(std.sys.Fs.read_text(o.file)?,o)?
+        let tree=Tree {nodes:[Node {tag:""},Node {tag:"modules"}],refs:Map.new<str,u64>()}
+        return execute(task,tree,o,"",types,"")?
+    }
+    let cmd=std.sys.command("stla")
+    std.sys.arg(mut cmd,if o.cmd=="fmt" { "fmt" } else { "xml" })
+    if o.cmd!="fmt" { std.sys.arg(mut cmd,"-o") }
+    let path=o.file.split("/")
+    let baseDir=std.sys.Env.var("RIDGE_MODULES") ?? ""
+    let folder=std.text.join(path.slice(0,path.len()-1),"/")
+    let useModules=o.cmd!="fmt" && baseDir!="" && (o.output.ends_with(".json") || usesFolds(std.sys.Fs.read_text(o.file)?) || path.len()>1 && !std.sys.Fs.exists("$folder/Apalache.tla")? && (std.sys.Fs.exists("$folder/../Apalache.tla")? || std.sys.Fs.exists("$folder/../../Apalache.tla")?))
+    if useModules {
+        let src=if o.file.starts_with("/") {o.file.clone()} else {"${std.sys.Env.var("PWD") ?? "."}/${o.file}"}
+        let pieces=src.split("/")
+        std.sys.in_dir(mut cmd,baseDir)
+        std.sys.arg(mut cmd,"-I")
+        std.sys.arg(mut cmd,std.text.join(pieces.slice(0,pieces.len()-1),"/"))
+        std.sys.arg(mut cmd,src)
+    } else if path.len()>1 {
+        let dir=std.text.join(path.slice(0,path.len()-1),"/")
+        std.sys.in_dir(mut cmd,if dir=="" { "/" } else { dir })
+    }
+    if !useModules {std.sys.arg(mut cmd,path[path.len()-1])}
+    let output=std.sys.Process.run_status(cmd)?
+    // Prefer siblings of the input. Retry unresolved imports with the bundled
+    // search path, including transitive imports in an isolated working tree.
+    if !useModules && o.cmd!="fmt" && baseDir!="" && output.status!=(.Code {code:0}) && output.stderr.contains("Cannot find source file for module") {
+        let retry=std.sys.command("stla")
+        if path.len()>1 {std.sys.in_dir(mut retry,if folder=="" {"/"} else {folder.clone()})}
+        retry.args=["xml","-o","-I",baseDir.clone(),path[path.len()-1].clone()]
+        output=std.sys.Process.run_status(retry)?
+    }
+    if output.status!=(.Code {code:0}) {
+        std.sys.Stdio.eprintln(output.stderr)
+        return 255
+    }
+    if o.cmd=="fmt" { std.sys.Stdio.write_out(formatChecked(std.sys.Fs.read_text(o.file)?,output.stdout)?)?; return 0 }
+    let tree=parse(output.stdout)?
+    validateModule(tree)?
+    if o.tuning!="" && !std.sys.Fs.exists(o.tuning)? {fail Problem {why:"Configuration error: tuning file not found"}}
+    if o.config!="" && !std.sys.Fs.exists(o.config)? {fail Problem {why:"Configuration error: configuration not found"}}
+    if o.config!="" {configure(tree,mut o,std.sys.Fs.read_text(o.config)?)?}
+    if o.cmd!="tracee" && o.cmd!="transpile" && o.output!="" && ((!o.output.ends_with(".tla") && !o.output.ends_with(".json")) || (o.cmd!="parse" && o.cmd!="typecheck")) {fail Problem {why:"Unsupported output format"}}
+    if o.cmd=="parse" {
+        if o.output!="" {emitSource(o,tree)?} else {std.sys.Stdio.write_out(output.stdout)?}
+        return 0
+    }
+    if o.cmd=="replay" { std.sys.Stdio.write_out(replay(tree,o)?)?;return 0 }
+    let t=prepare(tree,o)?
+    let source=std.sys.Fs.read_text(o.file)?
+    let extra=""
+    let base=std.text.join(path.slice(0,path.len()-1),"/")
+    for uid in tree.refs.keys_view() {
+        let k=tree.refs.get(uid)?
+        if tree.nodes[k].tag=="ModuleNode" {
+            let name=tree.value(k,"uniquename")
+            if name==tree.value(1,"RootModule") || name.contains("/") {continue}
+            let file=if path.len()==1 { "$name.tla" } else { "$base/$name.tla" }
+            if std.sys.Fs.exists(file)? { extra.push("\n@@module $name\n");extra.push(std.sys.Fs.read_text(file)?) }
+        }
+    }
+    let signatures=Map.new<str,str>()
+    let types=try {inferModule(t,tree,source,extra,mut signatures)?} catch {
+        Problem {why}=>{
+            std.sys.Stdio.eprintln("Ridge: $why")
+            if why.starts_with("Missing @type") || why.starts_with("Unknown type") || why.starts_with("Use <<") || why.starts_with("Unresolved element type") || !o.configValues.is_empty() {return 255}
+            return 120
+        },
+        _=>?
+    }
+    if o.cmd=="typecheck" { if o.output!="" {
+        for name in signatures.keys_view() {tree.types.insert(name.clone(),signatures.get(name)?)}
+        emitSource(o,tree)?
+    };std.sys.Stdio.write_out("Types: $types\n")?;return 0 }
+    if o.cmd=="tracee" {
+        let data=traceValues(t,o,std.sys.Fs.read_text(o.trace)?)?
+        writeResult(o,"example.itf.json",data)?
+        return 0
+    }
+    if o.cmd=="transpile" {
+        writeResult(o,"output.vmt",vmt(t,types)?)?
+        return 0
+    }
+    if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
+    execute(t,tree,o,source,types,extra)?
+}
+priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
+    let o=input.clone()
+    if o.runDir!="" || o.intermediate {
+        std.sys.Fs.make_dir_all(o.dir)?
+        let log="${o.dir}/run.txt"
+        if std.sys.Fs.exists(log)? {fail Problem {why:"Choose a fresh run directory"}}
+        std.sys.write_text(log,"Ridge check ${o.file} length=${t.bound} property=${o.prop}\n")?
+        if o.intermediate {
+            let path="${o.dir}/task.json"
+            if std.sys.Fs.exists(path)? {fail Problem {why:"Task file already exists"}}
+            std.sys.write_text(path,std.json.encode(t))?
+        }
+    }
+    if o.debug {std.sys.Stdio.eprintln("Checking ${o.file} with ${if o.cvc {"cvc5"} else {"Z3"}}, ${t.nodes.len()} IR nodes")}
+    if o.cmd=="simulate" {
+        if o.cvc || o.temporal || o.exact || o.maxErrors!=1 || o.maxRuns==0 {fail Problem {why:"Unsupported simulation options"}}
+        let initial=std.num.parse_u64(o.seed) ?? 0
+        for j in 0..o.maxRuns {
+            o.seed="${(initial%2147483647+j%2147483647)%2147483647}"
+            let sample=solve(t,tree,o,source,types,false)?
+            if sample.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init.\n")?;return 12}
+            if sample.trace!="" {
+                std.sys.Fs.make_dir_all(o.dir)?
+                let file="${o.dir}/violation.itf.json"
+                if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
+                std.sys.write_text(file,sample.trace)?
+                std.sys.Stdio.write_out("Violation at ${sample.depth}. $file\n")?
+                return 12
+            }
+            if o.outputTraces {
+                std.sys.Fs.make_dir_all(o.dir)?
+                let file="${o.dir}/example${j+1}.itf.json"
+                if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
+                std.sys.write_text(file,sample.example)?
+            }
+        }
+        std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths through depth ${o.bound}. No violation observed.\n")?
+        return 0
+    }
+    let report=if o.cvc {cvcSolve(t,tree,o,source,types)?} else {solve(t,tree,o,source,types,false)?}
+    if report.inductive {std.sys.Stdio.write_out("Inductive map bound established. Checked one reachable path through the bound.\n")?}
+    if !report.initialEmpty && report.trace=="" && o.live!="" {
+        o.prop=o.live.clone()
+        o.temporal=true
+        let live=prepare(tree,o)?
+        let liveTypes=checkTypes(live,tree,source,extra)?
+        report=solve(live,tree,o,source,liveTypes,false)?
+    }
+    std.sys.Stdio.write_out("Depth ${report.depth} · ${report.cells} cells · ${report.guards} guards\n")?
+    if o.profile {
+        std.sys.Fs.make_dir_all(o.dir)?
+        let dest="${o.dir}/profile.tsv"
+        if std.sys.Fs.exists(dest)? {fail Problem {why:"Profile already exists"}}
+        std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\n${report.depth}\t${t.nodes.len()}\t${report.cells}\t${report.guards}\t${report.bytes}\n")?
+    }
+    if report.example!="" {
+        std.sys.Fs.make_dir_all(o.dir)?
+        let path="${o.dir}/example.itf.json"
+        if std.sys.Fs.exists(path)? {fail Problem {why:"Example exists"}}
+        std.sys.write_text(path,report.example)?
+    }
+    if report.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init. No counterexample trace exists.\n")?;return 12}
+    if report.trace!="" {
+        std.sys.Fs.make_dir_all(o.dir)?
+        let file="${o.dir}/violation.itf.json"
+        if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists at $file, choose a fresh --out-dir"}}
+        let count=if report.all.is_empty() {1u64} else {report.all.len()}
+        for j in 0..count {
+            let dest="${o.dir}/violation${j+1}.itf.json"
+            if std.sys.Fs.exists(dest)? {fail Problem {why:"Trace exists at $dest"}}
+        }
+        if report.all.is_empty() {std.sys.write_text("${o.dir}/violation1.itf.json",report.trace)?}
+        if !report.all.is_empty() {
+            for j in 0..report.all.len() {
+                let numbered="${o.dir}/violation${j+1}.itf.json"
+                std.sys.write_text(numbered,report.all[j])?
+            }
+            std.sys.Stdio.write_out("Found ${report.all.len()} error(s)\n")?
+        }
+        std.sys.write_text(file,report.trace)?
+        std.sys.Stdio.write_out("Violation at ${report.depth}. $file\n")?
+        return 12
+    }
+    if o.atDepth {std.sys.Stdio.write_out("No violation at the requested depth ${t.bound} on this symbolic prefix.\n")?}
+    else {std.sys.Stdio.write_out("No violation through ${t.bound}\n")?}
+    0
+}
+fn arguments(a:Vec<str>)->Options fails { Problem } {
+    if !a.is_empty() && a[0]=="tracee" {return traceArgs(a)?}
+    if !a.is_empty() && a[0]=="test" {return testOptions(a)?}
+    if a.len()<2 { fail Problem {why:"check --inv=Inv --length=10 file.tla"} }
+    let o=Options {cmd:a[0].clone()}
+    for j in 1..a.len() {
+        if a[j].starts_with("--") {o.cli.push(a[j].split("=")[0].clone())}
+        if a[j]=="--ridge-at-depth" {o.atDepth=true;continue}
+        if a[j]=="--exact-deadlock" {o.exact=true;continue}
+        if o.cmd=="parse" && (a[j]=="--features=rows" || a[j]=="--features=no-rows") {continue}
+        if a[j]=="--tuning-options=cvc5.smt.logic=QF_UFNIA" {
+            o.logic="QF_UFNIA"
+            o.foreignTuning=true
+            continue
+        }
+        if a[j]=="--discard-disabled=0" || a[j]=="--discard-disabled=false" {continue}
+        if a[j]=="--output-traces" {o.outputTraces=true;continue}
+        if a[j]=="--tuning-options=search.invariant.mode=after" {continue}
+        if a[j]=="--smtprof" || a[j]=="--profiling=true" {o.profile=true;continue}
+        if a[j]=="--profiling=false" {continue}
+        if a[j]=="--debug" {o.debug=true;continue}
+        if a[j]=="--smt-solver=cvc5" {o.cvc=true;continue}
+        if a[j]=="--smt-solver=z3" {continue}
+        if a[j]=="--no-deadlock" || a[j]=="--no-deadlock=1" || a[j]=="--no-deadlock=true" {o.exact=false;o.skipDeadlock=true;continue}
+        if a[j].starts_with("--tuning-options=smt.randomSeed=") {
+            let seed=std.num.parse_u64(a[j].split("=")[2]) ?? fail Problem {why:"Bad random seed"}
+            o.seed="$seed"
+            continue
+        }
+        let pair=a[j].split("=")
+        if pair.len()==1 && !a[j].starts_with("-") { o.file=a[j].clone();continue }
+        if pair.len()!=2 { fail Problem {why:a[j].clone()} }
+        let v=pair[1].clone()
+        match pair[0] {
+            "--ridge-path"=>o.pathFile=v,
+            "--smt-encoding"=>{if v!="arrays" && v!="funArrays" && v!="oopsla19" {fail Problem {why:"Configuration error: unsupported SMT encoding"}};o.encoding=v},
+            "--init"=>{o.init=v;o.explicitInit=true},
+            "--view"=>o.view=v,
+            "--max-run"=>o.maxRuns=std.num.parse_u64(v) ?? fail Problem {why:"Invalid number of runs"},
+            "--max-error"=>o.maxErrors=std.num.parse_u64(v) ?? fail Problem {why:"Configuration error: invalid max-error"},
+            "--config"=>o.config=v,
+            "--config-file"=>o.configFile=v,
+            "--run-dir"=>{o.runDir=v;o.explicitRun=true},
+            "--tuning-options-file"=>o.tuning=v,
+            "--timeout-smt"=>{
+                let sec=std.num.parse_u64(v) ?? fail Problem {why:"Invalid timeout"}
+                if sec>4294967 {fail Problem {why:"Invalid timeout"}}
+                o.timeoutMs=sec*1000
+            },
+            "--write-intermediate"=>o.intermediate=match v {"true"|"1"=>true,"false"|"0"=>false,_=>fail Problem {why:"Invalid write-intermediate"}},
+            "--output"=>o.output=v,
+            "--trace"=>o.trace=v,
+            "--next"=>{o.step=v;o.explicitNext=true},
+            "--inv"=>{if o.prop!="" {fail Problem {why:"Use a single property option"}};o.prop=v},
+            "--temporal"=>{if o.prop!="" {fail Problem {why:"Use a single property option"}};o.prop=v;o.temporal=true},
+            "--cinit"=>o.cinit=v,
+            "--out-dir"=>o.dir=v,
+            "--length"=>o.bound=std.num.parse_u64(v) ?? fail Problem {why:"Bad bound"},
+            _=>fail Problem {why:a[j].clone()}
+        }
+    }
+    if o.maxErrors==0 || (o.maxErrors>1 && o.view=="") {fail Problem {why:"Configuration error: --max-error requires --view"}}
+    if o.cmd!="transpile" && o.cmd!="simulate" && o.cmd!="parse" && o.cmd!="check" && o.cmd!="typecheck" && o.cmd!="fmt" && o.cmd!="ir" && o.cmd!="highlight" && o.cmd!="replay" { fail Problem {why:"Unknown command"} }
+    o
+}
+pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.Bad } {
+    provide { std.sys.Host } {
+        provide { Z3 } {
+            let argv=std.os.args()
+            if !argv.is_empty() && argv[0]=="config" {
+                for j in 1..argv.len() {
+                    if argv[j]=="--help" {std.sys.Stdio.write_out("ridge config [--enable-stats=false]\n")?;return 0}
+                    if argv[j]!="--enable-stats=false" && argv[j]!="--enable-stats=0" {
+                        std.sys.Stdio.eprintln("Ridge has no usage reporting. Only --enable-stats=false is supported.")
+                        return 255
+                    }
+                }
+                std.sys.Stdio.write_out("Configuration complete. Ridge usage statistics are off.\n")?
+                return 0
+            }
+            for arg in argv {
+                if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
+                if arg=="--help" || arg=="-h" {
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    return 0
+                }
+            }
+            try { run(arguments(argv)?)? } catch {
+                Problem {why}=>{std.sys.Stdio.eprintln("Ridge: $why");if why.starts_with("Unsupported expression:") {75} else if inputError(why) || why.starts_with("Recursive operators") || why.starts_with("Unsupported TLAPS") || why.starts_with("Operator shadows") || why.starts_with("Unknown operator ") {255} else {1}},
+                NotFound {..}=>{std.sys.Stdio.eprintln("Unresolved name or binding");1},
+                _=>?
+            }
+        }
+    }
+}
+
+
+fn usesFolds(src:str)->bool {
+    for line in src.lines() {
+        if line.trim().starts_with("EXTENDS") {
+            let names=line.trim().clone()
+            let imports=names[7..names.len()].clone().split(",")
+            for name in imports {
+                let known:Vec<str>=["Folds","Bags","BagsExt","Functions","FiniteSetsExt","SequencesExt"]
+                if known.contains(name.trim().clone()) {return true}
+            }
+        }
+    }
+    false
+}
+
+fn emitSource(o:Options,tree:Tree) needs {std.sys.Fs,std.sys.Env} fails {Problem,std.sys.IoError,std.Malformed,NotFound} {
+    if std.sys.Fs.exists(o.output)? {fail Problem {why:"Output already exists"}}
+    let src=std.sys.Fs.read_text(o.file)?
+    if o.output.ends_with(".json") {
+        let dir=std.sys.Env.var("RIDGE_MODULES") ?? ""
+        let extra=Map.new<str,str>()
+        let path=o.file.split("/")
+        let base=if path.len()==1 {"."} else {std.text.join(path.slice(0,path.len()-1),"/")}
+        for uid in tree.refs.keys_view() {
+            let k=tree.refs.get(uid)?
+            if tree.nodes[k].tag!="ModuleNode" {continue}
+            let module=tree.value(k,"uniquename")
+            if module==tree.value(1,"RootModule") || module.contains("/") {continue}
+            let file="$base/$module.tla"
+            if std.sys.Fs.exists(file)? {extra.insert(module.clone(),std.sys.Fs.read_text(file)?)}
+        }
+        for module in ["Apalache","Sequences","Folds"] {
+            if dir!="" && std.sys.Fs.exists("$dir/$module.tla")? {extra.insert(module.clone(),std.sys.Fs.read_text("$dir/$module.tla")?)}
+        }
+        std.sys.write_text(o.output,exportIR(tree,src,o.cmd=="typecheck",extra)?)?
+    }
+    else {std.sys.write_text(o.output,src)?}
+}
+
+fn inputError(why:str)->bool {
+    for prefix in ["Repeat requires","Configuration error:","Input error:","Temporal operator in invariant","Unbound constant","Assignment error:","Incomplete assignment","Unsupported operator override","Unsupported operator argument"] {
+        if why.starts_with(prefix) {return true}
+    }
+    false
+}

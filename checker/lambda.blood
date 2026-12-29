@@ -1,0 +1,172 @@
+namespace ridge
+
+// Close over arena values, never task IDs or a pointer to a mutable frame.
+// Expr nodes preserve the source operator and its binder spelling. Local
+// binders stay lexical when a nested constructor is opened later.
+fn Encoder.closeExpr(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,locals:Vec<str>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    if n.op=="Var" || n.op=="Int" || n.op=="Str" || n.op=="TRUE" || n.op=="FALSE" || (n.op=="Bound" && !locals.contains(n.text)) {
+        return m.values(t,k,d,env)?
+    }
+    if n.op=="PRIME" || n.op=="History" || n.op=="UNCHANGED" {fail Problem {why:"Action in infinite function body"}}
+    let rows:Vec<Row>=[Row {}]
+    for j in 0..n.xs.len() {
+        let scope=locals.clone()
+        let binders:Vec<str>=["FUN_CTOR","SET_FILTER","SET_MAP","FORALL3","EXISTS3"]
+        if j==1 && binders.contains(n.op) {scope.push(n.text.clone())}
+        let vs=m.closeExpr(t,n.xs[j],d,env,scope)?
+        let more=Vec.new<Row>()
+        for r in rows {for v in vs {
+            let g=m.gate("and",r.g,v.g)
+            if g=="false" {continue}
+            let args=r.args.clone()
+            args.push(v.v)
+            more.push(Row {args,g})
+            if more.len()>50000 {fail Problem {why:"Function capture budget"}}
+        }}
+        rows=move more
+    }
+    let out=Vec.new<Alt>()
+    for r in rows {m.add(mut out,m.pool.put("Expr${n.op}",n.text,r.args.clone()),r.g)}
+    out
+}
+
+fn Pool.openExpr(p:Pool,k:u64,mut ir:Pool,mut env:Map<str,u64>)->u64 {
+    let n=p.cells[k].clone()
+    if !n.op.starts_with("Expr") {
+        let label="#capture$k"
+        env.insert(label.clone(),k)
+        return ir.put("Bound",label,[])
+    }
+    let args=Vec.new<u64>()
+    for sub in n.xs {args.push(p.openExpr(sub,mut ir,mut env))}
+    ir.put(n.op[4..n.op.len()].clone(),n.text,move args)
+}
+
+// The first two children are the expression and formal. Subsequent pairs
+// are ordered writes. The last matching write wins even for symbolic aliases.
+fn Encoder.lambdaIndex(mut m:Encoder,op:str,args:Vec<u64>,active:str)->Vec<Alt> fails {Problem,NotFound} {
+    let f=m.pool.cells[args[0]].clone()
+    let key=args[1]
+    if op=="EXCEPT" {
+        let path=m.pool.cells[key].xs.clone()
+        if path.len()!=1 {fail Problem {why:"Expected one infinite function index"}}
+        key=path[0]
+    }
+    let term=m.pool.term(key)?
+    let valid=if f.text=="Int" {"true"} else if m.pool.cells[key].op=="Sym" {"(>= $term 0)"} else if m.pool.int(key)?<0 {"false"} else {"true"}
+    let out=Vec.new<Alt>()
+    if op=="EXCEPT" {
+        let fields=f.xs.clone()
+        fields.push(key);fields.push(args[2])
+        let updated=m.pool.put("Lambda",f.text,move fields)
+        m.add(mut out,updated,valid)
+        m.add(mut out,args[0],neg(valid))
+        return out
+    }
+    let bad=if active==valid {"false"} else {m.gate("and",active,neg(valid))}
+    m.invalid=m.gate("or",m.invalid,bad)
+    let miss=valid
+    let j=f.xs.len()
+    while j>2 && miss!="false" {
+        j-=2
+        let hit=m.same(key,f.xs[j])?
+        let g=m.gate("and",miss,hit)
+        m.add(mut out,f.xs[j+1],g)
+        miss=m.gate("and",miss,neg(hit))
+    }
+    if miss=="false" {return out}
+    let ir=Pool {}
+    let env=Map.new<str,u64>()
+    env.insert(m.pool.cells[f.xs[1]].text.clone(),key)
+    let root=m.pool.openExpr(f.xs[0],mut ir,mut env)
+    let task=Task {nodes:ir.cells,vars:[],init:root,step:root,prop:root,bound:0,temporal:false}
+    let saved=m.path.clone()
+    let cache=m.caching
+    m.caching=false
+    m.path=m.gate("and",active,miss)
+    let values=m.values(task,root,0,env)?
+    m.path=saved
+    m.caching=cache
+    for v in values {
+        let g=m.gate("and",miss,v.g)
+        m.add(mut out,v.v,g)
+    }
+    out
+}
+
+fn Encoder.domainTest(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let pos=if t.nodes[n.xs[1]].op=="DOMAIN" {1u64} else {0u64}
+    let other=n.xs[1-pos]
+    let result="false"
+    for fun in m.values(t,t.nodes[n.xs[pos]].xs[0],d,env)? {
+        let f=m.pool.cells[fun.v].clone()
+        let infinite=f.op=="Lambda" || f.op=="Total"
+        let domain=if f.op=="Total" {"Int"} else {f.text.clone()}
+        if t.nodes[other].op=="Universe" {
+            if infinite && domain==t.nodes[other].text {result=m.gate("or",result,fun.g)}
+            continue
+        }
+        let finite=if infinite {0u64} else {m.pool.apply("DOMAIN",[fun.v])?}
+        for item in m.values(t,other,d,env)? {
+            let yes=if !infinite {m.includes(finite,item.v)?} else if domain=="Int" {"true"}
+                else if m.pool.cells[item.v].op=="Sym" {"(>= ${m.pool.term(item.v)?} 0)"}
+                else if m.pool.int(item.v)?>=0 {"true"} else {"false"}
+            let g=m.gate("and",item.g,fun.g)
+            let hit=m.gate("and",g,yes)
+            result=m.gate("or",result,hit)
+        }
+    }
+    bools(if n.op=="NE" || n.op=="SET_NOT_IN" {neg(result)} else {result})
+}
+
+fn Pool.semanticLoop(p:Pool,k:u64)->bool {
+    let n=p.cells[k].clone()
+    if n.op=="Family" || n.op=="Choice" || n.op=="Sym" || n.op=="Lambda" || n.op=="Total" {return true}
+    for child in n.xs {if p.semanticLoop(child) {return true}}
+    false
+}
+
+test "index functions preserve writes and ignore negative updates to Nat" {
+    let m=initEncoder()
+    let param=m.pool.put("Str","i",[])
+    let i=m.pool.put("ExprBound","i",[])
+    let sq=m.pool.put("ExprMULT","",[i,i])
+    let f=m.pool.put("Lambda","Nat",[sq,param])
+    let a=m.pool.num(-2)
+    let b=m.pool.num(3)
+    let path=m.pool.put("TUPLE","",[a])
+    assert m.lambdaIndex("EXCEPT",[f,path,b],"true")?[0].v==f
+    let read=m.lambdaIndex("FUN_APP",[f,b],"true")?
+    assert m.pool.int(read[0].v)?==9
+    let empty=m.lambdaIndex("FUN_APP",[f,a],"true")?
+    assert empty.is_empty() && m.invalid=="true"
+}
+
+test "point updates agree with direct evaluation at arbitrary signed keys" {
+    verify.property(seed: 1798, trials: 128) { mut trial =>
+        let a=(trial.draw<u64>()%7).to_i64()-3
+        let b=(trial.draw<u64>()%7).to_i64()-3
+        let q=(trial.draw<u64>()%7).to_i64()-3
+        let expected=if q==b {19i64} else if q==a {-1i64} else {q*q}
+        let m=initEncoder()
+        let name=m.pool.put("Str","i",[])
+        let i=m.pool.put("ExprBound","i",[])
+        let sq=m.pool.put("ExprMULT","",[i,i])
+        let f=m.pool.put("Lambda","Int",[sq,name])
+        let actual=try {
+            for pair in [[a,-1i64],[b,19i64]] {
+                let key=m.pool.num(pair[0])
+                let path=m.pool.put("TUPLE","",[key])
+                let written=m.pool.num(pair[1])
+                let updates=m.lambdaIndex("EXCEPT",[f,path,written],"true")?
+                f=updates[0].v
+            }
+            let at=m.pool.num(q)
+            let values=m.lambdaIndex("FUN_APP",[f,at],"true")?
+            values.len()==1 && values[0].g=="true" && m.pool.int(values[0].v)?==expected && m.invalid=="false"
+        } catch {Problem {..}=>false,NotFound {..}=>false}
+        actual
+    }
+}

@@ -1,0 +1,196 @@
+namespace ridge
+
+// A recursive constructor captures its lexical environment once. Calls
+// reuse completed entries. A request for an active key denotes a cycle.
+struct RecTable {
+    body:u64, binder:str, scope:Map<str,u64>,
+    answers:Map<u64,Vec<Alt>> = Map.new<u64,Vec<Alt>>(),
+    active:Vec<u64> = [], members:Vec<Alt> = [], outer:str="true"
+}
+fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fails {Problem,NotFound} {
+    if m.tables[frame].answers.lookup(key) is .Some(done) {return done}
+    if m.tables[frame].active.contains(key) {fail Problem {why:"Cyclic recursive function dependency"}}
+    if m.tables[frame].answers.len()>=4096 || m.tables[frame].active.len()>=32 {fail Problem {why:"Recursive function depth budget"}}
+
+    let local=m.tables[frame].scope.clone()
+    let binder=m.tables[frame].binder.clone()
+    let body=m.tables[frame].body
+    m.pool.bindValue(mut local,binder,key)?
+    m.tables[frame].active.push(key)
+    let values=m.values(t,body,d,local)?
+    let _=m.tables[frame].active.pop()?
+    if (values.is_empty() && m.invalid=="false") || m.witnessOnly {
+        fail Problem {why:"Unsupported expression: partial recursive function"}
+    }
+    m.tables[frame].answers.insert(key,values.clone())
+    values
+}
+// A symbolic read must hit a live representative. Evaluate its body
+// under the member's own guard so the cache is independent of the caller.
+fn Encoder.recRead(mut m:Encoder,t:Task,frame:u64,arg:Alt,d:u64)->Vec<Alt> fails {Problem,NotFound} {
+    let saved=m.path.clone()
+    let active=m.gate("and",saved,arg.g)
+    let hit="false"
+    let out=Vec.new<Alt>()
+    let members=m.tables[frame].members.clone()
+    for item in members {
+        let eq=m.same(item.v,arg.v)?
+        let present=m.gate("and",item.g,eq)
+        if present=="false" {continue}
+        if m.tables[frame].active.contains(item.v) {
+            let cycle=m.gate("and",active,present)
+            if cycle=="true" {fail Problem {why:"Cyclic recursive function dependency"}}
+            m.invalid=m.gate("or",m.invalid,cycle)
+            continue
+        }
+        hit=m.gate("or",hit,present)
+        m.path=m.gate("and",m.tables[frame].outer,item.g)
+        for v in m.recEntry(t,frame,item.v,d)? {
+            let g=m.gate("and",present,v.g)
+            m.add(mut out,v.v,g)
+        }
+    }
+    m.path=saved
+    let bad=m.gate("and",active,neg(hit))
+    if bad=="true" {fail Problem {why:"Recursive application outside domain"}}
+    m.invalid=m.gate("or",m.invalid,bad)
+    out
+}
+fn Encoder.recFunction(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let ctor=t.nodes[n.xs[0]].clone()
+    if ctor.op!="FUN_CTOR" || ctor.xs.len()!=2 {fail Problem {why:"Invalid recursive function constructor"}}
+    let domains=m.values(t,ctor.xs[0],d,env)?
+    let results=Vec.new<Alt>()
+    for domain in domains {
+        let set=m.pool.cells[domain.v].clone()
+        if set.op!="Set" && set.op!="Family" {
+            fail Problem {why:"Unsupported expression: symbolic recursive domain"}
+        }
+        if set.xs.len()>2048 || m.tables.len()>=8 {fail Problem {why:"Recursive function domain budget"}}
+        let frame=m.tables.len()
+        let scope=env.clone()
+        scope.insert("self:${n.text}",frame)
+        let members=if set.op=="Family" || m.pool.hasTerm(domain.v) {m.representatives(domain.v)?} else {m.pool.items(domain.v)}
+        let saved=m.path.clone()
+        let outer=m.gate("and",saved,domain.g)
+        m.tables.push(RecTable {body:ctor.xs[1],binder:ctor.text.clone(),scope,members:members.clone(),outer:outer.clone()})
+        let rows:Vec<Row> = [Row {g:domain.g.clone()}]
+        for item in members {
+            let key=item.v
+            m.path=m.gate("and",outer,item.g)
+            let values=m.recEntry(t,frame,key,d)?
+            m.path=saved.clone()
+            if values.len()==1 && item.g=="true" {
+                for row in mut rows {
+                    row.args.push(key)
+                    row.args.push(values[0].v)
+                    row.g=m.gate("and",row.g,values[0].g)
+                }
+            } else {
+                if rows.len()*(values.len()+1)*(set.xs.len()+1)>65536 {fail Problem {why:"Recursive function alternative budget"}}
+                let more=Vec.new<Row>()
+                for row in rows {
+                    let skip=m.gate("and",row.g,neg(item.g))
+                    if skip!="false" {more.push(Row {g:skip,args:row.args.clone()})}
+                    let take=m.gate("and",row.g,item.g)
+                    for v in values {
+                        let g=m.gate("and",take,v.g)
+                        if g=="false" {continue}
+                        let args=row.args.clone()
+                        args.push(key);args.push(v.v)
+                        more.push(Row {args,g})
+                }}
+                rows=move more
+            }
+        }
+        let _=m.tables.pop()?
+        for row in rows {
+            let value=m.pool.obj("Map",row.args)?
+            m.add(mut results,value,row.g)
+        }
+    }
+    results
+}
+
+// A recursive operator shares the constructor evaluator. Its reachable
+// argument tuples define the portion of the graph needed by this call.
+fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let root=n.op=="RecOp"
+    let count=if root {n.xs.len()-1} else {n.xs.len()}
+    if count==0 {fail Problem {why:"Recursive operators require arguments"}}
+    let rows:Vec<Row> = [Row {}]
+    for i in 0..count {
+        let options=Vec.new<Alt>()
+        for value in m.values(t,n.xs[i],d,env)? {
+            if m.pool.cells[value.v].op=="Family" {
+                for option in m.finiteCases(value)? {options.push(option.clone())}
+            } else {options.push(value.clone())}
+        }
+        let next=Vec.new<Row>()
+        if rows.len()*options.len()>4096 {fail Problem {why:"Recursive argument product budget"}}
+        for r in rows {for opt in options {
+            let args=r.args.clone()
+            args.push(opt.v)
+            let g=m.gate("and",r.g,opt.g)
+            if g=="false" {continue}
+            next.push(Row {args,g})
+        }}
+        rows=move next
+    }
+    let labels=n.text.split(":")
+    let name="op:${labels[0]}"
+    let frame=if root {m.tables.len()} else {env.get(name)?}
+    if root {
+        if frame>=8 || labels.len()!=count+1 {fail Problem {why:"Recursive operator nesting or arity"}}
+        let scope=env.clone()
+        scope.insert(name,frame)
+        let binder=std.text.join(labels.slice(1,labels.len()),":")
+        m.tables.push(RecTable {body:n.xs[count],binder,scope})
+    }
+    let result=Vec.new<Alt>()
+    for r in rows {
+        let key=if count==1 {r.args[0]} else {m.pool.put("TUPLE","",r.args.clone())}
+        for value in m.recEntry(t,frame,key,d)? {
+            let g=m.gate("and",r.g,value.g)
+            m.add(mut result,value.v,g)
+        }
+    }
+    if root {let _=m.tables.pop()?}
+    result
+}
+
+test "recursive operator rebinds its two formal arguments" {
+    let p=Pool {}
+    let x=p.put("Bound","x",[])
+    let y=p.put("Bound","y",[])
+    let zero=p.num(0)
+    let one=p.num(1)
+    let two=p.num(2)
+    let three=p.num(3)
+    let done=p.put("EQ","",[x,zero])
+    let pred=p.put("MINUS","",[x,one])
+    let succ=p.put("PLUS","",[y,one])
+    let call=p.put("SelfCall","add",[pred,succ])
+    let body=p.put("IF","",[done,y,call])
+    let start=p.put("RecOp","add:x:y",[two,three,body])
+    let task=Task {nodes:p.cells,vars:[],init:start,step:start,prop:start,bound:0,temporal:false}
+    let m=initEncoder()
+    let values=m.values(task,start,0,Map.new<str,u64>())?
+    assert values.len()==1 && m.pool.int(values[0].v)?==5 && m.tables.is_empty()
+}
+
+test "a repeated call at the same argument must fail" {
+    let p=Pool {}
+    let x=p.put("Bound","x",[])
+    let one=p.num(1)
+    let call=p.put("SelfCall","loop",[x])
+    let start=p.put("RecOp","loop:x",[one,call])
+    let task=Task {nodes:p.cells,vars:[],init:start,step:start,prop:start,bound:0,temporal:false}
+    let m=initEncoder()
+    let rejected=try {let _=m.values(task,start,0,Map.new<str,u64>())?;false} catch {
+        Problem {why}=>why.contains("Cyclic"),_=>?
+    }
+    assert rejected
+}

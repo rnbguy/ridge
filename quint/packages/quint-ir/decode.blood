@@ -1,0 +1,207 @@
+namespace qir
+
+priv struct Tables { types: std.json.Value, refs: std.json.Value }
+priv fn field(v: std.json.Value, k: str) -> std.json.Value { v.get(k) ?? std.json.Value.Null }
+priv fn item(v: std.json.Value, i: u64) -> std.json.Value { v.at(i) ?? std.json.Value.Null }
+priv fn txt(v: std.json.Value, k: str) -> str { field(v,k).as_str() ?? "" }
+priv fn key(s: str) -> SymbolId fails { Error } {
+    let n = std.num.parse_u64(s) ?? 0
+    if n == 0 { fail Error { msg: "Missing Quint ID" } }
+    SymbolId { id: n }
+}
+priv fn read_type(mut m: Module, t: std.json.Value) -> TypeId fails { Error } {
+    let k = txt(t,"kind")
+    let ty: Type = match k {
+        "int" => .Int, "bool" => .Bool, "str" => .Str,
+        "var" => .Parameter { name: txt(t,"name") },
+        "set" => .Set { element: read_type(mut m,field(t,"elem"))? },
+        "oper" => {
+            let args: Vec<TypeId> = []
+            let vs = field(t,"args")
+            for i in 0..vs.len() { args.push(read_type(mut m,item(vs,i))?) }
+            Type.Operator { args, result: read_type(mut m,field(t,"res"))? }
+        },
+        "rec" => {
+            let fields: Vec<Field> = []
+            let row = field(t,"fields")
+            while txt(row,"kind") == "row" {
+                let fs = field(row,"fields")
+                for i in 0..fs.len() {
+                    let f = item(fs,i)
+                    fields.push(Field { label: txt(f,"fieldName"), ty: read_type(mut m,field(f,"fieldType"))? })
+                }
+                row = field(row,"other")
+            }
+            let tail: Option<str> = match txt(row,"kind") {
+                "empty" => .None, "var" => .Some(txt(row,"name")),
+                _ => fail Error { msg: "Invalid record row" },
+            }
+            Type.Record { fields, tail }
+        },
+        _ => fail Error { msg: "Missing or unsupported Quint type '$k'" },
+    }
+    let id = TypeId { index: m.types.len() }
+    m.types.push(ty)
+    id
+}
+priv fn declare(mut m: Module, env: Tables, d: std.json.Value, mode: Mode) -> SymbolId fails { Error } {
+    let id = txt(d,"id")
+    let sym = key(id)?
+    let ty = read_type(mut m,field(env.types,id))?
+    m.symbols.push(Symbol { key: sym, name: txt(d,"name"), ty, mode })
+    sym
+}
+priv fn resolve(m: Module, env: Tables, e: std.json.Value) -> Symbol fails { Error } {
+    symbol(m,key(txt(env.refs,txt(e,"id")))?)?
+}
+priv fn binary(k: str) -> Binary fails { Error } {
+    match k {
+        "iadd" => .Add, "isub" => .Sub, "imul" => .Mul, "idiv" => .Div, "imod" => .Mod,
+        "ilt" => .Lt, "igt" => .Gt, "ilte" => .Le, "igte" => .Ge, "eq" => .Eq, "neq" => .Ne,
+        "in" => .Member, "to" => .Range, "implies" => .Implies, "iff" => .Iff,
+        "union" => .Union, "intersect" => .Intersect,
+        _ => fail Error { msg: "Unsupported Quint operator: $k" },
+    }
+}
+priv fn app(mut m: Module, env: Tables, e: std.json.Value) -> Expr fails { Error } {
+    let k = txt(e,"opcode")
+    let a = field(e,"args")
+    if k == "assign" && a.len() == 2 {
+        let s = resolve(m,env,item(a,0))?
+        if s.mode != .State { fail Error { msg: "Expected a state variable" } }
+        return Expr.Assign { target: s.key, rhs: node(mut m,env,item(a,1))? }
+    }
+    if k == "Rec" && a.len() % 2 == 0 {
+        let entries: Vec<Entry> = []
+        for i in 0..a.len() {
+            if i % 2 == 0 {
+                entries.push(Entry { label: txt(item(a,i),"value"), value: node(mut m,env,item(a,i+1))? })
+            }
+        }
+        return Expr.Record { entries }
+    }
+    if k == "field" && a.len() == 2 {
+        return Expr.Select { base: node(mut m,env,item(a,0))?, label: txt(item(a,1),"value") }
+    }
+    let args: Vec<ExprId> = []
+    for i in 0..a.len() { args.push(node(mut m,env,item(a,i))?) }
+    if txt(env.refs,txt(e,"id")) != "" {
+        let s = resolve(m,env,e)?
+        if m.types[s.ty.index] is .Operator { args: ps, result: _ } {
+            if ps.len() == args.len() { return Expr.Call { callee: s.key, args } }
+        }
+        fail Error { msg: "Invalid call to $k" }
+    }
+    if k == "Set" { return Expr.Set { elements: args } }
+    if k == "and" || k == "or" || k == "actionAll" || k == "actionAny" {
+        let op: Junction = match k { "and" => .And, "or" => .Or, "actionAll" => .All, _ => .Any }
+        return Expr.Branch { op, terms: args }
+    }
+    if k == "ite" && args.len() == 3 { return Expr.If { cond: args[0], yes: args[1], no: args[2] } }
+    if (k == "iuminus" || k == "not" || k == "always" || k == "eventually") && args.len() == 1 {
+        let op: Unary = match k { "not"=>.Not, "always"=>.Always, "eventually"=>.Eventually, _=>.Neg }
+        return Expr.Unary { op, arg: args[0] }
+    }
+    if args.len() != 2 { fail Error { msg: "Unsupported operator or arity: $k" } }
+    Expr.Binary { op: binary(k)?, left: args[0], right: args[1] }
+}
+priv fn binding(mut m: Module, env: Tables, e: std.json.Value) -> Expr fails { Error } {
+    let d = field(e,"opdef")
+    let rhs = field(d,"expr")
+    let q = txt(d,"qualifier")
+    if q == "nondet" && txt(rhs,"opcode") == "oneOf" {
+        let domain = node(mut m,env,item(field(rhs,"args"),0))?
+        let binder = declare(mut m,env,d,.Choice)?
+        return Expr.Choose { binder, domain, body: node(mut m,env,field(e,"expr"))? }
+    }
+    if q != "val" && q != "pureval" { fail Error { msg: "Unsupported local definition" } }
+    let value = node(mut m,env,rhs)?
+    let binder = declare(mut m,env,d,.Local)?
+    Expr.Let { binder, value, body: node(mut m,env,field(e,"expr"))? }
+}
+priv fn node(mut m: Module, env: Tables, e: std.json.Value) -> ExprId fails { Error } {
+    let id = txt(e,"id")
+    let ty = read_type(mut m,field(env.types,id))?
+    let k = txt(e,"kind")
+    let expr: Expr = match k {
+        "int" => {
+            let n = std.num.parse_i64(txt(e,"value")) catch { _ => fail Error { msg: "Integer out of range" } }
+            Expr.Int { value: n }
+        },
+        "bool" => .Bool { value: field(e,"value").as_bool() ?? false },
+        "str" => .Str { value: txt(e,"value") },
+        "name" => .Ref { symbol: resolve(m,env,e)?.key },
+        "let" => binding(mut m,env,e)?,
+        "app" => app(mut m,env,e)?,
+        _ => fail Error { msg: "Unsupported expression $k" },
+    }
+    // Check intrinsic result types at the boundary. Quint handles unification.
+    let valid = match expr {
+        .Bool { value: _ } => is_bool(m,ty),
+        .Int { value: _ } => m.types[ty.index] is .Int,
+        .Str { value: _ } => m.types[ty.index] is .Str,
+        .Assign { target: _, rhs: _ } => is_bool(m,ty),
+        .Branch { op: _, terms: _ } => is_bool(m,ty),
+        .If { cond, yes: _, no: _ } => is_bool(m,m.nodes[cond.index].ty),
+        .Set { elements: _ } => m.types[ty.index] is .Set { element: _ },
+        .Record { entries: _ } => m.types[ty.index] is .Record { fields: _, tail: _ },
+        _ => true,
+    }
+    if !valid { fail Error { msg: "Inconsistent type for expression $id" } }
+    let index = m.nodes.len()
+    m.nodes.push(Node { source_id: key(id)?.id, ty, expr })
+    ExprId { index }
+}
+
+pub fn decode(req: std.json.Value) -> Module fails { Error } {
+    let m = Module { name: txt(req,"name"), types: [], nodes: [], variables: [], definitions: [], symbols: [] }
+    let ds = field(req,"declarations")
+    let env = Tables { types: field(req,"types"), refs: field(req,"refs") }
+    for i in 0..ds.len() {
+        let d = item(ds,i)
+        if txt(d,"kind") == "var" {
+            let s = declare(mut m,env,d,.State)?
+            m.variables.push(s)
+        } else if txt(d,"kind") == "def" {
+            let mode: Mode = match txt(d,"qualifier") {
+                "val" => .Val, "pureval" => .PureVal, "def" => .Def, "puredef" => .PureDef,
+                "action" => .Action, "temporal" => .Temporal, _ => fail Error { msg: "Unsupported definition qualifier" },
+            }
+            let _ = declare(mut m,env,d,mode)?
+        } else { fail Error { msg: "Use variables and definitions only." } }
+    }
+    for j in 0..ds.len() {
+        let d = item(ds,j)
+        if txt(d,"kind") == "def" {
+            let e = field(d,"expr")
+            let params: Vec<SymbolId> = []
+            if txt(e,"kind") == "lambda" {
+                let ps = field(e,"params")
+                for i in 0..ps.len() { params.push(declare(mut m,env,item(ps,i),.Parameter)?) }
+                e = field(e,"expr")
+            }
+            let body = node(mut m,env,e)?
+            m.definitions.push(Definition { symbol: key(txt(d,"id"))?, params, body })
+        }
+    }
+    m
+}
+
+test "typed nodes preserve Quint IDs" {
+    let v = std.json.Value.parse(r#"{"declarations":[{"kind":"def","name":"valid","id":"11","qualifier":"val","expr":{"id":"10","kind":"bool","value":true}}],"types":{"10":{"kind":"bool"},"11":{"kind":"bool"}}}"#)?
+    let m = decode(v)?
+    let d = m.definitions[0]
+    assert d.symbol.id == 11
+    assert m.nodes[d.body.index].source_id == 10
+    assert is_bool(m,m.nodes[d.body.index].ty)
+    assert m.nodes[d.body.index].expr is .Bool { value: _ }
+}
+
+test "missing type cannot become an untyped node" {
+    let v = std.json.Value.parse(r#"{"declarations":[{"kind":"var","name":"x","id":"1"}]}"#)?
+    let _ = decode(v) catch { Error { msg } => {
+        assert msg.contains("type")
+        return
+    } }
+    assert false
+}

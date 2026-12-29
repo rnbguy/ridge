@@ -1,0 +1,65 @@
+namespace ridge
+
+// Integer-valued finite functions use a separate domain predicate.
+// The default array element is observable only for total functions.
+fn Encoder.arrayRead(mut m:Encoder,id:u64,key:u64,path:str)->Option<u64> fails {Problem} {
+    let f=m.pool.cells[id].clone()
+    let seq=f.op=="Seq" || f.op=="TUPLE"
+    if !seq && f.op!="Total" && f.op!="Map" {return .None}
+    if m.pool.cells[key].op!="Int" && m.pool.cells[key].op!="Sym" {return .None}
+    let total=f.op=="Total"
+    let pairs=if total {m.pool.cells[f.xs[1]].xs.clone()} else {f.xs.clone()}
+    if total && m.pool.cells[f.xs[0]].op!="Int" && m.pool.cells[f.xs[0]].op!="Sym" {return .None}
+    let base=if total {m.pool.term(f.xs[0])?} else {"0"}
+    let array="((as const (Array Int Int)) $base)"
+    let index=m.pool.term(key)?
+    let valid=if total {"true"} else {"false"}
+    let count=if seq {pairs.len()} else {pairs.len()/2}
+    for i in 0..count {
+        let k=if seq {m.pool.num(i.to_i64()+1)} else {pairs[2*i]}
+        let v=if seq {pairs[i]} else {pairs[2*i+1]}
+        if (m.pool.cells[k].op!="Int" && !(total && m.pool.cells[k].op=="Sym")) || (m.pool.cells[v].op!="Int" && m.pool.cells[v].op!="Sym") {return .None}
+        let at=m.pool.term(k)?
+        array="(store $array $at ${m.pool.term(v)?})"
+        if !total {valid=m.gate("or",valid,"(= $at $index)")}
+    }
+    let missing=m.gate("and",path,neg(valid))
+    m.invalid=m.gate("or",m.invalid,missing)
+    .Some(m.integerTerm("(select $array $index)"))
+}
+
+fn Encoder.setArray(m:Encoder,id:u64)->Option<str> fails {Problem} {
+    let array="((as const (Array Int Bool)) false)"
+    for el in m.pool.items(id) {
+        let kind=m.pool.cells[el.v].op.clone()
+        if kind!="Int" && kind!="Sym" {return .None}
+        let key=m.pool.term(el.v)?
+        // A disabled later entry must preserve earlier aliases.
+        if el.g=="true" {array="(store $array $key true)"}
+        else {array="(let ((prev $array)) (ite ${el.g} (store prev $key true) prev))"}
+    }
+    .Some(array)
+}
+test "function arrays keep finite domains and total defaults distinct" {
+    let m=initEncoder()
+    let x=m.pool.num(0)
+    let y=m.pool.num(42)
+    let table=m.pool.obj("Map",[x,y])?
+    let total=m.pool.put("Total","",[x,table])
+    let _=m.arrayRead(total,y,"true")?
+    assert m.invalid=="false"
+    let _=m.arrayRead(table,y,"true")?
+    assert m.invalid!="false"
+    assert m.defs.contains("(select (store ((as const (Array Int Int)) 0) 0 42) 42)")
+}
+test "only symbolic membership goes through characteristic arrays" {
+    let m=initEncoder()
+    m.encoding="arrays"
+    let one=m.pool.num(1)
+    let set=m.pool.set([one])
+    assert m.includes(set,one)?=="true"
+    let x=m.integerTerm("")
+    assert m.includes(set,x)?.contains("(select (store")
+    m.encoding="funArrays"
+    assert !m.includes(set,x)?.contains("select")
+}

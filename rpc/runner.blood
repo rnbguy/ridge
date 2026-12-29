@@ -1,0 +1,78 @@
+namespace ridge_rpc
+struct Fault { message:str }
+@derive(std.Json)
+struct Filter { depth:u64, name:str, value:str, exclude:bool }
+@derive(std.Json)
+struct Prefix { synthetic:Vec<u64>=[], choices:Vec<u64>=[], filters:Vec<Filter>=[] }
+struct Spec { temporal:bool=false, cinit:str="", skipDeadlock:bool=false, actions:Vec<str>=[], timeout:u64=30, path:Prefix=Prefix {}, ninit:u64=1, nnext:u64=1, sources:Vec<str>=[], init:str="Init", step:str="Next", inv:Vec<str>=[], encoding:str="auto" }
+struct Result { status:u64, detail:str="", trace:str="", ir:str="" }
+
+fn identifier(name:str)->bool {
+    if name=="" || name.len()>180 {return false}
+    for i in 0..name.len() {
+        let c=name.byte(i)
+        if !(c==95 || (c>=65 && c<=90) || (c>=97 && c<=122) || (i>0 && c>=48 && c<=57)) {return false}
+    }
+    true
+}
+fn moduleName(src:str)->str fails {Fault} {
+    for line in src.lines() {
+        if !line.trim().starts_with("----") {continue}
+        let parts=[s.clone() for s in line.replace("-"," ").replace("\t"," ").split(" ") if s!=""]
+        if parts.len()==2 && parts[0]=="MODULE" && identifier(parts[1]) {return parts[1].clone()}
+    }
+    fail Fault {message:"No module name found in source"}
+}
+fn clean(dir:str) needs {std.sys.Process} {
+    let rm=std.sys.command("rm")
+    for s in ["-rf","--",dir.clone()] {std.sys.arg(mut rm,s)}
+    let _=std.sys.Process.run_status(rm) ?? return
+}
+fn execute(spec:Spec,op:str,depth:u64,inv:str,exact:bool) -> Result needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {std.sys.IoError,Fault,std.Malformed} {
+    if spec.sources.is_empty() || depth>100 || !identifier(spec.init) || !identifier(spec.step) || (inv!="" && !identifier(inv)) {fail Fault {message:"Invalid model or bound"}}
+    let tmp=std.sys.command("mktemp")
+    std.sys.arg(mut tmp,"-d")
+    std.sys.arg(mut tmp,"/tmp/ridge-rpc.XXXXXXXXXXXX")
+    let dir=std.sys.Process.run_status(tmp)?.stdout.trim().clone()
+    if !dir.starts_with("/tmp/ridge-rpc.") || dir.len()!=27 {fail Fault {message:"No private workspace"}}
+    defer clean(dir)
+    let main=moduleName(spec.sources[0])?
+    for src in spec.sources {
+        let name=moduleName(src)?
+        let path="$dir/$name.tla"
+        if std.sys.Fs.exists(path)? {fail Fault {message:"Duplicate module"}}
+        std.sys.write_text(path,src)?
+    }
+    let exe=std.sys.Env.var("RIDGE_BIN") ?? "ridge"
+    let cmd=std.sys.command("timeout")
+    std.sys.in_dir(mut cmd,dir)
+    for arg in ["-k","1","${spec.timeout}",exe.clone(),op.clone()] {std.sys.arg(mut cmd,arg)}
+    if op=="check" || op=="ir" {
+        for arg in ["--init=${spec.init}","--next=${spec.step}","--length=$depth","--out-dir=$dir/out"] {std.sys.arg(mut cmd,arg)}
+        if spec.encoding!="auto" {std.sys.arg(mut cmd,"--smt-encoding=${spec.encoding}")}
+        if inv!="" {std.sys.arg(mut cmd,if spec.temporal {"--temporal=$inv"} else {"--inv=$inv"})}
+        if spec.cinit!="" {std.sys.arg(mut cmd,"--cinit=${spec.cinit}")}
+        if spec.skipDeadlock && !exact {std.sys.arg(mut cmd,"--no-deadlock")}
+        if exact {
+            std.sys.write_text("$dir/path.json",std.json.encode(spec.path))?
+            std.sys.arg(mut cmd,"--ridge-path=$dir/path.json")
+            for arg in ["--ridge-at-depth","--no-deadlock","--output-traces"] {std.sys.arg(mut cmd,arg)}
+        }
+    } else {std.sys.arg(mut cmd,"--output=$dir/model.json")}
+    std.sys.arg(mut cmd,"$dir/$main.tla")
+    let raw=std.sys.Process.run_status(cmd)?
+    let code=match raw.status {.Code {code}=>code.to_u64(),_=>256}
+    let result=Result {status:code,detail:if raw.stderr!="" {raw.stderr.clone()} else {raw.stdout.clone()}}
+    if std.sys.Fs.exists("$dir/model.json")? {result.ir=std.sys.Fs.read_text("$dir/model.json")?}
+    for file in ["violation","example"] {
+        let path="$dir/out/$file.itf.json"
+        if std.sys.Fs.exists(path)? {result.trace=std.sys.Fs.read_text(path)?;break}
+    }
+    result
+}
+fn strings(value:std.json.Cursor)->Vec<str> fails {std.json.Bad} {
+    let out=Vec.new<str>()
+    let items=value
+    while items.next_elem()? is .Some(item) {out.push(item.as_str()?)}
+    out
+}

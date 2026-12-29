@@ -1,0 +1,1 @@
+Package { name: "qcheck", deps: [Dep { name: "qir" },Dep { name: "qtla" },Dep { name: "qtrace" }] }

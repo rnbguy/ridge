@@ -1,0 +1,54 @@
+namespace qir
+
+pub struct Error { pub msg: str }
+
+// References are module-local. Expression and type indices cannot be interchanged.
+@derive(Copy, Eq) pub struct TypeId { pub index: u64 }
+@derive(Copy, Eq) pub struct ExprId { pub index: u64 }
+@derive(Copy, Eq) pub struct SymbolId { pub id: u64 }
+
+pub struct Field { pub label: str, pub ty: TypeId }
+pub enum Type {
+    Int, Bool, Str, Parameter { name: str },
+    Set { element: TypeId },
+    Record { fields: Vec<Field>, tail: Option<str> },
+    Operator { args: Vec<TypeId>, result: TypeId },
+}
+
+@derive(Copy, Eq) pub enum Mode { State, PureVal, Val, PureDef, Def, Action, Temporal, Parameter, Choice, Local }
+pub struct Symbol { pub key: SymbolId, pub name: str, pub ty: TypeId, pub mode: Mode }
+@derive(Copy) pub enum Unary { Neg, Not, Always, Eventually }
+@derive(Copy) pub enum Binary {
+    Add, Sub, Mul, Div, Mod, Lt, Gt, Le, Ge, Eq, Ne,
+    Member, Range, Implies, Iff, Union, Intersect,
+}
+@derive(Copy) pub enum Junction { And, Or, All, Any }
+pub struct Entry { pub label: str, pub value: ExprId }
+pub enum Expr {
+    Int { value: i64 }, Bool { value: bool }, Str { value: str },
+    Ref { symbol: SymbolId },
+    Assign { target: SymbolId, rhs: ExprId },
+    Unary { op: Unary, arg: ExprId },
+    Binary { op: Binary, left: ExprId, right: ExprId },
+    Branch { op: Junction, terms: Vec<ExprId> },
+    If { cond: ExprId, yes: ExprId, no: ExprId },
+    Set { elements: Vec<ExprId> }, Record { entries: Vec<Entry> },
+    Select { base: ExprId, label: str },
+    Call { callee: SymbolId, args: Vec<ExprId> },
+    Let { binder: SymbolId, value: ExprId, body: ExprId },
+    Choose { binder: SymbolId, domain: ExprId, body: ExprId },
+}
+pub struct Node { pub source_id: u64, pub ty: TypeId, pub expr: Expr }
+pub struct Definition { pub symbol: SymbolId, pub params: Vec<SymbolId>, pub body: ExprId }
+pub struct Module {
+    pub name: str, pub types: Vec<Type>, pub nodes: Vec<Node>,
+    pub symbols: Vec<Symbol>, pub variables: Vec<SymbolId>, pub definitions: Vec<Definition>
+}
+
+pub fn symbol(m: Module, id: SymbolId) -> Symbol fails { Error } {
+    for s in m.symbols { if s.key == id { return s.clone() } }
+    fail Error { msg: "Unknown symbol ${id.id}" }
+}
+pub fn is_bool(m: Module, t: TypeId) -> bool {
+    t.index < m.types.len() && m.types[t.index] is .Bool
+}

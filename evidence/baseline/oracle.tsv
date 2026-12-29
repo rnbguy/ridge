@@ -1,0 +1,20 @@
+1	0	0	check BinSearch0.tla	# Usage statistics is OFF. We care about your privacy.
+2	0	0	check BinSearch1.tla	# Usage statistics is OFF. We care about your privacy.
+3	255	255	check BinSearch2.tla	# Usage statistics is OFF. We care about your privacy.
+4	0	0	check MC2_8.tla	# Usage statistics is OFF. We care about your privacy.
+5	12	12	check --inv=ReturnValueIsCorrect MC3_8.tla	# Usage statistics is OFF. We care about your privacy.
+6	0	0	check --inv=Postcondition MC3_8.tla	# Usage statistics is OFF. We care about your privacy.
+7	0	0	check --inv=Postcondition MC4_8.tla	# Usage statistics is OFF. We care about your privacy.
+8	0	0	check --inv=Postcondition --write-intermediate=1 --run-dir=out MC4_8.tla	# Usage statistics is OFF. We care about your privacy.
+9	12	12	check --cinit=ConstInit --inv=Postcondition MC5_8.tla	# Usage statistics is OFF. We care about your privacy.
+10	12	12	check --cinit=ConstInit --inv=Postcondition MC5_8.tla	# Usage statistics is OFF. We care about your privacy.
+11	124	124	check --cinit=ConstInit --inv=PostconditionSorted MC5_8.tla	# Usage statistics is OFF. We care about your privacy.
+12	124	0	check --cinit=ConstInit --inv=Termination MC6_8.tla	# Usage statistics is OFF. We care about your privacy.
+13	124	12	check --cinit=ConstInit --inv=PostconditionSorted MC7_8.tla	# Usage statistics is OFF. We care about your privacy.
+14	12	12	check --cinit=ConstInit --inv=Progress MC7_8.tla	# Usage statistics is OFF. We care about your privacy.
+15	124	12	check --cinit=ConstInit --inv=Termination MC7_8.tla	# Usage statistics is OFF. We care about your privacy.
+16	12	12	check --cinit=ConstInit --inv=InBounds MC8_8.tla	# Usage statistics is OFF. We care about your privacy.
+17	124	0	check --cinit=ConstInit --inv=InBounds MC9_8.tla	# Usage statistics is OFF. We care about your privacy.
+18	124	0	check --cinit=ConstInit --inv=Progress MC9_8.tla	# Usage statistics is OFF. We care about your privacy.
+19	124	0	check --cinit=ConstInit --inv=Termination MC9_8.tla	# Usage statistics is OFF. We care about your privacy.
+20	124	124	check --cinit=ConstInit --inv=PostconditionSorted MC9_8.tla	# Usage statistics is OFF. We care about your privacy.

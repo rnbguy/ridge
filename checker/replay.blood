@@ -1,0 +1,106 @@
+namespace ridge
+fn tlaValue(c:std.json.Cursor)->str fails {std.json.Bad,std.Malformed,Problem} {
+    let kind=c.kind()?
+    if kind==.Str {return std.json.encode(c.as_str()?)}
+    if kind==.Bool {return if c.as_bool()? {"TRUE"} else {"FALSE"}}
+    if kind==.Number {return "${c.as_i64()?}"}
+    let parts=Vec.new<str>()
+    if kind==.Array {
+        let list=c
+        loop {
+            let .Some(e)=list.next_elem()? else {break}
+            parts.push(tlaValue(e)?)
+        }
+        return "<<${std.text.join(parts,",")}>>"
+    }
+    if c.get_field("#bigint")? is .Some(i) {
+        let n=std.num.parse_i64(i.as_str()?) ?? fail Problem {why:"Replay integer too large"}
+        return "($n)"
+    }
+    if c.get_field("#tup")? is .Some(t) { return tlaValue(t)? }
+    if c.get_field("#set")? is .Some(items) {
+        let list=items
+        loop {
+            let .Some(e)=list.next_elem()? else {break}
+            parts.push(tlaValue(e)?)
+        }
+        return "{${std.text.join(parts,",")}}"
+    }
+    if c.get_field("#map")? is .Some(items) {
+        let list=items
+        loop {
+            let .Some(e)=list.next_elem()? else {break}
+            let key=tlaValue(e.index(0)?)?
+            let value=tlaValue(e.index(1)?)?
+            parts.push("($key :> $value)")
+        }
+        if parts.is_empty() {return "[dummy \\in {} |-> TRUE]"}
+        return "(${std.text.join(parts," @@ ")})"
+    }
+    if c.get_field("tag")? is .Some(tag) {
+        let k=tlaValue(tag)?
+        let v=tlaValue(c.field("value")?)?
+        return "($k :> $v)"
+    }
+    let record=c
+    loop {
+        let .Some(field)=record.next_field()? else {break}
+        let key=std.text.from_utf8_slice(field.key_raw)?
+        parts.push("$key |-> ${tlaValue(field.value)?}")
+    }
+    "[${std.text.join(parts,",")}]"
+}
+// Emit a constrained TLC model. Only arrival at the recorded final violation
+// causes Witness to fail. All intermediate states must satisfy the invariant.
+fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std.Malformed,std.sys.IoError,Problem,NotFound} {
+    let raw=std.sys.Fs.read_text(o.trace)?
+    let doc=std.json.Cursor.new(raw)
+    let name=tree.value(1,"RootModule")
+    let vars=Vec.new<str>()
+    for uid in tree.refs.keys_view() {
+        let k=tree.refs.get(uid)?
+        if tree.nodes[k].tag=="OpDeclNode" && tree.value(k,"kind")=="3" && tree.top(k) {vars.push(tree.value(k,"uniquename"))}
+    }
+    let states=doc.field("states")?
+    let source="---- MODULE Replay ----\nEXTENDS $name, Integers, TLC\nVARIABLE replayIndex\n"
+    let edges=Vec.new<str>()
+    let projections=Vec.new<str>()
+    let index:u64=0
+    loop {
+        let .Some(state)=states.next_elem()? else {break}
+        let suffix=if index==0 {""} else {"'"}
+        let row="replayIndex$suffix = $index"
+        let projection=Vec.new<str>()
+        for v in vars {
+            let value=tlaValue(state.field(v)?)?
+            projection.push(value.clone())
+            row.push(" /\\ $v$suffix = $value")
+        }
+        projections.push(std.json.encode(projection))
+        if index==0 {source.push("ReplayInit == $row /\\ ${o.init}\n")}
+        else {edges.push("  \\/ (replayIndex = ${index-1} /\\ $row)")}
+        index+=1
+    }
+    if index==0 {fail Problem {why:"Empty trace"}}
+    if o.temporal {
+        if index<2 {fail Problem {why:"Temporal replay needs a closed loop"}}
+        let back=index
+        for j in 0..index-1 {
+            if projections[j]==projections[index-1] {back=j}
+        }
+        if back==index {fail Problem {why:"Last state does not close the lasso"}}
+        let last=edges.len()-1
+        edges[last]=edges[last].replace("replayIndex' = ${index-1} /","replayIndex' = $back /")
+        vars.push("replayIndex")
+        let tuple=std.text.join(vars,",")
+        let transitions=std.text.join(edges,"\n")
+        source.push("ReplayEdge ==\n$transitions\nReplayNext == ReplayEdge /\\ ${o.step}\n")
+        source.push("ReplayVars == <<$tuple>>\nReplaySpec == ReplayInit /\\ [][ReplayNext]_ReplayVars /\\ WF_ReplayVars(ReplayNext)\n====\n")
+        return source
+    }
+    if edges.is_empty() {edges.push("  FALSE")}
+    let prop=if o.temporal {"TRUE"} else {std.text.join(o.prop.split(",")," /\\ ")}
+    let end=if o.temporal {"TRUE"} else {"~($prop)"}
+    source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ($prop) /\\ ${o.step}\nWitness == ~(replayIndex = ${index-1} /\\ $end)\n====\n")
+    source
+}

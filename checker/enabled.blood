@@ -1,0 +1,40 @@
+namespace ridge
+
+// Necessary conditions on the source state. An unknown subexpression
+// contributes TRUE, never FALSE. Negating the result gives a sufficient
+// condition for deadlock, independent of any sampled existential choices.
+fn Encoder.mayStep(mut m:Encoder,t:Task,k:u64,d:u64)->str {
+    let n=t.nodes[k].clone()
+    if n.op=="AND" || n.op=="OR" {
+        let term=if n.op=="AND" {"true"} else {"false"}
+        let op=if n.op=="AND" {"and"} else {"or"}
+        for x in n.xs {
+            let guard=m.mayStep(t,x,d)
+            term="($op $term $guard)"
+        }
+        return term
+    }
+    if n.op=="FALSE" {return "false"}
+    if n.op=="EQ" || n.op=="NE" {
+        let lhs=t.nodes[n.xs[0]].clone()
+        let rhs=t.nodes[n.xs[1]].clone()
+        if lhs.op=="Var" && t.vars.contains(lhs.text) && (rhs.op=="Str" || (rhs.op=="Int" && !m.symbolic)) {
+            let id=m.pool.put(rhs.op,rhs.text,[])
+            let term="(= v_${lhs.text}_$d (_ bv$id 32))"
+            return if n.op=="EQ" {term} else {neg(term)}
+        }
+    }
+    "true"
+}
+
+test "unknown action cannot establish a deadlock" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let v=p.put("Str","ready",[])
+    let guard=p.put("EQ","",[x,v])
+    let unknown=p.put("EXISTS3","",[x,v])
+    let t=Task {nodes:p.cells,vars:["x"],init:0,step:guard,prop:0,bound:1,temporal:false}
+    let m=initEncoder()
+    assert m.mayStep(t,unknown,0)=="true"
+    assert m.mayStep(t,guard,2)=="(= v_x_2 (_ bv2 32))"
+}

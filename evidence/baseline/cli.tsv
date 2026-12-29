@@ -1,0 +1,344 @@
+219	255	255	parse blank.tla	***Parse Error***
+234	0	0	parse Empty.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+242	0	0	parse --features=rows Empty.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+250	0	0	parse --features=no-rows Empty.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+265	0	0	parse LocalDefClash576.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+274	0	0	parse LocalInstanceClash576.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+283	0	0	parse Select575.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+292	0	0	parse Rec12.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+300	0	0	parse Annotations.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+309	0	0	parse Test1254.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+321	0	0	parse Test1275.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+334	0	0	parse Bug2429.tla	<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+345	0	0	parse --output=output.tla Annotations.tla
+367	0	0	parse --output=output.json Annotations.tla
+391	255	255	parse foo.itf.json	Ridge: Input error: expected a TLA+ module
+406	0	0	typecheck --output=megaspec1.json MegaSpec1.tla	Types: {}
+409	0	0	check --length=0 --cinit=CInit megaspec1.json	Depth 0 · 2 cells · 0 guards
+420	0	0	typecheck --output=output.tla Annotations.tla	Types: {"set":"Set(Int)"}
+442	0	0	typecheck --output=output.json Annotations.tla	Types: {"set":"Set(Int)"}
+464	0	0	typecheck --output=output.json Annotations.tla	Types: {"set":"Set(Int)"}
+476	0	0	typecheck Bug3274.tla	Types: {}
+484	255	255	parse FormulaRefs.tla	Ridge: Unsupported TLAPS subformula reference
+519	0	0	check y2k_instance.tla	Depth 10 · 2 cells · 0 guards
+530	12	12	check --tuning-options=cvc5.smt.logic=QF_UFNIA --length=2 --inv=Inv factorization.tla	Backend-specific option ignored on Z3
+541	0	0	check --length=1 Fix531.tla	Depth 1 · 11 cells · 0 guards
+551	0	0	check --cinit=ConstInit --length=1 UnchangedExpr471.tla	Depth 1 · 9 cells · 2 guards
+563	0	0	check --length=1 Unchanged3143.tla	Depth 1 · 2 cells · 0 guards
+573	0	0	check --length=1 ExistTuple476.tla	Depth 1 · 14 cells · 8 guards
+583	0	0	check --length=1 --inv=InvSub SafeMath.tla	Depth 1 · 2 cells · 0 guards
+593	0	0	check --length=1 --inv=InvAdd SafeMath.tla	Depth 1 · 2 cells · 0 guards
+603	0	0	check --length=10 Fix365_ExistsSubset.tla	Depth 10 · 19 cells · 3 guards
+613	0	0	check --length=10 Fix365_ExistsSubset2.tla	Depth 10 · 540 cells · 10662 guards
+623	0	0	check --length=10 Fix365_ExistsSubset3.tla	Depth 10 · 82 cells · 2023 guards
+633	0	0	check --length=10 --init=Init --next=Next --inv=Inv Bug20201118.tla	Depth 10 · 32 cells · 392 guards
+643	0	0	check --length=2 --init=Init --next=Next --inv=Inv Fix333.tla	Depth 2 · 2 cells · 0 guards
+653	0	0	check --cinit=CInit Bug540.tla	Depth 10 · 16 cells · 0 guards
+663	255	255	check Bug593.tla	Ridge: Operator shadows state variable
+671	0	0	check --length=0 --init=Init --next=Next --inv=Inv Bug3491.tla	Depth 0 · 17 cells · 0 guards
+684	255	255	check --init=IndInv1 --next=Next --inv=IndInv1 Bug3400.tla	Semantic errors:
+695	0	0	check --length=1 --init=Init --next=Next --inv=Inv Bug20190118.tla	Depth 1 · 40 cells · 76 guards
+705	0	0	check --cinit=AvoidBug --length=5 --inv=IsIndependent mis.tla	Depth 5 · 686 cells · 735 guards
+715	12	12	check --cinit=IntroBug --length=5 --inv=IsIndependent mis.tla	Depth 1 · 246 cells · 165 guards
+727	0	0	check --length=5 ast.tla	Depth 5 · 20 cells · 12 guards
+737	0	0	check --length=2 pr.tla	Depth 2 · 25 cells · 13 guards
+747	0	0	check --length=5 --inv=Inv EWD840.tla	Depth 5 · 58 cells · 4283 guards
+757	0	0	check --length=5 --inv=Inv Paxos.tla	Depth 5 · 1434 cells · 31703 guards
+767	0	0	check --length=1 Bug20190118.tla	Depth 1 · 40 cells · 56 guards
+777	0	0	check --length=5 --cinit=CInit Bug20190921.tla	Depth 5 · 2 cells · 0 guards
+787	0	0	check --cinit=CInit --inv=Inv --length=1 RangeWithConst.tla	Depth 1 · 2 cells · 0 guards
+797	0	0	check --inv=Inv --length=1 SelectSeqTests.tla	Depth 1 · 10 cells · 0 guards
+807	0	0	check --inv=Inv --length=1 Folds.tla	Depth 1 · 10 cells · 1 guards
+817	0	0	check --inv=Inv --length=1 LocalFold.tla	Depth 1 · 12 cells · 1 guards
+827	0	0	check --inv=Inv --length=1 LocalFold2.tla	Depth 1 · 12 cells · 1 guards
+837	0	0	check --inv=Inv --length=1 FoldSetSeq.tla	Depth 1 · 17 cells · 1 guards
+847	12	12	check --inv=Inv --length=1 FoldSetSeqBad.tla	Depth 0 · 17 cells · 0 guards
+857	0	0	check --inv=Inv --length=1 FoldSetSet.tla	Depth 1 · 15 cells · 1 guards
+867	12	12	check --inv=Inv --length=1 FoldSetSetBad.tla	Depth 0 · 15 cells · 0 guards
+877	0	0	check --inv=Inv --length=1 FoldSetFun.tla	Depth 1 · 15 cells · 1 guards
+887	12	12	check --inv=Inv --length=1 FoldSetFunBad.tla	Depth 0 · 15 cells · 0 guards
+897	0	0	check --inv=Inv --length=1 FoldSeqSeq.tla	Depth 1 · 10 cells · 1 guards
+907	12	12	check --inv=Inv --length=1 FoldSeqSeqBad.tla	Depth 0 · 10 cells · 0 guards
+917	0	0	check --inv=Inv --length=1 FoldSeqSet.tla	Depth 1 · 15 cells · 1 guards
+927	12	12	check --inv=Inv --length=1 FoldSeqSetBad.tla	Depth 0 · 15 cells · 0 guards
+937	0	0	check --inv=Inv --length=1 FoldSeqFun.tla	Depth 1 · 16 cells · 1 guards
+947	12	12	check --inv=Inv --length=1 FoldSeqFunBad.tla	Depth 0 · 16 cells · 0 guards
+957	0	0	check --inv=Inv FoldSetInInit.tla	Depth 10 · 1084 cells · 466 guards
+967	0	0	check --inv=Inv --length=0 Repeat.tla	Depth 0 · 22 cells · 0 guards
+977	255	255	check --inv=Inv --length=0 RepeatBad.tla	Ridge: Repeat requires an integer literal
+985	12	12	check --length=10 --inv=Inv Counter.tla	Depth 7 · 2 cells · 0 guards
+998	12	12	check --length=20 --inv=Safety --cinit=ConstInit y2k_cinit.tla	Depth 12 · 2 cells · 0 guards
+1009	0	0	check --length=19 --inv=Safety y2k_instance.tla	Depth 19 · 2 cells · 0 guards
+1020	12	12	check --length=30 --inv=Safety y2k_instance.tla	Depth 21 · 2 cells · 0 guards
+1031	12	12	check --length=10 --inv=Inv Counter.tla	Depth 7 · 2 cells · 0 guards
+1042	12	12	check --length=10 --inv=Inv NatCounter.tla	Depth 4 · 2 cells · 0 guards
+1052	0	0	check --length=10 --cinit=ConstInit --inv=Inv NeedForTypesWithTypes.tla	Depth 10 · 187 cells · 7070 guards
+1062	0	0	check --length=4 --inv=Inv HandshakeWithTypes.tla	Depth 4 · 43 cells · 73 guards
+1072	12	12	check --length=5 --inv=Inv HandshakeWithTypes.tla	Depth 4 · 43 cells · 73 guards
+1086	0	0	check --length=5 --no-deadlock=1 --inv=Inv HandshakeWithTypes.tla	Depth 5 · 43 cells · 73 guards
+1099	0	0	check --length=5 --config=HandshakeWithTypes_no_deadlock.cfg HandshakeWithTypes.tla	Depth 5 · 43 cells · 73 guards
+1112	12	12	check --length=5 --config=HandshakeWithTypes_deadlock.cfg --inv=Inv HandshakeWithTypes.tla	Depth 4 · 43 cells · 73 guards
+1122	12	12	check --length=2 --inv=Inv Bug20200306.tla	Depth 0 · 2 cells · 0 guards
+1132	255	255	check --length=1 --inv=Inv Assignments20200309.tla	Ridge: Incomplete assignment to a
+1141	0	0	check --length=5 Inline.tla	Depth 5 · 2 cells · 0 guards
+1151	0	0	typecheck Rec1.tla	Types: {"f":"Int"}
+1161	255	255	check --length=5 --inv=Inv Rec1.tla	Ridge: Recursive operators are not supported by bounded checking
+1169	0	0	typecheck Rec2.tla	Types: {"size":"Int","set":"Set(Int)"}
+1179	255	255	check --length=5 --inv=Inv Rec2.tla	Ridge: Recursive operators are not supported by bounded checking
+1187	0	0	typecheck Rec3.tla	Types: {"n":"Int","fibComp":"Int","fibCompPrev":"Int","fibSpec":"Int"}
+1196	255	255	check --length=10 --inv=Inv Rec3.tla	Ridge: Recursive operators are not supported by bounded checking
+1204	0	0	typecheck Rec4.tla	Types: {"f":"Int"}
+1216	255	255	check --length=10 --inv=Inv Rec4.tla	Ridge: Recursive operators are not supported by bounded checking
+1224	0	0	typecheck Rec5.tla	Types: {"votingPower":"(Str -> Int)"}
+1234	255	255	check --length=5 --inv=Inv Rec5.tla	Ridge: Recursive operators are not supported by bounded checking
+1242	0	0	typecheck Rec6.tla	Types: {"set":"Set(Int)","count":"Int"}
+1252	255	255	check --length=5 --inv=Inv Rec6.tla	Ridge: Recursive operators are not supported by bounded checking
+1260	0	0	typecheck Rec8.tla	Types: {"n":"Int","factSpec":"Int","factComp":"Int"}
+1270	255	255	check --length=10 --inv=Inv Rec8.tla	Ridge: Recursive operators are not supported by bounded checking
+1278	0	0	typecheck Rec9.tla	Types: {"set":"Set(Int)","size":"Int"}
+1288	255	255	check --length=3 --inv=Inv Rec9.tla	Ridge: Recursive operators are not supported by bounded checking
+1296	0	0	typecheck Rec10.tla	Types: {"f":"Int"}
+1306	255	255	check Rec10.tla	Ridge: Recursive operators are not supported by bounded checking
+1314	0	0	typecheck Rec11.tla	Types: {"f":"Int"}
+1324	255	255	check Rec11.tla	Ridge: Recursive operators are not supported by bounded checking
+1332	0	0	typecheck Rec12.tla	Types: {"f":"Int"}
+1342	255	255	check --inv=Inv Rec12.tla	Ridge: Recursive operators are not supported by bounded checking
+1350	0	0	check --inv=Inv Rec13.tla	Depth 10 · 6 cells · 10 guards
+1360	0	0	check --inv=Inv ExistsAsValue.tla	Depth 10 · 2 cells · 0 guards
+1370	0	0	check --next=MayFail --tuning-options-file=reorderTest.properties reorderTest.tla	Depth 10 · 2 cells · 0 guards
+1380	255	255	check --next=MustFail reorderTest.tla	Ridge: Assignment error: v2' used before assignment
+1389	255	255	check Empty.tla	Ridge: Unknown operator Init
+1398	0	0	check --inv=Inv --length=1 NoVars.tla	Depth 1 · 2 cells · 0 guards
+1408	255	255	check --init=NonExistantInit HourClock.tla	Ridge: Unknown operator NonExistantInit
+1417	255	255	check --next=NonExistantNext HourClock.tla	Ridge: Unknown operator Init
+1426	255	255	check --inv=NonExistantInv HourClock.tla	Ridge: Unknown operator Init
+1435	0	0	check NonNullaryLet.tla	Depth 10 · 2 cells · 0 guards
+1445	0	0	check CaseNoOther.tla	Depth 10 · 2 cells · 0 guards
+1455	0	0	check CaseNoOtherBool.tla	Depth 10 · 2 cells · 0 guards
+1468	0	0	check Callback.tla	Depth 10 · 2 cells · 0 guards
+1478	255	255	check Selections.tla	Ridge: Assignment error: branch missing assignment to x
+1488	0	0	check test1.tla	Depth 10 · 66 cells · 53 guards
+1498	255	255	check ITE_CASE.tla	Ridge: Assignment error: y' used before assignment
+1509	0	0	check Deadlock712.tla	Depth 10 · 2 cells · 0 guards
+1520	0	0	check --inv=Inv SimpleLambda.tla	Depth 10 · 3 cells · 0 guards
+1529	0	0	check --inv=Inv NestedCallByName.tla	Depth 10 · 5 cells · 0 guards
+1542	120	120	typecheck Bug914.tla	Ridge: Unexpected field or tag foo
+1556	0	0	check RecordExcept987.tla	Depth 10 · 59 cells · 38 guards
+1567	0	0	check Bug985.tla	Depth 10 · 5 cells · 11 guards
+1578	75	75	check Bug1126.tla	Ridge: Unsupported expression: Seq
+1588	255	255	check --inv=FalseLiveness LongPrefix.tla	Ridge: Temporal operator in invariant
+1597	12	12	check --temporal=FalseLiveness LongPrefix.tla	Depth 3 · 2 cells · 0 guards
+1606	0	0	check --temporal=Liveness LongPrefix.tla	Depth 10 · 2 cells · 0 guards
+1614	0	0	check --temporal=Liveness LongLoops.tla	Depth 10 · 2 cells · 0 guards
+1622	12	12	check --temporal=FalseLiveness LongLoops.tla	Depth 2 · 2 cells · 0 guards
+1631	0	0	check --temporal=Liveness NoLoopsNoProblems.tla	Depth 10 · 2 cells · 0 guards
+1637	0	0	check --temporal=FalseLiveness NoLoopsNoProblems.tla	Depth 10 · 2 cells · 0 guards
+1645	0	0	check --temporal=Liveness ManyBoxes.tla	Depth 10 · 2 cells · 0 guards
+1651	12	12	check --temporal=FalseLiveness ManyBoxes.tla	Depth 2 · 2 cells · 0 guards
+1660	0	0	check --temporal=Liveness ManyDiamonds.tla	Depth 10 · 2 cells · 0 guards
+1666	12	12	check --temporal=FalseLiveness ManyDiamonds.tla	Depth 8 · 2 cells · 0 guards
+1675	0	0	check --temporal=Liveness DiamondBox.tla	Depth 10 · 2 cells · 0 guards
+1681	12	12	check --temporal=FalseLiveness DiamondBox.tla	Depth 8 · 2 cells · 0 guards
+1690	0	0	check --temporal=Liveness BoxDiamond.tla	Depth 10 · 2 cells · 0 guards
+1696	12	12	check --temporal=FalseLiveness BoxDiamond.tla	Depth 2 · 2 cells · 0 guards
+1705	0	0	check --temporal=Liveness NestedTemporalInBool.tla	Depth 10 · 2 cells · 0 guards
+1711	12	12	check --temporal=FalseLiveness NestedTemporalInBool.tla	Depth 2 · 2 cells · 0 guards
+1720	0	0	check --temporal=Property NoTemporalOperatorsInTemporalProp.tla	Depth 10 · 2 cells · 0 guards
+1726	0	0	check --temporal=PropertyWithTemporal NoTemporalOperatorsInTemporalProp.tla	Depth 10 · 2 cells · 0 guards
+1732	12	12	check --temporal=ExplicitInvariant NoTemporalOperatorsInTemporalProp.tla	Depth 2 · 2 cells · 0 guards
+1741	0	0	check --temporal=Liveness TemporalPropsOverActions.tla	Depth 10 · 2 cells · 0 guards
+1747	12	12	check --temporal=FalseLiveness TemporalPropsOverActions.tla	Depth 4 · 2 cells · 0 guards
+1756	0	0	check --temporal=Liveness LetIn.tla	Depth 10 · 2 cells · 0 guards
+1762	12	12	check --temporal=FalseLiveness LetIn.tla	Depth 2 · 2 cells · 0 guards
+1773	0	0	check --temporal=P1 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1779	0	0	check --temporal=P2 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1785	0	0	check --temporal=P3 Bug2107.tla	Depth 10 · 5 cells · 0 guards
+1796	0	0	check --inv=Inv --length=6 --cinit=CInit SetSndRcv.tla	Depth 6 · 2 cells · 0 guards
+1807	0	0	check --inv=Inv --length=6 --cinit=CInit SetAddDel.tla	Depth 6 · 2 cells · 0 guards
+1815	12	12	check --cinit=ConstInit --inv=NoDoubleDelivery PizzaOrder.tla	Depth 5 · 41 cells · 301 guards
+1828	0	0	check OracleFunSet.tla	Depth 10 · 11 cells · 12 guards
+1839	12	12	check Verifier_functionComparison.tla	Depth 0 · 12 cells · 3 guards
+1849	0	0	check --discard-disabled=0 --tuning-options=search.invariant.mode=after PickPerf.tla	Depth 10 · 23 cells · 167 guards
+1859	0	0	check --discard-disabled=0 --tuning-options=search.invariant.mode=after PickPerf2.tla	Depth 10 · 24 cells · 233 guards
+1869	12	12	check --inv=Inv --discard-disabled=false TrivialFail.tla	Depth 0 · 2 cells · 0 guards
+1881	0	0	check --length=0 --inv=Inv ConstantOperatorImpl.tla	Depth 0 · 10 cells · 0 guards
+1895	0	0	simulate --timeout-smt=1 --length=10 --inv=Inv Paxos.tla	Simulated 1 paths through depth 10. No violation observed.
+1902	0	0	simulate --out-dir=./test-out-dir --length=10 --max-run=5 --output-traces --inv=Safety y2k_instance.tla	Simulated 5 paths through depth 10. No violation observed.
+1949	255	255	check --smt-solver=cvc5 --length=0 --inv=SquareNonNegative NonLinearArithmetic.tla	Ridge: Input error: cvc5: (error "A non-linear fact was asserted to arithmetic in a linear logic.
+1957	0	0	check --smt-solver=cvc5 --tuning-options=cvc5.smt.logic=QF_UFNIA --length=0 --inv=SquareNonNegative NonLinearArithmetic.tla	Depth 0 · 0 cells · 0 guards
+1971	0	0	check Config.tla	Depth 10 · 2 cells · 0 guards
+1984	0	0	check --inv=Inv Config.tla	Depth 10 · 2 cells · 0 guards
+1996	12	12	check --init=Init1 --next=Next1 --inv=Inv Config.tla	Depth 0 · 2 cells · 0 guards
+2010	0	0	check --config=Config1.cfg Config.tla	Depth 10 · 2 cells · 0 guards
+2025	12	12	check --config=Config1.cfg --init=Init2 --next=Next2 Config.tla	Depth 7 · 2 cells · 0 guards
+2045	255	255	check --config=Config3.cfg Config.tla	Ridge: Unknown operator NoLiveness
+2057	0	0	check --config=Config2.cfg Config.tla	Depth 10 · 2 cells · 0 guards
+2075	0	0	check --config=Config4.cfg Config.tla	Depth 10 · 2 cells · 0 guards
+2093	0	0	check --config=Config5.cfg Config.tla	Depth 10 · 2 cells · 0 guards
+2111	255	255	check ConfigUnsorted.tla	Ridge: Unsupported operator override
+2119	0	0	check --config=ConfigParams.cfg ConfigParams.tla	Depth 10 · 10 cells · 115 guards
+2142	0	0	check --config=ConfigReplacements2.cfg ConfigReplacements.tla	Depth 10 · 2 cells · 0 guards
+2170	255	255	check --inv=Inv --config=ThisConfigDoesNotExist.cfg ConfigReplacements.tla	Ridge: Configuration error: configuration not found
+2180	12	12	check --inv=Inv ConfigReplacements.tla	Depth 0 · 2 cells · 0 guards
+2190	0	0	check --out-dir=./test-out-dir --length=0 --debug Counter.tla	Checking runs/audit/tla/Counter.tla with Z3, 23 IR nodes
+2204	0	0	check --smt-solver=z3 --out-dir=./test-out-dir --length=0 --debug --tuning-options=smt.randomSeed=4242 Counter.tla	Checking runs/audit/tla/Counter.tla with Z3, 23 IR nodes
+2220	0	0	check --smt-solver=cvc5 --out-dir=./test-out-dir --length=0 --debug --tuning-options=smt.randomSeed=4242 Counter.tla	Checking runs/audit/tla/Counter.tla with cvc5, 23 IR nodes
+2235	12	12	check --inv=Inv Slicer1.tla	Depth 1 · 2 cells · 0 guards
+2245	12	12	check --inv=Inv Slicer2.tla	Depth 1 · 2 cells · 0 guards
+2255	12	12	check --inv=Inv Slicer3.tla	Depth 1 · 2 cells · 0 guards
+2265	12	12	check --inv=Inv Slicer4.tla	Depth 1 · 2 cells · 0 guards
+2275	12	12	check --inv=Inv Slicer5.tla	Depth 1 · 22 cells · 10 guards
+2285	0	0	check --inv=IncreaseInv ActionInv.tla	Depth 10 · 2 cells · 0 guards
+2295	12	12	check --inv=KeepInv ActionInv.tla	Depth 1 · 2 cells · 0 guards
+2305	0	0	check --inv=StateInv Invariants.tla	Depth 10 · 72 cells · 24754 guards
+2315	12	12	check --inv=BuggyStateInv Invariants.tla	Depth 1 · 47 cells · 555 guards
+2325	0	0	check --inv=ActionInv Invariants.tla	Depth 10 · 72 cells · 45682 guards
+2335	12	12	check --inv=BuggyActionInv Invariants.tla	Depth 1 · 47 cells · 327 guards
+2345	0	0	check --inv=TraceInv Invariants.tla	Depth 10 · 75 cells · 17053 guards
+2355	12	12	check --inv=BuggyTraceInv Invariants.tla	Depth 3 · 85 cells · 2894 guards
+2365	12	12	check --inv=Inv --max-error=50 --view=View1 View.tla	Depth 10 · 2 cells · 0 guards
+2376	12	12	check --inv=Inv --max-error=50 --view=View1 View2.tla	Depth 10 · 2 cells · 0 guards
+2387	255	255	check --inv=Inv --max-error=10 View2.tla	Ridge: Configuration error: --max-error requires --view
+2403	120	120	typecheck Bug874.tla	Ridge: Unexpected field or tag b
+2415	0	0	check letpoly.tla	Depth 10 · 10 cells · 11 guards
+2425	0	0	check letpoly_inst.tla	Depth 10 · 11 cells · 0 guards
+2435	0	0	check --cinit=ConstInit --inv=Inv Bug1023.tla	Depth 10 · 2 cells · 0 guards
+2445	0	0	check --cinit=ConstInit --inv=Inv Bug880.tla	Depth 10 · 2 cells · 0 guards
+2455	255	255	check --inv=Inv Bug931.tla	Ridge: Unresolved element type
+2465	0	0	check --init=Inv --inv=Inv --length=1 Bug1682.tla	Depth 1 · 443 cells · 4561 guards
+2473	12	12	check --inv=Inv --length=1 Bug1735.tla	Depth 0 · 7 cells · 0 guards
+2481	0	0	check --length=1 Bug1794.tla	Depth 1 · 4 cells · 0 guards
+2489	0	0	check --length=1 Bug1880.tla	Depth 1 · 3 cells · 0 guards
+2497	0	0	check --length=1 Bug1903.tla	Depth 1 · 2 cells · 0 guards
+2505	0	0	check --length=1 --cinit=CInit Bug2268.tla	Depth 1 · 5 cells · 2 guards
+2513	255	255	check --config=Bug2750.cfg Bug2750.tla	Ridge: Type mismatch: Str and PROC
+2521	0	0	check --config=Test2750.cfg Test2750.tla	Depth 10 · 3 cells · 10 guards
+2531	255	255	check --inv=ErrInv --length=1 Bug2772.tla	Ridge: Input error: Trying to expand a set of functions. Use existential membership instead.
+2541	0	0	check --inv=OkInv --length=1 Bug2772.tla	Depth 1 · 8 cells · 0 guards
+2553	0	0	check --run-dir=./profile-run-dir --smtprof schroedinger_cat.tla	Depth 10 · 2 cells · 0 guards
+2564	0	0	check --out-dir=./test-out-dir --length=10 --output-traces --inv=Safety y2k_instance.tla	Depth 10 · 2 cells · 0 guards
+2592	0	0	check --cinit=CInit --inv=Inv ModelVal.tla	Depth 10 · 9 cells · 22 guards
+2602	120	120	check --cinit=CInit --inv=Inv ModelValFail.tla	Ridge: Type mismatch: XY and Str
+2612	0	0	check --inv=TCConsistent MC3_TwoPhaseUFO.tla	Depth 10 · 507 cells · 3481 guards
+2622	0	0	check --inv=TCConsistent --length=3 MC3_TwoPhaseTyped.tla	Depth 3 · 71 cells · 780 guards
+2632	0	0	check --length=0 OptionTests.tla	Depth 0 · 37 cells · 0 guards
+2640	0	0	check --inv=Inv --length=1 PolyFold.tla	Depth 1 · 8 cells · 0 guards
+2648	255	255	check Test669.tla	Ridge: Unbound constant
+2660	0	0	check Bug1058.tla	Depth 10 · 7 cells · 0 guards
+2668	0	0	check --inv=Inv --length=0 --no-deadlock EmptyFunctionSet.tla	Depth 0 · 8 cells · 10 guards
+2676	0	0	check --inv=Inv Bug1136.tla	Depth 10 · 22 cells · 83 guards
+2684	0	0	check --inv=NoFail --length=1 Test928.tla	Depth 1 · 3 cells · 0 guards
+2692	255	255	check --inv=Fail --length=1 Test928.tla	Ridge: Input error: CHOOSE has no witness
+2702	0	0	check --inv=Inv Test1182.tla	Depth 10 · 51 cells · 2283 guards
+2710	0	0	check --inv=Inv Test951.tla	Depth 10 · 12 cells · 10 guards
+2718	0	0	check Test1259.tla	Depth 10 · 6 cells · 0 guards
+2726	0	0	check --length=1 --inv=Inv Test1226.tla	Depth 1 · 51 cells · 18 guards
+2734	0	0	check --debug --cinit=CInit MegaSpec1.tla	Checking runs/audit/tla/MegaSpec1.tla with Z3, 6 IR nodes
+2744	12	12	check --inv=Inv --view=View --max-error=10 Test1305.tla	Depth 10 · 121 cells · 2688 guards
+2754	0	0	check --length=0 --inv=AllTests TestSequences.tla	Depth 0 · 57 cells · 0 guards
+2762	0	0	check --length=0 --inv=AllTests TestSequencesExt.tla	Depth 0 · 254 cells · 0 guards
+2770	0	0	check --length=0 --inv=Inv TestBags.tla	Depth 0 · 61 cells · 0 guards
+2781	0	0	check --smt-solver=z3 --length=0 --inv=AllTests TestBagsExt.tla	Depth 0 · 37 cells · 0 guards
+2789	0	0	check --length=0 --inv=AllTests TestInlining.tla	Depth 0 · 12 cells · 0 guards
+2797	75	75	check --length=0 --inv=AllTests TestFolds.tla	Ridge: Unsupported expression: MapThenFoldSet
+2809	0	0	check --length=2 Test1343.tla	Depth 2 · 2 cells · 0 guards
+2817	0	0	check --length=0 --inv=AllTests TestSets.tla	Depth 0 · 49 cells · 0 guards
+2825	255	255	check --length=0 --inv=FailExpandLargePowerset TestSets.tla	Ridge: Input error: SUBSET exceeds the Apalache expansion limit of 2^20
+2835	0	0	check --length=0 --inv=AllTests TestCommunityFunctions.tla	Depth 0 · 357 cells · 0 guards
+2843	0	0	check --length=0 --inv=AllTests TestFiniteSetsExt.tla	Depth 0 · 74 cells · 0 guards
+2856	0	0	check --length=0 --inv=AllTests TestFunctions.tla	Depth 0 · 10252 cells · 0 guards
+2864	0	0	check --length=0 --inv=AllTests TestBuiltinAsArg1626.tla	Depth 0 · 9 cells · 0 guards
+2874	0	0	check --inv=Inv --cinit=ConstInit TestHash2.tla	Depth 10 · 51 cells · 771 guards
+2884	0	0	check --length=1 Test1425.tla	Depth 1 · 10 cells · 2 guards
+2894	0	0	check --length=3 --config=Test1623.cfg --inv=Inv Test1623.tla	Depth 3 · 2 cells · 0 guards
+2904	0	0	check --inv=DriftInv --next=NextSlow antipatterns/fold-except/MC_FoldExcept3.tla	Depth 10 · 306 cells · 403 guards
+2914	0	0	check --inv=DriftInv --next=NextFast antipatterns/fold-except/MC_FoldExcept3.tla	Depth 10 · 192 cells · 313 guards
+2924	0	0	check --inv=TypeOK --length=1 RecMem1627.tla	Depth 1 · 14 cells · 1 guards
+2934	0	0	check --inv=Inv --length=1 UnchangedAsInv1663.tla	Depth 1 · 2 cells · 0 guards
+2944	0	0	check TestRecordsNew.tla	Depth 10 · 2 cells · 0 guards
+2954	0	0	check --length=4 MC_LamportMutexTyped.tla	Depth 4 · 111 cells · 96 guards
+2964	0	0	check --inv=AllTests TestVariants.tla	Depth 10 · 18 cells · 10 guards
+2972	0	0	check TestReqAckVariants.tla	Depth 10 · 68 cells · 329 guards
+2982	12	0	check --inv=Inv InfDomFun.tla	Depth 10 · 9 cells · 10 guards
+2992	0	0	check --inv=Safety Consensus_epr.tla	Depth 10 · 1074 cells · 8140 guards
+3002	0	0	check --inv=Sanity FunExcept1.tla	Depth 10 · 11 cells · 41 guards
+3012	0	0	check --inv=Sanity FunExcept2.tla	Depth 10 · 11 cells · 41 guards
+3022	0	0	check --inv=Sanity FunExcept3.tla	Depth 10 · 11 cells · 41 guards
+3034	0	0	check --init=TypeOkay_ --inv=TypeOkay --length=1 FunInInfiniteSubset.tla	Depth 1 · 9 cells · 0 guards
+3042	0	0	check --length=5 --inv=NoNegativeBalances MC_ERC20.tla	Inductive map bound established. Checked one reachable path through the bound.
+3054	0	0	check --length=1 --init=InitSameArgs Bug2973.tla	Depth 1 · 2 cells · 0 guards
+3066	0	0	check --length=1 --init=InitDifferentArgs Bug2973.tla	Depth 1 · 2 cells · 0 guards
+3079	12	12	check --length=0 --inv=Inv --run-dir=_run3158 Bug3158.tla	Depth 0 · 4 cells · 0 guards
+3089	0	0	check --length=10 --init=Init --next=Next --inv=Inv Bug20201118.tla	Depth 10 · 32 cells · 392 guards
+3101	12	12	check --inv=Inv TestInvLabels.tla	Depth 1 · 2 cells · 0 guards
+3123	0	0	check --inv=Inv InlineAssumptions3318.tla	Depth 10 · 2 cells · 0 guards
+3133	0	0	typecheck Empty.tla	Types: {}
+3141	0	0	typecheck Empty.tla	Types: {}
+3149	0	0	typecheck ExistTuple476.tla	Types: {"x":"Int","y":"Int"}
+3161	0	0	typecheck CarTalkPuzzleTyped.tla	Types: {}
+3175	0	0	typecheck CigaretteSmokersTyped.tla	Types: {"smokers":"(INGREDIENT -> {smoking:Bool})","dealer":"Set(INGREDIENT)"}
+3188	0	0	typecheck GameOfLifeTyped.tla	Types: {"grid":"(<<Int,Int>> -> Bool)"}
+3202	0	0	typecheck MissionariesAndCannibalsTyped.tla	Types: {"bank_of_boat":"Str","who_is_on_bank":"(Str -> Set(PERSON))"}
+3216	0	0	typecheck PrisonersTyped.tla	Types: {"switchAUp":"Bool","switchBUp":"Bool","timesSwitched":"(PRISONER -> Int)","count":"Int"}
+3233	0	0	typecheck QueensTyped.tla	Types: {"todo":"Set(Seq(Int))","sols":"Set(Seq(Int))"}
+3248	0	0	typecheck SlidingPuzzlesTyped.tla	Types: {"board":"Set(Set(<<Int,Int>>))"}
+3262	0	0	typecheck TwoPhaseTyped.tla	Types: {"rmState":"(RM -> Str)","tmState":"Str","tmPrepared":"Set(RM)","msgs":"Set(Abort(NIL) | Commit(NIL) | Prepared(RM))"}
+3276	0	0	typecheck FunctionsTyped.tla	Types: {}
+3291	0	0	typecheck FiniteSetsExtTyped.tla	Types: {}
+3306	0	0	typecheck HourClockTyped.tla	Types: {"hr":"Int"}
+3321	255	255	typecheck Channel.tla	Ridge: Missing @type for Data at line 5
+3331	0	0	typecheck ChannelTyped.tla	Types: {"chan":"{val:DATUM,rdy:Int,ack:Int}"}
+3346	0	0	typecheck PascalTriangle.tla	Types: {"result":"Int"}
+3361	0	0	typecheck ChangRobertsTyped.tla	Types: {"msgs":"(Int -> Set(Int))","pc":"(Int -> Str)","initiator":"(Int -> Bool)","state":"(Int -> Str)"}
+3376	0	0	typecheck ChangRobertsTyped_Test.tla	Types: {"msgs":"(Int -> Set(Int))","pc":"(Int -> Str)","initiator":"(Int -> Bool)","state":"(Int -> Str)"}
+3391	0	0	typecheck AnnotationsAndInstances592.tla	Types: {}
+3406	0	0	typecheck AnnotationsAndSubstitutions596.tla	Types: {"arr":"(Int -> Int)"}
+3421	0	0	typecheck Except617.tla	Types: {"table1":"(Int -> {foo:Int,bar:Str})","table2":"(Str -> Str)","table3":"{num:Int,tup:<<Str,Int>>}"}
+3436	0	0	typecheck Unchanged660.tla	Types: {"x":"Int","y":"Int"}
+3451	255	255	typecheck UntypedConst.tla	Ridge: Missing @type for N at line 7
+3463	255	255	typecheck UntypedVar.tla	Ridge: Missing @type for x at line 11
+3475	0	0	typecheck TestAnnotations.tla	Types: {"S":"Set(Int)"}
+3490	0	0	typecheck schroedinger_cat.tla	Types: {"state":"Str"}
+3510	255	255	typecheck Bug860.tla	Ridge: Use <<...>> for tuple types
+3526	255	255	typecheck Bug832.tla	Ridge: Use <<...>> for tuple types
+3541	120	120	typecheck Bug925.tla	Ridge: Infinite type
+3553	0	0	typecheck letpoly.tla	Types: {"strToInt":"(Str -> Int)","intToStr":"(Int -> Str)"}
+3570	0	0	typecheck letpoly_inst.tla	Types: {"pair":"<<Int,Bool>>"}
+3587	0	0	typecheck Poly1084.tla	Types: {}
+3604	0	0	typecheck Poly1085.tla	Types: {}
+3621	0	0	typecheck Poly1085.tla	Types: {}
+3638	0	0	typecheck Poly1107.tla	Types: {}
+3655	0	0	typecheck LamportMutexTyped.tla	Types: {"clock":"(Int -> Int)","req":"(Int -> (Int -> Int))","ack":"(Int -> Set(Int))","crit":"Set(Int)","network":"(Int -> (Int -> Seq({type:Str,clock:Int})))"}
+3665	0	0	typecheck MC_LamportMutexTyped.tla	Types: {"clock":"(Int -> Int)","req":"(Int -> (Int -> Int))","ack":"(Int -> Set(Int))","network":"(Int -> (Int -> Seq({type:Str,clock:Int})))","crit":"Set(Int)"}
+3675	0	0	typecheck TestFolds.tla	Types: {}
+3685	0	0	typecheck TestRecordsNew.tla	Types: {}
+3695	120	120	typecheck TestRecordsNewIll1.tla	Ridge: Missing field or tag b
+3705	120	120	typecheck TestRecordsNewIll2.tla	Ridge: Unexpected field or tag c
+3715	120	120	typecheck TestRecordsNewIll3.tla	Ridge: Unexpected field or tag c
+3725	120	120	typecheck TestRecordsNewIll4.tla	Ridge: Unexpected field or tag c
+3735	0	0	typecheck TestVariants.tla	Types: {"x":"Int"}
+3743	0	0	typecheck TestReqAckVariants.tla	Types: {"balance":"Int","msgs":"Set(Req({ask:Int}) | Ack({success:Bool}))","log":"Seq(Withdraw(Int) | Lacking(Int))"}
+3751	0	0	typecheck TestAliasOld.tla	Types: {}
+3761	0	0	typecheck TestAliasNew.tla	Types: {}
+3769	255	255	typecheck TestAliasNewMissing.tla	Ridge: Unknown type $newAlias
+3779	120	120	typecheck TestUnsafeRecord.tla	Ridge: Unexpected field or tag b
+3789	120	120	typecheck TestGetX.tla	Ridge: Ambiguous row type
+3799	0	0	typecheck TestGetXWithRows.tla	Types: {}
+3807	0	0	typecheck PolyTooGeneral.tla	Types: {}
+3817	0	0	typecheck PrintTypes.tla	Types: {"a":"Str","b":"Bool","c":"Int","d":"Set(Str)","e":"Seq(Str)","f":"{x:Str,y:Str}"}
+3827	0	0	typecheck CommentedTypeAnnotation.tla	Types: {}
+3841	0	0	typecheck ConstantOperator.tla	Types: {}
+3854	0	0	typecheck ConstantOperatorImpl.tla	Types: {}
+3866	0	0	check --out-dir=./test-out-dir --write-intermediate=0 --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+3908	0	0	check --out-dir=./test-out-dir --write-intermediate=true --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+3947	0	0	check --out-dir=./test-out-dir --profiling=true --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+3957	12	12	check --tuning-options=cvc5.smt.logic=QF_UFNIA --out-dir=./test-out-dir --write-intermediate=0 --length=2 --inv=Inv factorization.tla	Backend-specific option ignored on Z3
+3978	0	0	check --out-dir=./test-out-dir --run-dir=./test-run-dir --write-intermediate=true --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4017	12	12	check --tuning-options=cvc5.smt.logic=QF_UFNIA --out-dir=./test-out-dir --write-intermediate=0 --length=2 --inv=Inv --run-dir=./test-run-dir factorization.tla	Backend-specific option ignored on Z3
+4041	0	0	check --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4055	255	255	check --config-file=.apalache.cfg --length=0 Counter.tla	Ridge: Configuration error: legacy .cfg file
+4066	0	0	check --config-file=cli-config.json --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4078	0	0	check --config-file=cli-config.json --run-dir=./configured-run-dir --length=0 Counter.tla	Depth 0 · 2 cells · 0 guards
+4107	255	255	check --length=0 Counter.tla	Ridge: Configuration error: unexpected feature invalid-feature
+4118	255	255	check --length=0 Counter.tla	Ridge: Configuration error: unsupported key invalid
+4210	0	0	parse --output=output.tla module-lookup/subdir/Including.tla

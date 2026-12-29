@@ -1,0 +1,55 @@
+namespace ridge
+
+// VMT-LIB uses a pair of constants per variable and a :next attribute.
+// Restrict output to exact scalar SMT translations, without bounded frames.
+fn vmt(t:Task,types:str)->str fails {Problem} {
+    if t.temporal || actionProperty(t,t.init) || actionProperty(t,t.prop) {fail Problem {why:"Unsupported expression: VMT requires state predicates"}}
+    let result="; Ridge scalar transition system\n"
+    for v in t.vars {
+        let sort=if types.contains("\"$v\":\"Int\"") {"Int"} else if types.contains("\"$v\":\"Bool\"") {"Bool"} else {fail Problem {why:"Unsupported expression: VMT sort for $v"}}
+        result.push("(declare-fun v_${v}_0 () $sort)\n(declare-fun v_${v}_1 () $sort)\n")
+        result.push("(define-fun ridge_bind_$v () $sort (! v_${v}_0 :next v_${v}_1))\n")
+    }
+    let init=t.smt(t.init,0,180) ?? fail Problem {why:"Unsupported expression: VMT initial predicate"}
+    let step=t.smt(t.step,0,180) ?? fail Problem {why:"Unsupported expression: VMT transition"}
+    result.push("(define-fun ridge_init () Bool (! $init :init true))\n")
+    result.push("(define-fun ridge_trans () Bool (! $step :trans true))\n")
+    let props=t.nodes[t.prop].xs.clone()
+    for i in 0..props.len() {
+        let prop=t.smt(props[i],0,180) ?? fail Problem {why:"Unsupported expression: VMT property"}
+        result.push("(define-fun ridge_inv_$i () Bool (! $prop :invar-property $i))\n")
+    }
+    result
+}
+
+fn traceArgs(a:Vec<str>)->Options fails {Problem} {
+    let extra:Vec<str>=["check"]
+    let params=Vec.new<str>()
+    let trace=""
+    let names=""
+    for j in 1..a.len() {
+        let arg=a[j].clone()
+        if arg.starts_with("--trace=") {trace=arg[8..arg.len()].clone()}
+        else if arg.starts_with("--expressions=") {names=arg[14..arg.len()].clone()}
+        else if arg.starts_with("--out-dir=") || arg.starts_with("--output=") {extra.push(arg.clone())}
+        else if arg.starts_with("-") {fail Problem {why:"Input error: unknown tracee option $arg"}}
+        else {params.push(arg.clone())}
+    }
+    if params.len()==3 && trace=="" && names=="" {trace=params[1].clone();names=params[2].clone()}
+    else if params.len()!=1 || trace=="" || names=="" {fail Problem {why:"Input error: tracee Module.tla trace.itf.json Name,Other"}}
+    extra.push(params[0].clone())
+    let o=arguments(extra)?
+    o.cmd="tracee";o.prop=names;o.trace=trace
+    o
+}
+
+fn writeResult(o:Options,name:str,content:str) needs {std.sys.Stdio,std.sys.Fs} fails {Problem,std.sys.IoError} {
+    let path=o.output.clone()
+    if path=="" {
+        std.sys.Fs.make_dir_all(o.dir)?
+        path="${o.dir}/$name"
+    }
+    if std.sys.Fs.exists(path)? {fail Problem {why:"Output already exists at $path"}}
+    std.sys.write_text(path,content)?
+    std.sys.Stdio.write_out("Generated $path\n")?
+}

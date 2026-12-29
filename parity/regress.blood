@@ -1,0 +1,35 @@
+namespace parity
+
+// A sampled search may establish existence, never absence. Exercise both
+// outcomes against a fresh executable, including the trace file contract.
+fn regress(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
+    let failures=0u64
+    for entry in ["Generated Empty unknown","Generated NonEmpty 0","Sampled InRange 1","Sampled Zero 1"] {
+        let parts=entry.split(" ")
+        let name=parts[0].clone()
+        let prop=parts[1].clone()
+        let want=parts[2].clone()
+        let dir="$base/$name-$prop"
+        std.sys.Fs.make_dir_all(dir)?
+        let result=child(dir,[bin.clone(),"check","--length=1","--inv=$prop","--out-dir=out","$root/corpus/$name.tla"],"check")?
+        let path="$dir/out/violation.itf.json"
+        let valid=false
+        if want=="unknown" {
+            valid=result.status==(.Code {code:1}) && result.stderr.contains("Inconclusive") && !std.sys.Fs.exists(path)?
+        } else if result.status==(.Code {code:12}) && std.sys.Fs.exists(path)? {
+            let raw=std.sys.Fs.read_text(path)?
+            let states=std.json.Cursor.new(raw).field("states")?
+            let n=0u64
+            loop {
+                let .Some(_)=states.next_elem()? else {break}
+                n+=1
+            }
+            if name=="Sampled" && prop=="InRange" {let list=std.json.Cursor.new(raw).field("states")?;let _=list.next_elem()?;let .Some(last)=list.next_elem()? else {return 1};let num=last.field("r")?.field("n")?.field("#bigint")?.as_str()?;if (std.num.parse_u64(num) ?? 0)<2 {return 1}}
+            valid=n==(std.num.parse_u64(want) ?? 99)+1 && raw==std.sys.Fs.read_text("$dir/out/violation1.itf.json")?
+        }
+        if !valid {failures+=1}
+        std.sys.Stdio.write_out("$name\t$prop\t$want\t$valid\n")?
+    }
+    if failures==0 {0} else {1}
+}

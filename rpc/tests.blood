@@ -1,0 +1,67 @@
+namespace ridge_rpc
+
+test "default protobuf command is parse and aux modules retain order" {
+    let w=proto.Writer.new()
+    w.string(2,"module")
+    w.string(3,"a")
+    w.string(3,"b")
+    let data=w.finish()
+    let req=decode(data.view_of(),true)?
+    assert req.cmd==0 && req.cfg=="module" && req.sources==["a","b"]
+}
+test "only safe module names are used as filenames" {
+    assert moduleName("---- MODULE Jobs ----\n====")?=="Jobs"
+    let rejected=try {let _=moduleName("---- MODULE ../Jobs ----")?;false} catch {Fault {..}=>true}
+    assert rejected
+}
+test "rollback does not mutate prior symbolic choices" {
+    let s=Session {model:Spec {}}
+    let state=s.states[0].clone()
+    state.path.choices.push(1)
+    let id=s.save(move state)
+    assert id==1 && s.states[0].path.choices.is_empty()
+    assert s.states[id].path.choices==[1]
+}
+test "state filters accept ITF integers and reject injected SMT terms" {
+    assert literal(std.json.Cursor.new("{\"#bigint\":\"-17\"}"))?=="-17"
+    let rejected=try {let _=literal(std.json.Cursor.new("{\"#bigint\":\"1) (assert false\"}"))?;false} catch {Fault {..}=>true,_=>?}
+    assert rejected
+}
+
+fn sample()->str {
+    "---- MODULE Count ----\nEXTENDS Integers\nVARIABLE\n  \\* @type: Int;\n  x\nInit == x = 1\nNext == x' = x - 1\nInv == x >= 0\n====\n"
+}
+
+test "Shai parses supplied content and reports a real failing check" {
+    provide {std.sys.Host} {
+        let cfg="{\"source\":{\"kind\":\"string\",\"content\":${std.json.encode(sample())}},\"checker\":{\"inv\":[\"Inv\"],\"length\":2}}"
+        let ir=runCommand(Call {cfg:cfg.clone()},false)?
+        assert ir.contains("ApalacheIR")
+        let detail=try {runCommand(Call {cmd:1,cfg},false)?} catch {Fault {message}=>message,_=>?}
+        assert detail.contains("#bigint") && detail.contains("-1")
+    }
+}
+
+test "JSON-RPC health, errors and disposal preserve typed request ids" {
+    provide {std.sys.Host} {
+        let db=Sessions {}
+        let health=explore("{\"jsonrpc\":\"2.0\",\"method\":\"health\",\"id\":\"1\"}",mut db)
+        assert health.contains("\"status\":\"OK\"") && health.contains("\"id\":\"1\"")
+        let invalid=explore("bad",mut db)
+        assert invalid.contains("-32700")
+        db.live.insert("test",Session {model:Spec {sources:[sample()],inv:["Inv"]}})
+        let req=jsonrpc.Request {id:.Int {value:1},method:"applyInOrder",params:.Some("{\"sessionId\":\"test\",\"calls\":[{\"method\":\"assumeTransition\",\"params\":{\"transitionId\":0}},{\"method\":\"nextStep\",\"params\":{}},{\"method\":\"checkInvariant\",\"params\":{\"invariantId\":0}}]}")}
+        let result=action(mut db,req)?
+        assert result.contains("SATISFIED")
+        let _=action(mut db,jsonrpc.Request {id:.Null,method:"disposeSpec",params:.Some("{\"sessionId\":\"test\"}")})?
+        assert !db.live.contains("test")
+    }
+}
+test "Shai checks temporal properties over a real loop" {
+    provide {std.sys.Host} {
+        let source=sample().replace("x - 1","x").replace("====","Progress == <> (x = 0)\n====")
+        let cfg="{\"source\":{\"kind\":\"string\",\"content\":${std.json.encode(source)}},\"checker\":{\"temporal\":[\"Progress\"],\"length\":2}}"
+        let detail=try {runCommand(Call {cmd:1,cfg},false)?} catch {Fault {message}=>message,_=>?}
+        assert detail.contains("#bigint") && detail.contains("states")
+    }
+}

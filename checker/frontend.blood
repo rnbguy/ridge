@@ -1,0 +1,347 @@
+namespace ridge
+
+fn Tree.signatureLine(t:Tree,k:u64)->str fails {NotFound} {
+    let source=k
+    for _ in 0..32 {
+        let ref=t.child(source,"originalOperator")
+        if ref==0 {break}
+        let origin=t.refs.get(t.value(t.first(ref),"UID"))?
+        if origin==source || t.value(t.child(origin,"location"),"filename")!=t.value(1,"RootModule") {break}
+        source=origin
+    }
+    t.line(source)
+}
+fn Tree.line(t:Tree,k:u64)->str {
+    t.value(t.child(t.child(k,"location"),"line"),"begin")
+}
+fn Tree.defn(t:Tree,name:str)->u64 fails { Problem, NotFound } {
+    let candidate:u64=0
+    for uid in t.refs.keys_view() {
+        let k=t.refs.get(uid)?
+        if t.nodes[k].tag=="UserDefinedOpKind" && t.value(k,"uniquename")==name {
+            if t.value(t.child(k,"location"),"filename")==t.value(1,"RootModule") { return k }
+            if candidate!=0 { fail Problem { why: "Ambiguous definition $name" } }
+            candidate=k
+        }
+    }
+    if candidate==0 { fail Problem { why: "Unknown operator $name" } }
+    candidate
+}
+fn code(name:str)->str {
+    match name {
+        "\\land" | "$$ConjList" => "AND", "\\lor" | "$$DisjList"=>"OR",
+        "\\lnot" | "~"=>"NOT", "=>"=>"IMPLIES", "\\equiv"=>"EQUIV",
+        "="=>"EQ","/="=>"NE","\\geq"=>"GE","\\leq"=>"LE","<"=>"LT",">"=>"GT",
+        "/"=>"REAL_DIV","ENABLED"=>"ENABLED",
+        "+"=>"PLUS","-"=>"MINUS","*"=>"MULT","%"=>"MOD",".."=>"INT_RANGE",
+        "$$Tuple"=>"TUPLE","$$Seq"=>"TUPLE","$$Pair"=>"PAIR",
+        "$$SetEnumerate"=>"SET_ENUM","\\union"=>"SET_UNION2","\\"=>"SET_MINUS",
+        "\\intersect"=>"SET_INTERSECT","\\subseteq"=>"SET_SUBSET_EQ",
+        "\\in"=>"SET_IN","\\notin"=>"SET_NOT_IN","UNION"=>"SET_FLATTEN","SUBSET"=>"SET_POWERSET",
+        "$$BoundedForall"=>"FORALL3","$$BoundedExists"=>"EXISTS3",
+        "$$FcnApply" | "$$RcdSelect"=>"FUN_APP","$$FcnConstructor"=>"FUN_CTOR",
+        "$$RcdConstructor"=>"RECORD","$$Except"=>"EXCEPT",
+        "$$SetOfRcds"=>"RECORD_SET","$$SetOfFcns"=>"FUN_SET",
+        "$$SetOfAll"=>"SET_MAP","$$SubsetOf"=>"SET_FILTER",
+        "$$IfThenElse"=>"IF","'"=>"PRIME","$$SquareAct"=>"STUTTER",
+        "$$AngleAct"=>"NO_STUTTER","[]"=>"GLOBALLY","<>"=>"EVENTUALLY",
+        "$$CartesianProd"=>"Product",
+        "$$BoundedChoose"=>"Choose","$$UnboundedChoose"=>"ChooseAny","$$RecursiveFcnSpec"=>"RecursiveFun",
+        "-."=>"Negate","^"=>"Power","\\div"=>"Divide","$$Case"=>"Case",
+        "$$WF"=>"WeakFair","$$SF"=>"StrongFair","$$NonRecursiveFcnSpec"=>"FUN_CTOR",
+        "__ApalacheSeqCapacity"=>"Len","__ApalacheFoldSet"=>"ApaFoldSet","__ApalacheFoldSeq"=>"ApaFoldSeqLeft","__ApalacheMkSeq"=>"MkSeq",
+        ":="=>"EQ","Repeat"|"Gen"|"STRING"|"MapThenFoldSet"|"ApaFoldSet"|"TLCGet"|"TLCSet"|"IsFiniteSet"|"Seq"|"TRUE"|"FALSE"|"DOMAIN"|"UNCHANGED"|"Variant"|"VariantTag"|"VariantFilter"|"VariantGetUnsafe"|"VariantGetOrElse"|"MkSeq"|"FunAsSeq"|"ApaFoldSeqLeft"|"SelectSeq"|"Len"|"Head"|"Tail"|"Append"|"SubSeq"|"Cardinality"=>name.clone(),
+        "\\o"=>"Concat", "BOOLEAN"=>"BOOLEAN",
+        _=>""
+    }
+}
+fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { Problem, NotFound } {
+    if fuel==0 { fail Problem { why:"Cyclic or too deep" } }
+    let tag=t.nodes[id].tag.clone()
+    if tag=="NumeralNode" { return ir.put("Int",t.value(id,"IntValue"),[]) }
+    if tag=="StringNode" { return ir.put("Str",t.value(id,"StringValue"),[]) }
+    if tag=="LabelNode" || tag=="AssumeDef" {return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)?}
+    if tag=="LetInNode" { return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)? }
+    if tag=="SubstInNode" {
+        let scope=env.clone()
+        for sub in t.nodes[t.child(id,"substs")].kids {
+            let from=t.refs.get(t.value(t.first(sub),"UID"))?
+            let to=t.nodes[sub].kids[1]
+            scope.insert(from,t.lower(mut ir,to,env,fuel-1)?)
+        }
+        return t.lower(mut ir,t.first(t.child(id,"body")),scope,fuel-1)?
+    }
+    if tag=="AtNode" {
+        let children=t.nodes[id].kids.clone()
+        let obj=t.lower(mut ir,children[children.len()-2],env,fuel-1)?
+        let path=t.lower(mut ir,children[children.len()-1],env,fuel-1)?
+        let keys=ir.cells[path].xs.clone()
+        for key in keys { obj=ir.put("FUN_APP","",[obj,key]) }
+        return obj
+    }
+    if tag=="OpArgNode" {
+        let fun=t.refs.get(t.value(t.first(t.child(id,"argument")),"UID"))?
+        if env.lookup(fun) is .Some(actual) && ir.cells[actual].op=="Closure" {return actual}
+        if t.nodes[fun].tag=="FormalParamNode" {
+            let count=std.num.parse_u64(t.value(fun,"arity")) ?? fail Problem {why:"Unknown operator arity"}
+            let formals=Vec.new<str>()
+            let params=Vec.new<u64>()
+            for j in 0..count {
+                let key="arg${fun}_$j"
+                formals.push(key.clone())
+                params.push(ir.put("Bound",key,[]))
+            }
+            let value=ir.put("ParamCall","$fun",move params)
+            return ir.put("Closure",std.text.join(formals,":"),[value])
+        }
+        let ps=t.child(fun,"params")
+        let labels=Vec.new<str>()
+        for param in t.nodes[ps].kids {
+            let uid=t.refs.get(t.value(t.first(param),"UID"))?
+            labels.push("$uid")
+        }
+        let builtin=code(t.value(fun,"uniquename"))
+        if builtin!="" {
+            let params=Vec.new<u64>()
+            for label in labels {params.push(ir.put("Bound",label,[]))}
+            let value=ir.put(builtin,"",move params)
+            return ir.put("Closure",std.text.join(labels,":"),[value])
+        }
+        let body=t.lower(mut ir,t.first(t.child(fun,"body")),env,fuel-1)?
+        return ir.put("Closure",std.text.join(labels,":"),[body])
+    }
+    if tag!="OpApplNode" { fail Problem { why:"Unsupported SANY node $tag" } }
+    let k=t.op(id)?
+    if env.lookup(k) is .Some(v) {
+        let binding=ir.cells[v].clone()
+        if binding.op!="Recur" && binding.op!="Closure" { return v }
+        let args=Vec.new<u64>()
+        for y in t.nodes[t.child(id,"operands")].kids {args.push(t.lower(mut ir,y,env,fuel-1)?)}
+        if binding.op=="Recur" {return ir.put("SelfCall",binding.text,move args)}
+        let labels=binding.text.split(":")
+        if labels.len()!=args.len() {fail Problem {why:"Operator arity mismatch"}}
+        let local=Map.new<str,u64>()
+        for j in 0..labels.len() {local.insert(labels[j].clone(),args[j])}
+        return ir.substitute(binding.xs[0],local,fuel-1)?
+    }
+    let name=t.value(k,"uniquename")
+    let kind=t.nodes[k].tag.clone()
+    if kind=="AssumeDef" {
+        for child in t.nodes[k].kids {
+            if t.nodes[child].tag=="OpApplNode" {return t.lower(mut ir,child,env,fuel-1)?}
+        }
+        fail Problem {why:"Unsupported assumption body"}
+    }
+    if kind=="OpDeclNode" && t.value(k,"arity")!="0" && t.child(id,"operands")!=0 {
+        let args=Vec.new<u64>()
+        for y in t.nodes[t.child(id,"operands")].kids {args.push(t.lower(mut ir,y,env,fuel-1)?)}
+        return ir.put("ConstCall",name,move args)
+    }
+    if kind=="OpDeclNode" { return ir.put("Var",name,[]) }
+    if kind=="FormalParamNode" {
+        if t.value(k,"arity")=="0" {return ir.put("Bound","$k",[])}
+        let params=Vec.new<u64>()
+        for y in t.nodes[t.child(id,"operands")].kids {params.push(t.lower(mut ir,y,env,fuel-1)?)}
+        return ir.put("ParamCall","$k",move params)
+    }
+    if name=="Int" || name=="Nat" {return ir.put("Universe",name,[])}
+    let op=code(name)
+    if name.ends_with("!FunAsSeq") && t.child(k,"originalOperator")!=0 {
+        let origin=t.refs.get(t.value(t.first(t.child(k,"originalOperator")),"UID"))?
+        if t.value(t.child(origin,"location"),"filename")=="Apalache" {op="FunAsSeq"}
+    }
+    if name=="@@" && t.value(t.child(k,"location"),"filename")=="TLC" {op="Override"}
+    let args=t.child(id,"operands")
+    if op=="Case" {
+        let pairs=t.nodes[args].kids.clone()
+        let guards=Vec.new<u64>()
+        let withoutDefault=true
+        let boolean=true
+        let result=ir.put("Undefined","",[])
+        for j in 0..pairs.len() {
+            let pair=t.nodes[t.child(pairs[pairs.len()-1-j],"operands")].kids.clone()
+            if pair.is_empty() {fail Problem {why:"Empty CASE"}}
+            let val=t.lower(mut ir,pair[pair.len()-1],env,fuel-1)?
+            if pair.len()==1 || t.nodes[pair[0]].tag!="OpApplNode" && t.nodes[pair[0]].tag!="LetInNode" { withoutDefault=false;result=val }
+            else {
+                let cond=t.lower(mut ir,pair[0],env,fuel-1)?
+                let tag=ir.cells[val].op.clone()
+                let predicates:Vec<str> = ["EQ","NE","LT","LE","GE","GT","TRUE","FALSE","AND","OR","NOT","SET_IN","SET_NOT_IN","UNCHANGED"]
+                if !predicates.contains(tag) {boolean=false}
+                guards.push(ir.put("AND","",[cond,val]))
+                let values:Vec<str> = ["Int","Str","TUPLE","RECORD","FUN_CTOR","SET_ENUM","PLUS","MINUS","MULT"]
+                if j==0 && values.contains(tag) {result=val;continue}
+                result=ir.put("IF","",[cond,val,result])
+            }
+        }
+        if withoutDefault && boolean {
+            let ordered=Vec.new<u64>()
+            for i in 0..guards.len() {ordered.push(guards[guards.len()-1-i])}
+            return ir.put("OR","",move ordered)
+        }
+        return result
+    }
+    let xs=Vec.new<u64>()
+    for y in t.nodes[args].kids { xs.push(t.lower(mut ir,y,env,fuel-1)?) }
+    if op=="" {
+        let ps=t.child(k,"params")
+        if kind!="UserDefinedOpKind" || t.nodes[ps].kids.len()!=xs.len() { fail Problem { why:"Unknown operator $name" } }
+        let scope=env.clone()
+        for i in 0..xs.len() {
+            let ref=t.first(t.nodes[ps].kids[i])
+            scope.insert(t.refs.get(t.value(ref,"UID"))?,xs[i])
+        }
+        scope.insert(k,ir.put("Recur","$k",[]))
+        let body=t.lower(mut ir,t.first(t.child(k,"body")),scope,fuel-1)?
+        if hasSelf(ir,body,"$k",180) {
+            // Lower with fresh formals so recursive calls rebind their arguments.
+            let labels=Vec.new<str>()
+            labels.push("$k")
+            for param in t.nodes[ps].kids {
+                let formal=t.refs.get(t.value(t.first(param),"UID"))?
+                let label="rec$formal"
+                labels.push(label.clone())
+                scope.insert(formal,ir.put("Bound",label,[]))
+            }
+            let args=xs.clone()
+            args.push(t.lower(mut ir,t.first(t.child(k,"body")),scope,fuel-1)?)
+            body=ir.put("RecOp",std.text.join(labels,":"),move args)
+        }
+        // Inlining drops the formal parameter constraints of an annotated callee.
+        if ir.checking && !xs.is_empty() && t.value(t.child(k,"location"),"filename")==t.value(1,"RootModule") {
+            xs.push(body)
+            return ir.put("CallSite",t.signatureLine(k)?,move xs)
+        }
+        return body
+    }
+    if op=="MapThenFoldSet" && !ir.checking {return ir.mapFold(xs)?}
+    if op=="Repeat" {
+        if xs.len()!=3 || ir.cells[xs[0]].op!="Closure" || ir.cells[xs[1]].op!="Int" {
+            fail Problem {why:"Repeat requires an integer literal"}
+        }
+        let count=std.num.parse_u64(ir.cells[xs[1]].text) ?? fail Problem {why:"Invalid Repeat count"}
+        if count>128 {fail Problem {why:"Repeat budget exceeded"}}
+        let closure=ir.cells[xs[0]].clone()
+        let args=closure.text.split(":")
+        if args.len()!=2 {fail Problem {why:"Repeat expects binary operator"}}
+        let value=xs[2]
+        for j in 0..count {
+            let local=Map.new<str,u64>()
+            local.insert(args[0].clone(),value)
+            local.insert(args[1].clone(),ir.num(j.to_i64()+1))
+            value=ir.substitute(closure.xs[0],local,160)?
+        }
+        return value
+    }
+    if op=="UNCHANGED" && xs.len()==1 {
+        let terms=Vec.new<u64>()
+        ir.flattenTuple(xs[0],mut terms)
+        let predicates=Vec.new<u64>()
+        for term in terms {
+            if ir.cells[term].op=="Var" {predicates.push(ir.put("UNCHANGED","",[term]))}
+            else {
+                let primed=ir.put("PRIME","",[term])
+                predicates.push(ir.put("EQ","",[term,primed]))
+            }
+        }
+        return ir.put("AND","",move predicates)
+    }
+    if op=="RECORD" || op=="RECORD_SET" || op=="EXCEPT" {
+        let flat=Vec.new<u64>()
+        for z in xs {
+            if ir.cells[z].op=="PAIR" { for a in ir.cells[z].xs { flat.push(a) } }
+            else { flat.push(z) }
+        }
+        if op=="EXCEPT" {
+            if flat.len()<3 || flat.len()%2==0 {fail Problem {why:"Malformed EXCEPT"}}
+            let current=flat[0]
+            // All RHS expressions (including @) refer to the original input.
+            for j in 0..(flat.len()/2) {
+                let keys=ir.cells[flat[2*j+1]].xs.clone()
+                if keys.is_empty() {fail Problem {why:"Empty EXCEPT path"}}
+                let parents:Vec<u64>=[current]
+                for i in 1..keys.len() {
+                    parents.push(ir.put("FUN_APP","",[parents[i-1],keys[i-1]]))
+                }
+                let result=flat[2*j+2]
+                for i in 0..keys.len() {
+                    let pos=keys.len()-1-i
+                    let path=ir.put("TUPLE","",[keys[pos]])
+                    result=ir.put("EXCEPT","",[parents[pos],path,result])
+                }
+                current=result
+            }
+            return current
+        }
+        return ir.put(op,"",move flat)
+    }
+    let bounds=t.child(id,"boundSymbols")
+    if bounds!=0 {
+        if xs.len()!=1 { fail Problem { why:"Invalid binder" } }
+        let body=xs[0]
+        let bs=t.nodes[bounds].kids.clone()
+        let domains=Vec.new<u64>()
+        let keys=Vec.new<str>()
+        if op=="FUN_CTOR" || op=="RecursiveFun" || op=="SET_MAP" {
+            for b in bs {
+                if t.nodes[b].tag=="unbound" {continue}
+                let parts=t.nodes[b].kids.clone()
+                let dom=t.lower(mut ir,parts[parts.len()-1],env,fuel-1)?
+                let nested=Vec.new<str>()
+                for part in parts {
+                    if t.nodes[part].tag=="FormalParamNodeRef" {
+                        let key=t.refs.get(t.value(part,"UID"))?
+                        if t.child(b,"tuple")!=0 {nested.push("$key")} else {keys.push("$key");domains.push(dom)}
+                    }
+                }
+                if !nested.is_empty() {keys.push(std.text.join(nested,"|"));domains.push(dom)}
+            }
+            if keys.len()>1 {
+                let product=ir.put("Product","",move domains)
+                let value=ir.put(if op=="SET_MAP" {op} else {"FUN_CTOR"},std.text.join(keys,":"),[product,body])
+                if op!="RecursiveFun" {return value}
+                let key=t.refs.get(t.value(t.first(bs[0]),"UID"))?
+                return ir.put(op,"$key",[value])
+            }
+        }
+        for j in 0..bs.len() {
+            let b=bs[bs.len()-1-j]
+            let parts=t.nodes[b].kids.clone()
+            if t.nodes[b].tag=="unbound" {
+                let selfKey=t.refs.get(t.value(parts[0],"UID"))?
+                body=ir.put(op,"$selfKey",[body])
+                continue
+            }
+            if parts.len()<2 {fail Problem {why:"Invalid bound"}}
+            let dom=t.lower(mut ir,parts[parts.len()-1],env,fuel-1)?
+            if t.child(b,"tuple")!=0 {
+                let keys=Vec.new<str>()
+                for part in parts {
+                    if t.nodes[part].tag=="FormalParamNodeRef" {
+                        let key=t.refs.get(t.value(part,"UID"))?
+                        keys.push("$key")
+                    }
+                }
+                body=ir.put(op,std.text.join(keys,":"),[dom,body])
+                continue
+            }
+            for r in 1..parts.len() {
+                let key=t.refs.get(t.value(parts[parts.len()-1-r],"UID"))?
+                if op=="SET_FILTER" && ir.cells[dom].op=="Universe" {
+                    dom=ir.finiteDomain(dom,body,"$key")
+                }
+                body=ir.put(if op=="RecursiveFun" {"FUN_CTOR"} else {op},"$key",[dom,body])
+            }
+        }
+        return body
+    }
+    ir.put(op,"",move xs)
+}
+
+
+fn hasSelf(p:Pool,k:u64,key:str,fuel:u64)->bool {
+    if fuel==0 {return false}
+    if p.cells[k].op=="SelfCall" && p.cells[k].text==key {return true}
+    for y in p.cells[k].xs {if hasSelf(p,y,key,fuel-1) {return true}}
+    false
+}

@@ -1,0 +1,29 @@
+namespace qtla
+
+// Keep the names of record fields consistent with emit(). Both checkers
+// consume this same module. The comments carry the state types for Ridge.
+priv fn annotation(m:qir.Module,id:qir.TypeId,fuel:u64)->str fails {qir.Error} {
+    if id.index>=m.types.len() || fuel==0 {fail qir.Error {msg:"Invalid state variable type"}}
+    match m.types[id.index] {
+        .Int=>"Int",
+        .Str=>"Str",
+        .Bool=>"Bool",
+        .Set {element}=>"Set(${annotation(m,element,fuel-1)?})",
+        .Record {fields,tail}=>{
+            if !tail.is_none() {fail qir.Error {msg:"State records must have closed types."}}
+            let parts=Vec.new<str>()
+            for field in fields {
+                let key=name(field.label)?
+                let ty=annotation(m,field.ty,fuel-1)?
+                parts.push("$key: $ty")
+            }
+            "{${std.text.join(parts,", ")}}"
+        },
+        _=>fail qir.Error {msg:"Expected a concrete first-order state type."}
+    }
+}
+test "state type annotations survive nested collections" {
+    let v=qir.TypeId { index:0 }
+    let m=qir.Module { name:"sample", types:[.Int,.Set {element:v}], nodes:[], symbols:[], variables:[], definitions:[] }
+    assert annotation(m,qir.TypeId {index:1},32)?=="Set(Int)"
+}

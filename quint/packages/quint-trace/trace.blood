@@ -1,0 +1,124 @@
+namespace qtrace
+priv struct Err { msg: str }
+
+priv fn field(v: std.json.Value, key: str) -> std.json.Value {
+    v.get(key) ?? std.json.Value.Null
+}
+priv fn txt(v: std.json.Value, key: str) -> str {
+    field(v,key).as_str() ?? ""
+}
+priv fn item(v: std.json.Value, i: u64) -> std.json.Value {
+    v.at(i) ?? std.json.Value.Null
+}
+
+@derive(std.Json)
+priv struct Report {
+    title: str, kind: str, stats: str, text: str, states: Vec<str>
+}
+
+priv fn original(key: str) -> str fails { Err } {
+    if !key.starts_with("q_") || key.len() <= 2 { fail Err { msg: "Unexpected field" } }
+    key[2..key.len()].clone()
+}
+
+priv fn value(v: std.json.Value) -> str fails { Err } {
+    if v is .Object { keys, values } {
+        let pairs: Vec<str> = []
+        for i in 0..keys.len() {
+            pairs.push("${original(keys.get(i))?}: ${value(values.get(i))?}")
+        }
+        return "{ ${std.text.join(pairs,", ")} }"
+    }
+    if v is .List { items } {
+        let xs: Vec<str> = []
+        for i in 0..items.len() { xs.push(value(items.get(i))?) }
+        return "Set(${std.text.join(xs,", ")})"
+    }
+    if v.is_str() || v.is_bool() || v.is_number() { return v.encode() }
+    fail Err { msg: "Unsupported trace value" }
+}
+
+priv fn trace(raw: str) -> Vec<str> fails { Err } {
+    let root = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let vars = field(root,"vars")
+    let states = field(field(root,"counterexample"),"state")
+    let lines: Vec<str> = []
+    if vars.len() == 0 { fail Err { msg: "No variables" } }
+    for i in 0..states.len() {
+        let pair = item(states,i)
+        if (item(pair,0).as_u64() ?? 0) != i+1 { fail Err { msg: "Unexpected state order" } }
+        let obj = item(pair,1)
+        let pairs: Vec<str> = []
+        for j in 0..vars.len() {
+            let key = item(vars,j).as_str() ?? ""
+            let val = value(field(obj,key))?
+            pairs.push("${original(key)?}: $val")
+        }
+        lines.push("[State $i] { ${std.text.join(pairs,", ")} }")
+    }
+    lines
+}
+
+priv fn stats(log: str) -> str {
+    for line in log.lines() {
+        if line.contains(" states generated, ") && line.contains(" distinct states found") {
+            let parts = line.split(" states generated, ")
+            let count = parts[1].split(" distinct states found")
+            return "${count[0]} distinct · ${parts[0]} generated"
+        }
+    }
+    ""
+}
+
+priv fn reason(log: str) -> str {
+    if log.contains("division by zero") || log.contains("divide by zero") { return "Division by zero. Check the divisor in the Quint expression." }
+    if log.contains("OutOfMemory") || log.contains("heap space") || log.contains("enough memory") { return "The checker ran out of memory. Reduce the model bounds." }
+    if log.contains("not completely specified") || log.contains("not assigned") || log.contains("not completely defined") { return "Assign every state variable in init and in every branch of step." }
+    if log.contains("boolean") || log.contains("Boolean") { return "Expected a Boolean expression. Check the invariant and action guards." }
+    if log.contains("overflow") || log.contains("too large") { return "A value exceeded the supported integer range." }
+    if log.contains("no states satisfying") || log.contains("no initial states") { return "No initial state satisfies init." }
+    "Could not evaluate this model. Check the supported Quint subset in Guide."
+}
+
+pub fn report(req: std.json.Value) -> str {
+    let inv = txt(req,"inv")
+    let log = txt(req,"log")
+    let code = field(req,"code")
+    let dead = field(req,"dead").as_bool() ?? false
+    let ok = txt(req,"error") == ""
+    let r = Report { title: "Check failed", kind: "bad", stats: stats(log), text: "", states: [] }
+    if code.is_null() {
+        r.title = "Stopped"
+        r.kind = ""
+        r.text = "[stopped] Verification did not finish."
+    } else if ok && code.as_i64() == .Some(0) && log.contains("No error has been found") {
+        let checks: Vec<str> = []
+        if inv != "" { checks.push("Invariant $inv") }
+        if dead { checks.push("Deadlocks") }
+        r.kind = "ok"
+        r.title = if checks.is_empty() { "Exploration complete" } else { "No violation found" }
+        let info = if checks.is_empty() { "No invariant or deadlock check selected." } else { "Checked: ${std.text.join(checks," · ")}" }
+        r.text = "[ok] ${r.title}\n\n$info"
+    } else {
+        let failed = code.as_i64() == .Some(12) && inv != "" && log.contains("Invariant q_$inv is violated")
+        let stuck = code.as_i64() == .Some(11) && dead && log.contains("Deadlock reached")
+        if ok && (failed || stuck) {
+            r.title = if failed { "Invariant violated" } else { "Deadlock" }
+            r.states = trace(txt(req,"trace")) ?? []
+            let summary = if failed { "Invariant $inv is false" } else { "No step is enabled" }
+            let detail = if r.states.is_empty() { "\n\nThe state trace could not be decoded." } else { " in state ${r.states.len()-1}\n\n${std.text.join(r.states,"\n")}" }
+            r.text = "[violation] $summary$detail"
+        } else {
+            r.text = "[failure] ${reason(log)}"
+        }
+    }
+    std.json.encode(r)
+}
+test "decode identifiers only" {
+    assert original("q_q_name")? == "q_name"
+    assert value(std.json.Value.Str { value: "q_name" })? == "\"q_name\""
+}
+
+test "quint values" {
+    assert value(std.json.Value.parse(r#"{"q_tags":[1,2],"q_ready":true}"#)?)? == "{ tags: Set(1, 2), ready: true }"
+}

@@ -1,0 +1,179 @@
+namespace ridge
+
+// Integer existential witnesses in positive transition positions become
+// fresh SMT constants. This fragment supports records and monotone sets.
+// Set equality and cardinality use extensional comparisons.
+fn supportsTerms(t:Task)->bool {
+    let found=false
+    let safe:Vec<str>=["Cardinality","SET_SUBSET_EQ","INT_RANGE","DOMAIN","FUN_SET","FUN_CTOR","SET_MINUS","Product","ApaFoldSet","Closure","EXCEPT","PAIR","Negate","Recur","RecursiveFun","FiniteCases","Choose","SelfCall","RecOp","Int","Str","TRUE","FALSE","Var","Bound","PRIME","AND","OR","NOT","IMPLIES","EQUIV","EQ","NE","PLUS","MINUS","MULT","Power","Divide","MOD","LT","LE","GT","GE","UNCHANGED","EXISTS3","FORALL3","Universe","SET_ENUM","SET_INTERSECT","SET_FILTER","SET_MAP","SET_FLATTEN","SET_POWERSET","SET_UNION2","RECORD","FUN_APP","SET_IN","SET_NOT_IN","TUPLE","IF"]
+    for n in t.nodes {
+        if n.op=="Universe" || (n.op=="FUN_SET" && t.nodes[n.xs[1]].op=="FUN_SET") {found=true}
+        if !safe.contains(n.op) {return false}
+
+    }
+    found
+}
+fn Pool.term(p:Pool,k:u64)->str fails {Problem} {
+    let node=p.cells[k].clone()
+    if node.op=="Sym" {return node.text.clone()}
+    if node.op!="Int" {fail Problem {why:"Expected integer term"}}
+    if node.text.starts_with("-") {return "(- ${node.text[1..node.text.len()]})"}
+    node.text.clone()
+}
+fn Pool.equalTerm(p:Pool,x:u64,y:u64)->str fails {Problem} {
+    if x==y {return "true"}
+    let a=p.cells[x].clone()
+    let b=p.cells[y].clone()
+    if a.op=="Sym" || b.op=="Sym" {return "(= ${p.term(x)?} ${p.term(y)?})"}
+    if a.op!=b.op || a.xs.len()!=b.xs.len() {return "false"}
+    if a.op=="Set" {fail Problem {why:"Extensional equality on symbolic sets"}}
+    if a.op!="Record" && a.op!="TUPLE" && a.op!="Map" && a.op!="Variant" {return "false"}
+    let body="(and true"
+    for j in 0..a.xs.len() {
+        let q=p.equalTerm(a.xs[j],b.xs[j])?
+        if q=="false" {return "false"}
+        body.push(" $q")
+    }
+    body.push(")")
+    body
+}
+fn Encoder.terms(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fails {Problem} {
+    if op=="Cardinality" && m.pool.hasTerm(args[0]) {return m.collection(op,args)?}
+    if args.len()!=2 {return .None}
+    let x=args[0]
+    let y=args[1]
+    if op=="SET_SUBSET_EQ" {return .Some(bools(m.subset(x,y)?))}
+    if op=="EQ" || op=="NE" {
+        let formula=m.same(x,y)?
+        return .Some(bools(if op=="EQ" {formula} else {neg(formula)}))
+    }
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let pred=m.includes(y,x)?
+        return .Some(bools(if op=="SET_IN" {pred} else {neg(pred)}))
+    }
+    if m.pool.cells[x].op!="Sym" && m.pool.cells[y].op!="Sym" {return .None}
+    let symbol=match op {"PLUS"=>"+","MINUS"=>"-","MULT"=>"*","LT"=>"<","GT"=>">","LE"=>"<=","GE"=>">=",_=>return .None}
+    let expr="($symbol ${m.pool.term(x)?} ${m.pool.term(y)?})"
+    if op=="PLUS" || op=="MINUS" || op=="MULT" {
+        return .Some([Alt {v:m.integerTerm(expr)}])
+    }
+    .Some(bools(expr))
+}
+fn Encoder.integerTerm(mut m:Encoder,expr:str)->u64 {
+    if m.level>0 && expr!="" {return m.pool.put("Sym",expr,[])}
+    if m.searching {
+        let local="witness_${m.level}_${m.symbols.len()}"
+        m.symbols.push(local.clone())
+        return m.pool.put("Sym",local,[])
+    }
+    let name="z${m.symbols.len()}"
+    m.symbols.push(name.clone())
+    m.defs.push("(declare-const $name Int)\n")
+    if expr!="" {m.defs.push("(assert (= $name $expr))\n")}
+    m.pool.put("Sym",name,[])
+}
+fn Encoder.materialize(mut m:Encoder,ctx:u64)->Pool needs {Z3} fails {Problem,std.Malformed} {
+    let p=m.pool.clone()
+    if m.symbols.is_empty() {return p}
+    let raw=query(ctx,"(get-value (${std.text.join(m.symbols," ")}))")?
+    let words=raw.replace("(- ","-").replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let vals:Vec<str>=[s.clone() for s in words if s!=""]
+    let i=0u64
+    for cell in mut p.cells {
+        if cell.op!="Sym" {continue}
+        if i+1>=vals.len() || vals[i]!=cell.text {fail Problem {why:"Malformed integer model"}}
+        cell.op="Int"
+        cell.text=vals[i+1].clone()
+        i+=2
+    }
+    p
+}
+fn Encoder.traceWithModel(mut m:Encoder,t:Task,d:u64,raw:str,ctx:u64)->str needs {Z3} fails {Problem,std.Malformed} {
+    if !m.packed && !m.families && m.symbols.is_empty() {return m.trace(t,d,raw)?}
+    let pool=m.materialize(ctx)?
+    if m.packed || m.families {pool.realize(ctx)?}
+    let shell=Encoder {pool}
+    shell.trace(t,d,raw)?
+}
+fn Pool.hasTerm(p:Pool,k:u64)->bool {
+    if p.cells[k].op=="Sym" {return true}
+    for y in p.cells[k].xs {if p.hasTerm(y) {return true}}
+    false
+}
+fn Encoder.termDomain(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let base=if n.op=="SET_MINUS" {t.nodes[n.xs[0]].clone()} else {n.clone()}
+    let v=m.integerTerm("")
+    let name=m.pool.term(v)?
+    let guard=if base.text=="Nat" {"(>= $name 0)"} else {"true"}
+    if n.op=="SET_MINUS" {
+        let excluded=m.values(t,n.xs[1],d,env)?
+        if excluded.len()!=1 || excluded[0].g!="true" {fail Problem {why:"Symbolic exclusion set"}}
+        for item in m.pool.cells[excluded[0].v].xs {
+            guard="(and $guard (distinct $name ${m.pool.term(item)?}))"
+        }
+    }
+    [Alt {v:m.pool.set([v]),g:guard}]
+}
+
+// A finite product needs one constrained term per leaf, without enumerating
+// the Cartesian product of every possible range assignment.
+fn Encoder.functionTerm(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,fuel:u64)->Alt fails {Problem,NotFound} {
+    if fuel==0 || m.symbols.len()>50000 {fail Problem {why:"Function term budget exceeded"}}
+    let n=t.nodes[k].clone()
+    if n.op=="SET_ENUM" {
+        let v=m.integerTerm("")
+        let term=m.pool.term(v)?
+        let pred="false"
+        for item in n.xs {
+            if t.nodes[item].op!="Int" {fail Problem {why:"Expected integer range"}}
+            pred=m.gate("or",pred,"(= $term ${t.nodes[item].text})")
+        }
+        return Alt {v,g:pred}
+    }
+    if n.op!="FUN_SET" {fail Problem {why:"Unsupported nested function range"}}
+    let keys=m.values(t,n.xs[0],d,env)?
+    if keys.len()!=1 || keys[0].g!="true" || m.pool.hasTerm(keys[0].v) {fail Problem {why:"Symbolic function domain"}}
+    let ids=m.pool.cells[keys[0].v].xs.clone()
+    let pairs=Vec.new<u64>()
+    let guard="true"
+    for key in ids {
+        let child=m.functionTerm(t,n.xs[1],d,env,fuel-1)?
+        pairs.push(key);pairs.push(child.v)
+        guard=m.gate("and",guard,child.g)
+    }
+    Alt {v:m.pool.obj("Map",pairs)?,g:guard}
+}
+
+// Use native arithmetic for small concrete operands only. All signed values
+// with at most nine digits have a sum, difference and product that fit i64.
+fn Encoder.wideArithmetic(mut m:Encoder,op:str,args:Vec<u64>)->Option<u64> fails {Problem} {
+    let unary=op=="Negate"
+    if !unary && op!="MULT" && op!="PLUS" && op!="MINUS" && op!="Divide" && op!="MOD" && op!="Power" {return .None}
+    let wide=false
+    for v in args {
+        let c=m.pool.cells[v].clone()
+        if c.op=="Sym" || (c.op=="Int" && c.text.len()>9) {wide=true}
+    }
+    if !wide {return .None}
+    let x=m.pool.term(args[0])?
+    if unary {return .Some(m.integerTerm("(- $x)"))}
+    if op=="Power" {
+        let n=m.pool.int(args[1])?
+        if n<1 || n>63 {fail Problem {why:"Expected a constant exponent in 1..63"}}
+        let product=x.clone()
+        for _ in 1..n {product="(* $product $x)"}
+        return .Some(m.integerTerm(product))
+    }
+    if (op=="Divide" || op=="MOD") && m.pool.int(args[1])?<=0 {fail Problem {why:"Expected a positive constant divisor"}}
+    let y=m.pool.term(args[1])?
+    let symbol=match op {"PLUS"=>"+","MINUS"=>"-","MULT"=>"*","Divide"=>"div",_=>"mod"}
+    .Some(m.integerTerm("($symbol $x $y)"))
+}
+
+test "large squares lower to exact solver integers" {
+    let m=initEncoder()
+    let x=m.pool.num(4000000000)
+    let v=m.wideArithmetic("MULT",[x,x])? ?? fail Problem {why:"Missing wide product"}
+    assert m.pool.cells[v].op=="Sym" && m.defs.contains("(* 4000000000 4000000000)")
+}

@@ -1,0 +1,110 @@
+namespace ridge
+
+// A membership test needs just the candidate. Keep full enumeration for
+// generators and quantifiers where all inhabitants actually matter.
+fn Encoder.member(mut m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let x=m.pool.cells[v].clone()
+    if n.op=="Universe" {
+        if x.op=="Sym" {return if n.text=="Int" {"true"} else {"(>= ${x.text} 0)"}}
+        if x.op!="Int" {return "false"}
+        return if n.text=="Int" || m.pool.int(v)?>=0 {"true"} else {"false"}
+    }
+    if n.op=="SET_FILTER" {
+        let inDomain=m.member(t,v,n.xs[0],d,env)?
+        if inDomain=="false" {return "false"}
+        let local=env.clone()
+        m.pool.bindValue(mut local,n.text,v)?
+        let ok=truth(m.values(t,n.xs[1],d,local)?)?
+        return m.gate("and",inDomain,ok)
+    }
+    if n.op=="SET_POWERSET" {
+        if x.op=="Family" {
+            let ok="true"
+            for a in m.pool.items(v) {
+                let valid=m.member(t,a.v,n.xs[0],d,env)?
+                let part=m.gate("or",neg(a.g),valid)
+                ok=m.gate("and",ok,part)
+            }
+            return ok
+        }
+        if x.op!="Set" {return "false"}
+        let good="true"
+        for a in x.xs {
+            let item=m.member(t,a,n.xs[0],d,env)?
+            good=m.gate("and",good,item)
+        }
+        return good
+    }
+    if n.op=="FUN_SET" {
+        if m.pool.infiniteDomain(v)!="" {return m.infiniteMember(t,v,k,d,env)?}
+        if t.nodes[n.xs[0]].op=="Universe" {return "false"}
+        if x.op!="Map" && x.op!="TUPLE" && x.op!="Seq" {return "false"}
+
+        let keys=m.pool.apply("DOMAIN",[v])?
+        let good="false"
+        for dom in m.values(t,n.xs[0],d,env)? {
+            let eq=m.same(keys,dom.v)?
+            let active=m.gate("and",dom.g,eq)
+            good=m.gate("or",good,active)
+        }
+        if good=="false" {return good}
+        let ids=m.pool.cells[keys].xs.clone()
+        for key in ids {
+            let value=m.pool.apply("FUN_APP",[v,key])?
+            if m.pool.cells[value].op=="Choice" {
+                let allowed="false"
+                for a in m.pool.items(value) {
+                    let valid=m.member(t,a.v,n.xs[1],d,env)?
+                    let part=m.gate("and",a.g,valid)
+                    allowed=m.gate("or",allowed,part)
+                }
+                good=m.gate("and",good,allowed)
+            } else {
+                let item=m.member(t,value,n.xs[1],d,env)?
+                good=m.gate("and",good,item)
+            }
+        }
+        return good
+    }
+    if n.op=="RECORD_SET" {
+        if x.op!="Record" || n.xs.len()!=x.xs.len() {return "false"}
+        let good="true"
+        for i in 0..n.xs.len()/2 {
+            let key=t.nodes[n.xs[2*i]].clone()
+            if key.op!="Str" {fail Problem {why:"Expected literal record field"}}
+            let field=m.pool.put("Str",key.text,[])
+            let found=false
+            for j in 0..x.xs.len()/2 {
+                if x.xs[2*j]!=field {continue}
+                found=true
+                let item=m.member(t,x.xs[2*j+1],n.xs[2*i+1],d,env)?
+                good=m.gate("and",good,item)
+            }
+            if !found {return "false"}
+        }
+        return good
+    }
+    let pred="false"
+    for set in m.values(t,k,d,env)? {
+        let present=m.includes(set.v,v)?
+        let active=m.gate("and",set.g,present)
+        pred=m.gate("or",pred,active)
+    }
+    pred
+}
+
+// If Next ignores the old value, all initial choices have identical
+// successors. For an invariant identical to Init a single representative
+// therefore suffices, provided it belongs to the initial domain.
+fn Task.readsOld(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="PRIME" {return false}
+    if n.op=="Var" || n.op=="History" || n.op=="UNCHANGED" {return true}
+    for y in n.xs {if t.readsOld(y) {return true}}
+    false
+}
+fn Task.resetInvariant(t:Task)->bool {
+    let p=t.nodes[t.prop].clone()
+    t.vars.len()==1 && !t.temporal && t.view.is_empty() && p.op=="AND" && p.xs.len()==1 && p.xs[0]==t.init && !t.readsOld(t.step)
+}

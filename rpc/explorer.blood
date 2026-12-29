@@ -1,0 +1,253 @@
+namespace ridge_rpc
+struct Snapshot { path:Prefix=Prefix {}, step:u64=0, pending:bool=false }
+struct Session { model:Spec, states:Vec<Snapshot>=[Snapshot {}], at:u64=0 }
+struct Sessions { live:Map<str,Session>=Map.new<str,Session>() }
+
+fn describe(count:u64)->str {
+    let entries=Vec.new<str>()
+    for i in 0..count {entries.push("{\"index\":$i,\"labels\":[]}") }
+    "[${std.text.join(entries,",")}]"
+}
+fn Session.save(mut s:Session,move snap:Snapshot)->u64 {
+    s.at=s.states.len()
+    s.states.push(move snap)
+    s.at
+}
+fn action(mut db:Sessions,req:jsonrpc.Request)->str needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {Fault,std.Malformed,std.json.Bad,std.sys.IoError} {
+    let method=req.method.clone()
+    if method=="health" {return "{\"status\":\"OK\"}"}
+    let raw=req.params ?? "{}"
+    let o=std.json.Cursor.new(raw)
+    if method=="loadSpec" {
+        if db.live.len()>=128 {fail Fault {message:"Session limit reached"}}
+        if optional(o,"format","tla")?!="tla" {fail Fault {message:"Expected TLA+"}}
+        let spec=Spec {init:optional(o,"init","Init")?,step:optional(o,"next","Next")?,inv:list(o,"invariants")?}
+        for source in list(o,"sources")? {
+            let bytes=std.enc.base64_decode_vec(source,.Standard) ?? fail Fault {message:"Invalid base64"}
+            spec.sources.push(std.text.from_utf8_slice(bytes.view_of())?.clone())
+        }
+        let result=execute(spec,"ir",0,"",false)?
+        if result.status!=0 {fail Fault {message:result.detail.clone()}}
+        let ir=std.json.Cursor.new(result.detail)
+        let initId=number(ir,"init",0)?
+        let stepId=number(ir,"step",0)?
+        let nodes=ir.field("nodes")?
+        let i=0u64
+        while nodes.next_elem()? is .Some(node) {
+            if node.field("op")?.as_str()?=="OR" {
+                let args=node.field("xs")?
+                let count=0u64
+                while !args.next_elem()?.is_none() {count+=1}
+                if i==initId {spec.ninit=count}
+                if i==stepId {spec.nnext=count}
+            }
+            i+=1
+        }
+        let names=std.mem.take(mut spec.inv)
+        for name in names {
+            let item=execute(spec,"ir",0,name,false)?
+            if item.status!=0 {fail Fault {message:item.detail.clone()}}
+            if actionInvariant(item.detail)? {spec.actions.push(name.clone())}
+            else {spec.inv.push(name.clone())}
+        }
+        let id=uuid() ?? fail Fault {message:"Session id unavailable"}
+        db.live.insert(id.clone(),Session {model:spec.clone()})
+        let init=describe(spec.ninit)
+        let next=describe(spec.nnext)
+        return "{\"sessionId\":\"$id\",\"snapshotId\":0,\"specParameters\":{\"initTransitions\":$init,\"nextTransitions\":$next,\"stateInvariants\":${describe(spec.inv.len())},\"actionInvariants\":${describe(spec.actions.len())}}}"
+    }
+    let id=o.field("sessionId")?.as_str()?
+    let s=db.live.lookup(id) ?? fail Fault {message:"Unknown session"}
+    let header="{\"sessionId\":\"$id\""
+    if method=="disposeSpec" {
+        let _=db.live.remove(id)
+        return "$header}"
+    }
+    if s.states.len()>=2048 && method!="query" && method!="checkInvariant" {fail Fault {message:"Snapshot limit reached, dispose this session"}}
+    let state=s.states[s.at].clone()
+    let model=s.model.clone()
+    model.path=state.path.clone()
+    let seconds=number(o,"timeoutSec",0)?
+    if seconds>0 && seconds<30 {model.timeout=seconds}
+    let reply=""
+    if method=="applyInOrder" {return ordered(mut db,req,id,o)?}
+    if method=="compact" {
+        let index=number(o,"snapshotId",s.states.len())?
+        if index>=s.states.len() || state.pending || state.step==0 || s.states[index].pending {fail Fault {message:"Expected a committed state and a valid target snapshot"}}
+        let result=execute(model,"check",state.step-1,"",true)?
+        if result.status!=0 || result.trace=="" {fail Fault {message:"Cannot decode the current state"}}
+        let states=std.json.Cursor.new(result.trace).field("states")?
+        let last="null"
+        while states.next_elem()? is .Some(item) {last=std.text.from_utf8_slice(item.raw()?)?.clone()}
+        let fields=std.json.Cursor.new(last)
+        let base=s.states[index].clone()
+        base.path.synthetic.push(base.step)
+        base.path.choices.push(0)
+        while fields.next_field()? is .Some(field) {
+            let name=std.text.from_utf8_slice(field.key_raw)?
+            if name=="#meta" {continue}
+            let value=literal(field.value)?
+            base.path.filters.push(Filter {depth:base.step,name:name.clone(),value,exclude:false})
+        }
+        model.path=base.path.clone()
+        if feasible(model,base.step)?!="ENABLED" {fail Fault {message:"Inconsistent snapshot"}}
+        base.step+=1
+        let saved=s.save(move base)
+        reply="$header,\"snapshotId\":$saved}"
+    } else if method=="rollback" {
+        let index=number(o,"snapshotId",s.states.len())?
+        if index>=s.states.len() {fail Fault {message:"Unknown snapshot"}}
+        s.at=index
+        reply="$header,\"snapshotId\":$index}"
+    } else if method=="assumeTransition" {
+        let choice=number(o,"transitionId",model.ninit+model.nnext)?
+        let count=if state.step==0 {model.ninit} else {model.nnext}
+        if choice>=count || state.pending {fail Fault {message:"Unknown transition or pending step"}}
+        state.path.choices.push(choice)
+        model.path=state.path.clone()
+        let result=execute(model,"check",state.step,"",true)?
+        let status=if result.status==0 && result.trace!="" {"ENABLED"} else if result.detail.contains("No initial states") || result.detail.contains("Empty frontier") {"DISABLED"} else {"UNKNOWN"}
+        let check=enabledCheck(o)?
+        if !check {status="UNKNOWN"}
+        if !check || status=="ENABLED" {state.pending=true;let _=s.save(move state)}
+        reply="$header,\"snapshotId\":${s.at},\"transitionId\":$choice,\"status\":\"$status\"}"
+    } else if method=="nextStep" {
+        if !state.pending {fail Fault {message:"Assume an enabled transition first"}}
+        let step=state.step+1
+        let index=s.save(Snapshot {step,path:state.path.clone()})
+        reply="$header,\"snapshotId\":$index,\"newStepNo\":$step}"
+    } else if method=="assumeState" {
+        if state.step==0 || state.pending {fail Fault {message:"Commit a transition before assuming state"}}
+        let eq=o.field("equalities")?
+        while eq.next_field()? is .Some(field) {
+            let name=std.text.from_utf8_slice(field.key_raw)?
+            if name=="#meta" {continue}
+            let value=literal(field.value)?
+            state.path.filters.push(Filter {depth:state.step-1,name:name.clone(),value,exclude:false})
+        }
+        model.path=state.path.clone()
+        let status=if enabledCheck(o)? {feasible(model,state.step-1)?} else {"UNKNOWN"}
+        if status!="DISABLED" {let _=s.save(move state)}
+        reply="$header,\"snapshotId\":${s.at},\"status\":\"$status\"}"
+    } else if method=="checkInvariant" || method=="query" || method=="nextModel" {
+        if state.step==0 || state.pending {fail Fault {message:"Commit a transition before querying"}}
+        let checking=method=="checkInvariant"
+        let index=number(o,"invariantId",s.model.inv.len())?
+        let kind=optional(o,"kind","STATE")?
+        let names=if kind=="ACTION" {model.actions.clone()} else {model.inv.clone()}
+        if checking && (index>=names.len() || (kind!="ACTION" && kind!="STATE")) {fail Fault {message:"Unknown invariant"}}
+        let inv=if checking {names[index].clone()} else {""}
+        let result=execute(model,"check",state.step-1,inv,true)?
+        if checking {
+            let status=if result.status==0 {"SATISFIED"} else if result.status==12 && result.trace!="" {"VIOLATED"} else {"UNKNOWN"}
+            let trace=if status=="VIOLATED" {result.trace.clone()} else {"null"}
+            reply="$header,\"invariantStatus\":\"$status\",\"trace\":$trace}"
+        } else {
+            if result.status!=0 || result.trace=="" {fail Fault {message:"No witness"}}
+            let trace=result.trace.clone()
+            let states=std.json.Cursor.new(trace).field("states")?
+            let last="null"
+            while states.next_elem()? is .Some(item) {last=std.text.from_utf8_slice(item.raw()?)?.clone()}
+            let op=optional(o,"operator","")?
+            let kinds=list(o,"kinds")?
+            let value=if op=="" || (method=="query" && !kinds.contains("OPERATOR")) {"null"} else {std.text.from_utf8_slice(std.json.Cursor.new(last).field(op)?.raw()?)?.clone()}
+            if method=="nextModel" {
+                let old=literal(std.json.Cursor.new(value))?
+                state.path.filters.push(Filter {depth:state.step-1,name:op,value:old,exclude:true})
+                model.path=state.path.clone()
+                let result=feasible(model,state.step-1)?
+                let more=if result=="ENABLED" {"TRUE"} else if result=="DISABLED" {"FALSE"} else {"UNKNOWN"}
+                if more=="TRUE" {let _=s.save(move state)}
+                reply="$header,\"oldValue\":$value,\"hasOld\":\"TRUE\",\"hasNext\":\"$more\"}"
+            } else {
+                if !kinds.contains("STATE") {last="null"}
+                if !kinds.contains("TRACE") {trace="null"}
+                reply="$header,\"state\":$last,\"trace\":$trace,\"operatorValue\":$value}"
+            }
+        }
+    } else {fail Fault {message:"Unsupported method $method"}}
+    db.live.insert(id.clone(),move s)
+    reply
+}
+fn explore(data:str,mut db:Sessions)->str needs {std.sys.Fs,std.sys.Process,std.sys.Env} {
+    let buf=std.bytes.Bytes.new()
+    let incoming=jsonrpc.parse_incoming(data) ?? return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}"
+    if incoming is .Single {item} && item is .Request {request} {
+        try {
+            let answer=action(mut db,request)?
+            jsonrpc.encode_result_raw_into(request.id,answer,mut buf)?
+        } catch {
+            Fault {message}=>jsonrpc.encode_error_into(request.id,jsonrpc.RpcError {code:if message.starts_with("Unsupported method") {-32601} else {-32602},message},mut buf),
+            _=>jsonrpc.encode_error_into(request.id,jsonrpc.RpcError {code:-32602,message:"Invalid parameters"},mut buf)
+        }
+    } else {jsonrpc.encode_error_into(.Null,jsonrpc.RpcError {code:-32600,message:"Expected one request"},mut buf)}
+    std.text.from_utf8_slice(buf.view_of()) ?? ""
+}
+
+fn enabledCheck(o:std.json.Cursor)->bool fails {std.json.Bad} {
+    let v=o.field("checkEnabled") ?? return true
+    v.as_bool()?
+}
+fn literal(v:std.json.Cursor)->str fails {std.json.Bad,Fault} {
+    if v.kind()? is .Bool {return if v.as_bool()? {"true"} else {"false"}}
+    if v.kind()? is .Number {return "${v.as_i64()?}"}
+    let text=v.field("#bigint")?.as_str()?
+    let _=std.num.parse_i64(text) ?? fail Fault {message:"Invalid integer"}
+    text
+}
+fn feasible(model:Spec,d:u64)->str needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {std.sys.IoError,Fault,std.Malformed} {
+    let r=execute(model,"check",d,"",true)?
+    if r.status==0 && r.trace!="" {return "ENABLED"}
+    if r.detail.contains("No initial states") || r.detail.contains("Empty frontier") {return "DISABLED"}
+    fail Fault {message:r.detail.clone()}
+}
+
+fn ordered(mut db:Sessions,parent:jsonrpc.Request,id:str,obj:std.json.Cursor)->str needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {std.json.Bad,std.Malformed} {
+    let calls=obj.field("calls")?
+    let results=Vec.new<str>()
+    while calls.next_elem()? is .Some(c) {
+        let method=c.field("method")?.as_str()?
+        let allowed:Vec<str>=["rollback","assumeTransition","assumeState","nextStep","checkInvariant","query","nextModel","compact"]
+        let label=std.json.encode(method)
+        let params=c.field("params")?
+        let pairs=["\"sessionId\":${std.json.encode(id)}"].to_vec()
+        while params.next_field()? is .Some(f) {
+            let key=std.text.from_utf8_slice(f.key_raw)?
+            if key!="sessionId" {pairs.push("${std.json.encode(key)}:${std.text.from_utf8_slice(f.value.raw()?)?}")}
+        }
+        let item=jsonrpc.Request {id:parent.id.clone(),method:method.clone(),params:.Some("{${std.text.join(pairs,",")}}")}
+        let value=try {
+            if !allowed.contains(method) {fail Fault {message:"Unsupported nested method"}}
+            action(mut db,item)?
+        } catch {
+            Fault {..} | std.json.Bad {..} | std.Malformed {..} | std.sys.IoError {..}=>{
+                results.push("{\"ok\":false,\"method\":$label,\"result\":null,\"error\":{\"code\":-32602,\"message\":\"Invalid step\"}}")
+                break
+            }
+        }
+        results.push("{\"ok\":true,\"method\":$label,\"result\":$value,\"error\":null}")
+    }
+    "{\"calls\":[${std.text.join(results,",")}]}"
+}
+
+// The checker exports a topologically ordered, interned expression DAG.
+// Only the property subgraph determines whether the invariant is an action.
+fn actionInvariant(ir:str)->bool fails {std.json.Bad,Fault} {
+    let doc=std.json.Cursor.new(ir)
+    let target=number(doc,"prop",0)?
+    let nodes=doc.field("nodes")?
+    let actions=Vec.new<bool>()
+    while nodes.next_elem()? is .Some(node) {
+        let op=node.field("op")?.as_str()?
+        let primed=op=="PRIME" || op=="UNCHANGED"
+        let args=node.field("xs")?
+        while args.next_elem()? is .Some(arg) {
+            let id=arg.as_i64()?
+            if id<0 || id.to_u64()>=actions.len() {fail Fault {message:"Invalid expression DAG"}}
+            if actions[id.to_u64()] {primed=true}
+        }
+        if actions.len()==target {return primed}
+        actions.push(primed)
+    }
+    fail Fault {message:"Missing property"}
+}

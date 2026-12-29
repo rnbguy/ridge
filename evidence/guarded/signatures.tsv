@@ -1,0 +1,651 @@
+module	declaration	from_apalache	from_ridge	match
+Annotations	TlaConstDecl/N	Int	Int	true
+Annotations	TlaOperDecl/A	((Int) => Int)	((Int) => Int)	true
+Annotations	TlaOperDecl/Fact	((Int) => Int)	((Int) => Int)	true
+Annotations	TlaOperDecl/FactFun	(() => (Int -> Int))	(() => (Int -> Int))	true
+Annotations	TlaOperDecl/Inc	((Int) => Int)	((Int) => Int)	true
+Annotations	TlaOperDecl/LocalInc	((Int) => Int)	((Int) => Int)	true
+Annotations	TlaVarDecl/set	Set(Int)	Set(Int)	true
+AnnotationsAndInstances592	TlaOperDecl/B!Baz	(((Int -> Int)) => Int)	(((Int -> Int)) => Int)	true
+AnnotationsAndInstances592	TlaOperDecl/B!Foo	(((Int -> Int)) => Int)	(((Int -> Int)) => Int)	true
+AnnotationsAndInstances592	TlaOperDecl/Bar	(((Int -> Int)) => Int)	(((Int -> Int)) => Int)	true
+AnnotationsAndInstances592	TlaOperDecl/Foo	(((Int -> Int)) => Int)	(((Int -> Int)) => Int)	true
+AnnotationsAndSubstitutions596	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+AnnotationsAndSubstitutions596	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+AnnotationsAndSubstitutions596	TlaOperDecl/U!Foo	(((Int -> Int)) => Int)	(((Int -> Int)) => Int)	true
+AnnotationsAndSubstitutions596	TlaOperDecl/U!Get	(() => Int)	(() => Int)	true
+AnnotationsAndSubstitutions596	TlaVarDecl/arr	(Int -> Int)	(Int -> Int)	true
+Bug3274	TlaOperDecl/:>	((a113, a114) => (a113 -> a114))	((a0, a1) => (a0 -> a1))	true
+Bug3274	TlaOperDecl/@@	(((a92 -> a93), (a92 -> a93)) => (a92 -> a93))	(((a0 -> a1), (a0 -> a1)) => (a0 -> a1))	true
+Bug3274	TlaOperDecl/Any	(() => a53)	(() => a0)	true
+Bug3274	TlaOperDecl/Assert	((Bool, Str) => Bool)	((Bool, Str) => Bool)	true
+Bug3274	TlaOperDecl/Foo	(() => Bool)	(() => Bool)	true
+Bug3274	TlaOperDecl/JavaTime	(() => Int)	(() => Int)	true
+Bug3274	TlaOperDecl/Permutations	((Set(a62)) => Set((a62 -> a62)))	((Set(a0)) => Set((a0 -> a0)))	true
+Bug3274	TlaOperDecl/Print	((a86, a87) => a87)	((a0, a1) => a1)	true
+Bug3274	TlaOperDecl/PrintT	((a84) => Bool)	((a0) => Bool)	true
+Bug3274	TlaOperDecl/RandomElement	((Set(a59)) => a59)	((Set(a0)) => a0)	true
+Bug3274	TlaOperDecl/SortSeq	((Seq(c), ((c, c) => Bool)) => (Int -> c))	((Seq(a0), ((a0, a0) => Bool)) => (Int -> a0))	true
+Bug3274	TlaOperDecl/TLCEval	((a49) => a49)	((a0) => a0)	true
+Bug3274	TlaOperDecl/TLCGet	((a75) => a76)	((a0) => a1)	true
+Bug3274	TlaOperDecl/TLCSet	((a71, a72) => Bool)	((a0, a1) => Bool)	true
+Bug3274	TlaOperDecl/ToString	((a51) => Str)	((a0) => Str)	true
+CarTalkPuzzleTyped	TlaConstDecl/N	Int	Int	true
+CarTalkPuzzleTyped	TlaConstDecl/P	Int	Int	true
+CarTalkPuzzleTyped	TlaOperDecl/AllSolutions	(() => Set((Int -> Int)))	(() => Set((Int -> Int)))	true
+CarTalkPuzzleTyped	TlaOperDecl/Break	(() => Set((Int -> Int)))	(() => Set((Int -> Int)))	true
+CarTalkPuzzleTyped	TlaOperDecl/ExpandSolutions	(() => Set((Int -> <<Int, Set(Int), Set(Int)>>)))	(() => Set((Int -> <<Int, Set(Int), Set(Int)>>)))	true
+CarTalkPuzzleTyped	TlaOperDecl/IsRepresentation	((Int, (Int -> Int), Set(Int), Set(Int)) => Bool)	((Int, (Int -> Int), Set(Int), Set(Int)) => Bool)	true
+CarTalkPuzzleTyped	TlaOperDecl/IsSolution	(((Int -> Int)) => Bool)	(((Int -> Int)) => Bool)	true
+CarTalkPuzzleTyped	TlaOperDecl/Sum	(((Int -> Int), Set(Int)) => Int)	(((Int -> Int), Set(Int)) => Int)	true
+ChangRobertsTyped	TlaConstDecl/Id	(Int -> Int)	(Int -> Int)	true
+ChangRobertsTyped	TlaConstDecl/N	Int	Int	true
+ChangRobertsTyped	TlaOperDecl/Correctness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/Liveness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/Node	(() => Set(Int))	(() => Set(Int))	true
+ChangRobertsTyped	TlaOperDecl/ProcSet	(() => Set(Int))	(() => Set(Int))	true
+ChangRobertsTyped	TlaOperDecl/SelectSeq	((Seq(a195), ((a195) => Bool)) => Seq(a195))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+ChangRobertsTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/Termination	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped	TlaOperDecl/n0	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped	TlaOperDecl/n1	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped	TlaOperDecl/node	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped	TlaOperDecl/succ	((Int) => Int)	((Int) => Int)	true
+ChangRobertsTyped	TlaOperDecl/vars	(() => <<(Int -> Set(Int)), (Int -> Str), (Int -> Bool), (Int -> Str)>>)	(() => <<(Int -> Set(Int)), (Int -> Str), (Int -> Bool), (Int -> Str)>>)	true
+ChangRobertsTyped	TlaVarDecl/initiator	(Int -> Bool)	(Int -> Bool)	true
+ChangRobertsTyped	TlaVarDecl/msgs	(Int -> Set(Int))	(Int -> Set(Int))	true
+ChangRobertsTyped	TlaVarDecl/pc	(Int -> Str)	(Int -> Str)	true
+ChangRobertsTyped	TlaVarDecl/state	(Int -> Str)	(Int -> Str)	true
+ChangRobertsTyped_Test	TlaConstDecl/Id	(Int -> Int)	(Int -> Int)	true
+ChangRobertsTyped_Test	TlaConstDecl/N	Int	Int	true
+ChangRobertsTyped_Test	TlaOperDecl/Assert_n0	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Assert_noWinner	((Seq({ initiator: (Int -> Bool), msgs: (Int -> Set(Int)), pc: (Int -> Str), state: (Int -> Str) })) => Bool)	((Seq({ initiator: (Int -> Bool), msgs: (Int -> Set(Int)), pc: (Int -> Str), state: (Int -> Str) })) => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Assumptions	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/ConstInit	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Correctness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/FunAsSeq	(((Int -> a252), Int, Int) => Seq(a252))	(((Int -> a0), Int, Int) => Seq(a0))	true
+ChangRobertsTyped_Test	TlaOperDecl/GlobalCorrectness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/InitAndAssumptions	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Liveness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/MAX_N	(() => Int)	(() => Int)	true
+ChangRobertsTyped_Test	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Node	(() => Set(Int))	(() => Set(Int))	true
+ChangRobertsTyped_Test	TlaOperDecl/OVERRIDE_Node	(() => Set(Int))	(() => Set(Int))	true
+ChangRobertsTyped_Test	TlaOperDecl/Prepare_n0	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/ProcSet	(() => Set(Int))	(() => Set(Int))	true
+ChangRobertsTyped_Test	TlaOperDecl/SelectSeq	((Seq(a238), ((a238) => Bool)) => Seq(a238))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+ChangRobertsTyped_Test	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Termination	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TestAction2_n0	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TestAction_n0	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TestExec_correctness_under_liveness	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TestExec_n0_n1	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TestExec_n0_n1_with_options	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Test_succ	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/Test_succ_gen	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/n0	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/n1	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/node	((Int) => Bool)	((Int) => Bool)	true
+ChangRobertsTyped_Test	TlaOperDecl/succ	((Int) => Int)	((Int) => Int)	true
+ChangRobertsTyped_Test	TlaOperDecl/vars	(() => <<(Int -> Set(Int)), (Int -> Str), (Int -> Bool), (Int -> Str)>>)	(() => <<(Int -> Set(Int)), (Int -> Str), (Int -> Bool), (Int -> Str)>>)	true
+ChangRobertsTyped_Test	TlaVarDecl/initiator	(Int -> Bool)	(Int -> Bool)	true
+ChangRobertsTyped_Test	TlaVarDecl/msgs	(Int -> Set(Int))	(Int -> Set(Int))	true
+ChangRobertsTyped_Test	TlaVarDecl/pc	(Int -> Str)	(Int -> Str)	true
+ChangRobertsTyped_Test	TlaVarDecl/state	(Int -> Str)	(Int -> Str)	true
+ChannelTyped	TlaConstDecl/Data	Set(DATUM)	Set(DATUM)	true
+ChannelTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ChannelTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ChannelTyped	TlaOperDecl/Rcv	(() => Bool)	(() => Bool)	true
+ChannelTyped	TlaOperDecl/Send	((DATUM) => Bool)	((DATUM) => Bool)	true
+ChannelTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+ChannelTyped	TlaOperDecl/TypeInvariant	(() => Bool)	(() => Bool)	true
+ChannelTyped	TlaVarDecl/chan	{ ack: Int, rdy: Int, val: DATUM }	{ ack: Int, rdy: Int, val: DATUM }	true
+CigaretteSmokersTyped	TlaConstDecl/Ingredients	Set(INGREDIENT)	Set(INGREDIENT)	true
+CigaretteSmokersTyped	TlaConstDecl/Offers	Set(Set(INGREDIENT))	Set(Set(INGREDIENT))	true
+CigaretteSmokersTyped	TlaOperDecl/AtMostOne	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/ChooseOne	((Set(INGREDIENT), ((INGREDIENT) => Bool)) => INGREDIENT)	((Set(INGREDIENT), ((INGREDIENT) => Bool)) => INGREDIENT)	true
+CigaretteSmokersTyped	TlaOperDecl/FairSpec	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/startSmoking	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/stopSmoking	(() => Bool)	(() => Bool)	true
+CigaretteSmokersTyped	TlaOperDecl/vars	(() => <<(INGREDIENT -> { smoking: Bool }), Set(INGREDIENT)>>)	(() => <<(INGREDIENT -> { smoking: Bool }), Set(INGREDIENT)>>)	true
+CigaretteSmokersTyped	TlaVarDecl/dealer	Set(INGREDIENT)	Set(INGREDIENT)	true
+CigaretteSmokersTyped	TlaVarDecl/smokers	(INGREDIENT -> { smoking: Bool })	(INGREDIENT -> { smoking: Bool })	true
+CommentedTypeAnnotation	TlaConstDecl/v	Set({ x: Int })	Set({ x: Int })	true
+CommentedTypeAnnotation	TlaConstDecl/y	{ x: Int, y: Seq(Int) }	{ x: Int, y: Seq(Int) }	true
+ConstantOperator	TlaConstDecl/A	Set(Int)	Set(Int)	true
+ConstantOperator	TlaConstDecl/AreGood	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+ConstantOperator	TlaConstDecl/B	Set(Int)	Set(Int)	true
+ConstantOperator	TlaOperDecl/GOOD_PAIR_EXISTS	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaConstDecl/A	Set(Int)	Set(Int)	true
+ConstantOperatorImpl	TlaConstDecl/B	Set(Int)	Set(Int)	true
+ConstantOperatorImpl	TlaOperDecl/Equal	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/EqualsAreGoodAndEqualElements!GOOD_PAIR_EXISTS	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/EqualsAreGoodButNoEqualElements!GOOD_PAIR_EXISTS	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/InequalsAreGoodAndInequalElements!GOOD_PAIR_EXISTS	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/InequalsAreGoodButOnlyEqualElements!GOOD_PAIR_EXISTS	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ConstantOperatorImpl	TlaOperDecl/NotEqual	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+Except617	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Except617	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Except617	TlaVarDecl/table1	(Int -> { bar: Str, foo: Int })	(Int -> { bar: Str, foo: Int })	true
+Except617	TlaVarDecl/table2	(Str -> Str)	(Str -> Str)	true
+Except617	TlaVarDecl/table3	{ num: Int, tup: <<Str, Int>> }	{ num: Int, tup: <<Str, Int>> }	true
+ExistTuple476	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ExistTuple476	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ExistTuple476	TlaVarDecl/x	Int	Int	true
+ExistTuple476	TlaVarDecl/y	Int	Int	true
+FiniteSetsExtTyped	TlaOperDecl/Bijection	((Set(a698), Set(a699)) => Set((a698 -> a699)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+FiniteSetsExtTyped	TlaOperDecl/Choices	((Set(Set(a463))) => Set(Set(a463)))	((Set(Set(a0))) => Set(Set(a0)))	true
+FiniteSetsExtTyped	TlaOperDecl/ChooseUnique	((Set(a39), ((a39) => Bool)) => a39)	((Set(a0), ((a0) => Bool)) => a0)	true
+FiniteSetsExtTyped	TlaOperDecl/ExistsBijection	((Set(a744), Set(a745)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FiniteSetsExtTyped	TlaOperDecl/ExistsInjection	((Set(a724), Set(a725)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FiniteSetsExtTyped	TlaOperDecl/ExistsSurjection	((Set(a547), Set(a548)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FiniteSetsExtTyped	TlaOperDecl/Injection	((Set(v), Set(w)) => Set((v -> w)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+FiniteSetsExtTyped	TlaOperDecl/Inverse	(((a27 -> a28), Set(a27), Set(a28)) => (a28 -> a27))	(((a0 -> a1), Set(a0), Set(a1)) => (a1 -> a0))	true
+FiniteSetsExtTyped	TlaOperDecl/IsInjective	(((a109 -> a110)) => Bool)	(((a0 -> a1)) => Bool)	true
+FiniteSetsExtTyped	TlaOperDecl/Max	((Set(Int)) => Int)	((Set(Int)) => Int)	true
+FiniteSetsExtTyped	TlaOperDecl/Min	((Set(Int)) => Int)	((Set(Int)) => Int)	true
+FiniteSetsExtTyped	TlaOperDecl/Product	((Set(Int)) => Int)	((Set(Int)) => Int)	true
+FiniteSetsExtTyped	TlaOperDecl/Quantify	((Set(a82), ((a82) => Bool)) => Int)	((Set(a0), ((a0) => Bool)) => Int)	true
+FiniteSetsExtTyped	TlaOperDecl/Range	(((a129 -> a128)) => Set(a128))	(((a0 -> a1)) => Set(a1))	true
+FiniteSetsExtTyped	TlaOperDecl/ReduceSet	((((a86, a87) => a88), Set(a86), a90) => a87)	((((a0, a1) => a1), Set(a0), a1) => a1)	false
+FiniteSetsExtTyped	TlaOperDecl/Restrict	(((a140 -> a141), Set(a140)) => (a140 -> a141))	(((a0 -> a1), Set(a0)) => (a0 -> a1))	true
+FiniteSetsExtTyped	TlaOperDecl/Sum	((Set(Int)) => Int)	((Set(Int)) => Int)	true
+FiniteSetsExtTyped	TlaOperDecl/Surjection	((Set(a148), Set(a149)) => Set((a148 -> a149)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+FiniteSetsExtTyped	TlaOperDecl/kSubset	((Int, Set(a77)) => Set(Set(a77)))	((Int, Set(a0)) => Set(Set(a0)))	true
+FunctionsTyped	TlaOperDecl/Bijection	((Set(a287), Set(a288)) => Set((a287 -> a288)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+FunctionsTyped	TlaOperDecl/ExistsBijection	((Set(a333), Set(a334)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FunctionsTyped	TlaOperDecl/ExistsInjection	((Set(a313), Set(a314)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FunctionsTyped	TlaOperDecl/ExistsSurjection	((Set(a267), Set(a268)) => Bool)	((Set(a0), Set(a1)) => Bool)	true
+FunctionsTyped	TlaOperDecl/Injection	((Set(r), Set(s)) => Set((r -> s)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+FunctionsTyped	TlaOperDecl/Inverse	(((x -> y), Set(x), Set(y)) => (y -> x))	(((a0 -> a1), Set(a0), Set(a1)) => (a1 -> a0))	true
+FunctionsTyped	TlaOperDecl/IsInjective	(((a41 -> a42)) => Bool)	(((a0 -> a1)) => Bool)	true
+FunctionsTyped	TlaOperDecl/Range	(((a61 -> a60)) => Set(a60))	(((a0 -> a1)) => Set(a1))	true
+FunctionsTyped	TlaOperDecl/Restrict	(((a72 -> a73), Set(a72)) => (a72 -> a73))	(((a0 -> a1), Set(a0)) => (a0 -> a1))	true
+FunctionsTyped	TlaOperDecl/Surjection	((Set(a32), Set(a33)) => Set((a32 -> a33)))	((Set(a0), Set(a1)) => Set((a0 -> a1)))	true
+GameOfLifeTyped	TlaConstDecl/N	Int	Int	true
+GameOfLifeTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+GameOfLifeTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+GameOfLifeTyped	TlaOperDecl/Pos	(() => Set(<<Int, Int>>))	(() => Set(<<Int, Int>>))	true
+GameOfLifeTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+GameOfLifeTyped	TlaOperDecl/Sum	(((<<Int, Int>> -> Int), Set(<<Int, Int>>)) => Int)	(((<<Int, Int>> -> Int), Set(<<Int, Int>>)) => Int)	true
+GameOfLifeTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+GameOfLifeTyped	TlaOperDecl/sc	(() => (<<Int, Int>> -> Int))	(() => (<<Int, Int>> -> Int))	true
+GameOfLifeTyped	TlaOperDecl/score	((<<Int, Int>>) => Int)	((<<Int, Int>>) => Int)	true
+GameOfLifeTyped	TlaOperDecl/vars	(() => (<<Int, Int>> -> Bool))	(() => (<<Int, Int>> -> Bool))	true
+GameOfLifeTyped	TlaVarDecl/grid	(<<Int, Int>> -> Bool)	(<<Int, Int>> -> Bool)	true
+HourClockTyped	TlaOperDecl/HC	(() => Bool)	(() => Bool)	true
+HourClockTyped	TlaOperDecl/HCini	(() => Bool)	(() => Bool)	true
+HourClockTyped	TlaOperDecl/HCnxt	(() => Bool)	(() => Bool)	true
+HourClockTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+HourClockTyped	TlaVarDecl/hr	Int	Int	true
+LamportMutexTyped	TlaConstDecl/N	Int	Int	true
+LamportMutexTyped	TlaConstDecl/maxClock	Int	Int	true
+LamportMutexTyped	TlaOperDecl/AckMessage	(() => { clock: Int, type: Str })	(() => { clock: Int, type: Str })	true
+LamportMutexTyped	TlaOperDecl/BoundedNetwork	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/Broadcast	((Int, { clock: Int, type: Str }) => (Int -> Seq({ clock: Int, type: Str })))	((Int, { clock: Int, type: Str }) => (Int -> Seq({ clock: Int, type: Str })))	true
+LamportMutexTyped	TlaOperDecl/Clock	(() => Set(Int))	(() => Set(Int))	true
+LamportMutexTyped	TlaOperDecl/ClockConstraint	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/Enter	((Int) => Bool)	((Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/Exit	((Int) => Bool)	((Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/Message	(() => Set({ clock: Int, type: Str }))	(() => Set({ clock: Int, type: Str }))	true
+LamportMutexTyped	TlaOperDecl/Mutex	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/Proc	(() => Set(Int))	(() => Set(Int))	true
+LamportMutexTyped	TlaOperDecl/ReceiveAck	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/ReceiveRelease	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/ReceiveRequest	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/RelMessage	(() => { clock: Int, type: Str })	(() => { clock: Int, type: Str })	true
+LamportMutexTyped	TlaOperDecl/ReqMessage	((a322) => { clock: a322, type: Str })	((a0) => { clock: a0, type: Str })	true
+LamportMutexTyped	TlaOperDecl/Request	((Int) => Bool)	((Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/SelectSeq	((Seq(a328), ((a328) => Bool)) => Seq(a328))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+LamportMutexTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+LamportMutexTyped	TlaOperDecl/beats	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+LamportMutexTyped	TlaOperDecl/vars	(() => <<(Int -> (Int -> Int)), (Int -> (Int -> Seq({ clock: Int, type: Str }))), (Int -> Int), (Int -> Set(Int)), Set(Int)>>)	(() => <<(Int -> (Int -> Int)), (Int -> (Int -> Seq({ clock: Int, type: Str }))), (Int -> Int), (Int -> Set(Int)), Set(Int)>>)	true
+LamportMutexTyped	TlaVarDecl/ack	(Int -> Set(Int))	(Int -> Set(Int))	true
+LamportMutexTyped	TlaVarDecl/clock	(Int -> Int)	(Int -> Int)	true
+LamportMutexTyped	TlaVarDecl/crit	Set(Int)	Set(Int)	true
+LamportMutexTyped	TlaVarDecl/network	(Int -> (Int -> Seq({ clock: Int, type: Str })))	(Int -> (Int -> Seq({ clock: Int, type: Str })))	true
+LamportMutexTyped	TlaVarDecl/req	(Int -> (Int -> Int))	(Int -> (Int -> Int))	true
+MC_LamportMutexTyped	TlaOperDecl/AckMessage	(() => { clock: Int, type: Str })	(() => { clock: Int, type: Str })	true
+MC_LamportMutexTyped	TlaOperDecl/BoundedNetwork	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Broadcast	((Int, { clock: Int, type: Str }) => (Int -> Seq({ clock: Int, type: Str })))	((Int, { clock: Int, type: Str }) => (Int -> Seq({ clock: Int, type: Str })))	true
+MC_LamportMutexTyped	TlaOperDecl/Clock	(() => Set(Int))	(() => Set(Int))	true
+MC_LamportMutexTyped	TlaOperDecl/ClockConstraint	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Enter	((Int) => Bool)	((Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Exit	((Int) => Bool)	((Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Message	(() => Set({ clock: Int, type: Str }))	(() => Set({ clock: Int, type: Str }))	true
+MC_LamportMutexTyped	TlaOperDecl/Mutex	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/N	(() => Int)	(() => Int)	true
+MC_LamportMutexTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/Proc	(() => Set(Int))	(() => Set(Int))	true
+MC_LamportMutexTyped	TlaOperDecl/ReceiveAck	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/ReceiveRelease	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/ReceiveRequest	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/RelMessage	(() => { clock: Int, type: Str })	(() => { clock: Int, type: Str })	true
+MC_LamportMutexTyped	TlaOperDecl/ReqMessage	((a318) => { clock: a318, type: Str })	((a0) => { clock: a0, type: Str })	true
+MC_LamportMutexTyped	TlaOperDecl/Request	((Int) => Bool)	((Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/SelectSeq	((Seq(a322), ((a322) => Bool)) => Seq(a322))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+MC_LamportMutexTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/beats	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MC_LamportMutexTyped	TlaOperDecl/maxClock	(() => Int)	(() => Int)	true
+MC_LamportMutexTyped	TlaOperDecl/vars	(() => <<(Int -> (Int -> Int)), (Int -> (Int -> Seq({ clock: Int, type: Str }))), (Int -> Int), (Int -> Set(Int)), Set(Int)>>)	(() => <<(Int -> (Int -> Int)), (Int -> (Int -> Seq({ clock: Int, type: Str }))), (Int -> Int), (Int -> Set(Int)), Set(Int)>>)	true
+MC_LamportMutexTyped	TlaVarDecl/ack	(Int -> Set(Int))	(Int -> Set(Int))	true
+MC_LamportMutexTyped	TlaVarDecl/clock	(Int -> Int)	(Int -> Int)	true
+MC_LamportMutexTyped	TlaVarDecl/crit	Set(Int)	Set(Int)	true
+MC_LamportMutexTyped	TlaVarDecl/network	(Int -> (Int -> Seq({ clock: Int, type: Str })))	(Int -> (Int -> Seq({ clock: Int, type: Str })))	true
+MC_LamportMutexTyped	TlaVarDecl/req	(Int -> (Int -> Int))	(Int -> (Int -> Int))	true
+MegaSpec1	TlaConstDecl/N	Int	Int	true
+MegaSpec1	TlaOperDecl/A	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/And	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/ApplyUserOper	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/B	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/BigUnion	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/CInit	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Case	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/CaseOther	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/Choose	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/ChooseUnbounded	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/Domain	(((Int -> Str)) => Set(Int))	(((Int -> Str)) => Set(Int))	true
+MegaSpec1	TlaOperDecl/EnumEmptySet	(() => Set(Str))	(() => Set(Str))	true
+MegaSpec1	TlaOperDecl/EnumSet	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/Equiv	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Even	((Int) => Bool)	((Int) => Bool)	true
+MegaSpec1	TlaOperDecl/Exists	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/ExistsTuple	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Fas	(((Int -> Str)) => Seq(Str))	(((Int -> Str)) => Seq(Str))	true
+MegaSpec1	TlaOperDecl/Filter	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/Filter2	(() => Set(<<Int, Bool>>))	(() => Set(<<Int, Bool>>))	true
+MegaSpec1	TlaOperDecl/Forall	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/ForallTuple	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/FunApp	(((Int -> BOOLEAN)) => BOOLEAN)	(((Int -> BOOLEAN)) => BOOLEAN)	true
+MegaSpec1	TlaOperDecl/FunAppInt	((<<Int, Str>>) => Str)	((<<Int, Str>>) => Str)	true
+MegaSpec1	TlaOperDecl/FunAppStr	(((Str -> Int)) => Int)	(((Str -> Int)) => Int)	true
+MegaSpec1	TlaOperDecl/FunAsSeq	(((Int -> a178), Int, Int) => Seq(a178))	(((Int -> a0), Int, Int) => Seq(a0))	true
+MegaSpec1	TlaOperDecl/FunCtor	(() => (Int -> Int))	(() => (Int -> Int))	true
+MegaSpec1	TlaOperDecl/FunCtor2	(() => (<<Int, Bool>> -> Int))	(() => (<<Int, Bool>> -> Int))	true
+MegaSpec1	TlaOperDecl/FunExcept	(((Int -> Str)) => (Int -> Str))	(((Int -> Str)) => (Int -> Str))	true
+MegaSpec1	TlaOperDecl/FunExcept2	(((Int -> Str)) => (Int -> Str))	(((Int -> Str)) => (Int -> Str))	true
+MegaSpec1	TlaOperDecl/Implies	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/IntDiv	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntDotDot	((Int, Int) => Set(Int))	((Int, Int) => Set(Int))	true
+MegaSpec1	TlaOperDecl/IntExp	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntGe	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MegaSpec1	TlaOperDecl/IntGt	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MegaSpec1	TlaOperDecl/IntLe	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MegaSpec1	TlaOperDecl/IntLt	((Int, Int) => Bool)	((Int, Int) => Bool)	true
+MegaSpec1	TlaOperDecl/IntMinus	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntMod	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntMult	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntPlus	((Int, Int) => Int)	((Int, Int) => Int)	true
+MegaSpec1	TlaOperDecl/IntUnaryMinus	((Int) => Int)	((Int) => Int)	true
+MegaSpec1	TlaOperDecl/Ite	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/Map	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/Map2	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Not	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Or	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/RealDiv	((Real, Real) => Real)	((Real, Real) => Real)	true
+MegaSpec1	TlaOperDecl/RecSet	(() => Set({ x: Bool, y: Int }))	(() => Set({ x: Bool, y: Int }))	true
+MegaSpec1	TlaOperDecl/Record	(() => { x: Int, y: Bool })	(() => { x: Int, y: Bool })	true
+MegaSpec1	TlaOperDecl/SelectSeq	((Seq(a186), ((a186) => Bool)) => Seq(a186))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+MegaSpec1	TlaOperDecl/SeqAppend	((Seq(Int), Int) => Seq(Int))	((Seq(Int), Int) => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SeqAsTuple	(() => Seq(Int))	(() => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SeqConcat	((Seq(Int), Seq(Int)) => Seq(Int))	((Seq(Int), Seq(Int)) => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SeqHead	((Seq(Int)) => Int)	((Seq(Int)) => Int)	true
+MegaSpec1	TlaOperDecl/SeqLen	((Seq(Int)) => Int)	((Seq(Int)) => Int)	true
+MegaSpec1	TlaOperDecl/SeqSelectSeq	((Seq(Int)) => Seq(Int))	((Seq(Int)) => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SeqSet	(() => Set(Seq(Int)))	(() => Set(Seq(Int)))	true
+MegaSpec1	TlaOperDecl/SeqSubSeq	((Seq(Int)) => Seq(Int))	((Seq(Int)) => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SeqTail	((Seq(Int)) => Seq(Int))	((Seq(Int)) => Seq(Int))	true
+MegaSpec1	TlaOperDecl/SetIn	((Int) => Bool)	((Int) => Bool)	true
+MegaSpec1	TlaOperDecl/SetIntersect	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/SetMinus	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/SetNotIn	((Int) => Bool)	((Int) => Bool)	true
+MegaSpec1	TlaOperDecl/SetProd	(() => Set(<<Int, Int>>))	(() => Set(<<Int, Int>>))	true
+MegaSpec1	TlaOperDecl/SetSubsetEq	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/SetUnion	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/Subset	(() => Set(Set(Int)))	(() => Set(Set(Int)))	true
+MegaSpec1	TlaOperDecl/TestCardinality	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/TestIsFiniteSet	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/Tuple	(() => <<Int, Str>>)	(() => <<Int, Str>>)	true
+MegaSpec1	TlaOperDecl/TypeOfBool	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/TypeOfBoolSet	(() => Set(Bool))	(() => Set(Bool))	true
+MegaSpec1	TlaOperDecl/TypeOfEq	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/TypeOfInt	(() => Int)	(() => Int)	true
+MegaSpec1	TlaOperDecl/TypeOfIntSet	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/TypeOfNatSet	(() => Set(Int))	(() => Set(Int))	true
+MegaSpec1	TlaOperDecl/TypeOfNeq	(() => Bool)	(() => Bool)	true
+MegaSpec1	TlaOperDecl/TypeOfStr	(() => Str)	(() => Str)	true
+MegaSpec1	TlaOperDecl/TypeOfStrSet	(() => Set(Str))	(() => Set(Str))	true
+MegaSpec1	TlaOperDecl/UserOper	((Int, Int) => Int)	((Int, Int) => Int)	true
+MissionariesAndCannibalsTyped	TlaConstDecl/Cannibals	Set(PERSON)	Set(PERSON)	true
+MissionariesAndCannibalsTyped	TlaConstDecl/Missionaries	Set(PERSON)	Set(PERSON)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/IsSafe	((Set(PERSON)) => Bool)	((Set(PERSON)) => Bool)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/MissionariesAndCannibalsTyped_typedefs	(() => Bool)	(() => Bool)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/Move	((Set(PERSON), Str) => Bool)	((Set(PERSON), Str) => Bool)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/OtherBank	((Str) => Str)	((Str) => Str)	true
+MissionariesAndCannibalsTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+MissionariesAndCannibalsTyped	TlaVarDecl/bank_of_boat	Str	Str	true
+MissionariesAndCannibalsTyped	TlaVarDecl/who_is_on_bank	(Str -> Set(PERSON))	(Str -> Set(PERSON))	true
+PascalTriangle	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+PascalTriangle	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+PascalTriangle	TlaOperDecl/N	(() => Int)	(() => Int)	true
+PascalTriangle	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+PascalTriangle	TlaOperDecl/Range	(() => Set(Int))	(() => Set(Int))	true
+PascalTriangle	TlaOperDecl/tri	(() => (<<Int, Int>> -> Int))	(() => (<<Int, Int>> -> Int))	true
+PascalTriangle	TlaVarDecl/result	Int	Int	true
+Poly1084	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Poly1084	TlaOperDecl/Inv1	(() => Bool)	(() => Bool)	true
+Poly1084	TlaOperDecl/Inv2	(() => Bool)	(() => Bool)	true
+Poly1084	TlaOperDecl/Inv3	(() => Bool)	(() => Bool)	true
+Poly1084	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Poly1084	TlaOperDecl/X	(((v -> Int)) => Set(v))	(((a0 -> Int)) => Set(a0))	true
+Poly1084	TlaOperDecl/f1	(() => (Int -> Int))	(() => (Int -> Int))	true
+Poly1084	TlaOperDecl/fa	(() => (Str -> Int))	(() => (Str -> Int))	true
+Poly1085	TlaOperDecl/FunAsSeq	(((Int -> a27), Int, Int) => Seq(a27))	(((Int -> a0), Int, Int) => Seq(a0))	true
+Poly1085	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Poly1085	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Poly1085	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Poly1085	TlaOperDecl/PolyOper	((Set(g)) => (g -> Int))	((Set(a0)) => (a0 -> Int))	true
+Poly1107	TlaOperDecl/BigPlus	((Set((i -> Int))) => (i -> Int))	((Set((a0 -> Int))) => (a0 -> Int))	true
+Poly1107	TlaOperDecl/FunAsSeq	(((Int -> a48), Int, Int) => Seq(a48))	(((Int -> a0), Int, Int) => Seq(a0))	true
+Poly1107	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Poly1107	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Poly1107	TlaOperDecl/MkFun	((a40) => (a40 -> Int))	((a0) => (a0 -> Int))	true
+Poly1107	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Poly1107	TlaOperDecl/TestBigPlus	(() => Bool)	(() => Bool)	true
+Poly1107	TlaOperDecl/\oplus	(((t -> Int), (t -> Int)) => (t -> Int))	(((a0 -> Int), (a0 -> Int)) => (a0 -> Int))	true
+PolyTooGeneral	TlaOperDecl/Id	((a) => a)	((a0) => a0)	true
+PrintTypes	TlaOperDecl/:>	((a158, a159) => (a158 -> a159))	((a0, a1) => (a0 -> a1))	true
+PrintTypes	TlaOperDecl/@@	(((a137 -> a138), (a137 -> a138)) => (a137 -> a138))	(((a0 -> a1), (a0 -> a1)) => (a0 -> a1))	true
+PrintTypes	TlaOperDecl/Any	(() => a98)	(() => a0)	true
+PrintTypes	TlaOperDecl/Assert	((Bool, Str) => Bool)	((Bool, Str) => Bool)	true
+PrintTypes	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+PrintTypes	TlaOperDecl/JavaTime	(() => Int)	(() => Int)	true
+PrintTypes	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+PrintTypes	TlaOperDecl/Permutations	((Set(a107)) => Set((a107 -> a107)))	((Set(a0)) => Set((a0 -> a0)))	true
+PrintTypes	TlaOperDecl/Print	((a131, a132) => a132)	((a0, a1) => a1)	true
+PrintTypes	TlaOperDecl/PrintT	((a129) => Bool)	((a0) => Bool)	true
+PrintTypes	TlaOperDecl/RandomElement	((Set(a104)) => a104)	((Set(a0)) => a0)	true
+PrintTypes	TlaOperDecl/SortSeq	((Seq(a47), ((a47, a47) => Bool)) => (Int -> a47))	((Seq(a0), ((a0, a0) => Bool)) => (Int -> a0))	true
+PrintTypes	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+PrintTypes	TlaOperDecl/TLCEval	((a94) => a94)	((a0) => a0)	true
+PrintTypes	TlaOperDecl/TLCGet	((a120) => a121)	((a0) => a1)	true
+PrintTypes	TlaOperDecl/TLCSet	((a116, a117) => Bool)	((a0, a1) => Bool)	true
+PrintTypes	TlaOperDecl/ToString	((a96) => Str)	((a0) => Str)	true
+PrintTypes	TlaVarDecl/a	Str	Str	true
+PrintTypes	TlaVarDecl/b	Bool	Bool	true
+PrintTypes	TlaVarDecl/c	Int	Int	true
+PrintTypes	TlaVarDecl/d	Set(Str)	Set(Str)	true
+PrintTypes	TlaVarDecl/e	Seq(Str)	Seq(Str)	true
+PrintTypes	TlaVarDecl/f	{ x: Str, y: Str }	{ x: Str, y: Str }	true
+PrisonersTyped	TlaConstDecl/Counter	PRISONER	PRISONER	true
+PrisonersTyped	TlaConstDecl/Prisoner	Set(PRISONER)	Set(PRISONER)	true
+PrisonersTyped	TlaOperDecl/CountInvariant	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/CounterStep	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/Done	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/Fairness	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/FunAsSeq	(((Int -> a79), Int, Int) => Seq(a79))	(((Int -> a0), Int, Int) => Seq(a0))	true
+PrisonersTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/Liveness	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/NonCounterStep	((PRISONER) => Bool)	((PRISONER) => Bool)	true
+PrisonersTyped	TlaOperDecl/OtherPrisoner	(() => Set(PRISONER))	(() => Set(PRISONER))	true
+PrisonersTyped	TlaOperDecl/Safety	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+PrisonersTyped	TlaOperDecl/vars	(() => <<Bool, Bool, (PRISONER -> Int), Int>>)	(() => <<Bool, Bool, (PRISONER -> Int), Int>>)	true
+PrisonersTyped	TlaVarDecl/count	Int	Int	true
+PrisonersTyped	TlaVarDecl/switchAUp	Bool	Bool	true
+PrisonersTyped	TlaVarDecl/switchBUp	Bool	Bool	true
+PrisonersTyped	TlaVarDecl/timesSwitched	(PRISONER -> Int)	(PRISONER -> Int)	true
+QueensTyped	TlaConstDecl/N	Int	Int	true
+QueensTyped	TlaOperDecl/Attacks	((Seq(Int), Int, Int) => Bool)	((Seq(Int), Int, Int) => Bool)	true
+QueensTyped	TlaOperDecl/FunAsSeq	(((Int -> a89), Int, Int) => Seq(a89))	(((Int -> a0), Int, Int) => Seq(a0))	true
+QueensTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/Invariant	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/IsSolution	((Seq(Int)) => Bool)	((Seq(Int)) => Bool)	true
+QueensTyped	TlaOperDecl/NoSolutions	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/PlaceQueen	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/SelectSeq	((Seq(a97), ((a97) => Bool)) => Seq(a97))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+QueensTyped	TlaOperDecl/Solutions	(() => Set(Seq(Int)))	(() => Set(Seq(Int)))	true
+QueensTyped	TlaOperDecl/Spec	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/Termination	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/TypeInvariant	(() => Bool)	(() => Bool)	true
+QueensTyped	TlaOperDecl/vars	(() => <<Set(Seq(Int)), Set(Seq(Int))>>)	(() => <<Set(Seq(Int)), Set(Seq(Int))>>)	true
+QueensTyped	TlaVarDecl/sols	Set(Seq(Int))	Set(Seq(Int))	true
+QueensTyped	TlaVarDecl/todo	Set(Seq(Int))	Set(Seq(Int))	true
+Rec1	TlaOperDecl/Fact	((Int) => Int)	((Int) => Int)	true
+Rec1	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec1	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec1	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec1	TlaOperDecl/UNROLL_DEFAULT_Fact	(() => Int)	(() => Int)	true
+Rec1	TlaOperDecl/UNROLL_TIMES_Fact	(() => Int)	(() => Int)	true
+Rec1	TlaVarDecl/f	Int	Int	true
+Rec10	TlaOperDecl/Fact	((Int) => Int)	((Int) => Int)	true
+Rec10	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec10	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec10	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec10	TlaVarDecl/f	Int	Int	true
+Rec11	TlaOperDecl/Fact	((Int) => Int)	((Int) => Int)	true
+Rec11	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec11	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec11	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec11	TlaOperDecl/UNROLL_DEFAULT_Fact	(() => Int)	(() => Int)	true
+Rec11	TlaVarDecl/f	Int	Int	true
+Rec12	TlaOperDecl/I!A	((Int) => Int)	((Int) => Int)	true
+Rec12	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec12	TlaOperDecl/Init2	(() => Bool)	(() => Bool)	true
+Rec12	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec12	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec12	TlaOperDecl/UNROLL_DEFAULT_I_A	(() => Int)	(() => Int)	true
+Rec12	TlaOperDecl/UNROLL_TIMES_I_A	(() => Int)	(() => Int)	true
+Rec12	TlaVarDecl/f	Int	Int	true
+Rec2	TlaOperDecl/Card	((Set(n)) => Int)	((Set(a0)) => Int)	true
+Rec2	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec2	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec2	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec2	TlaOperDecl/UNROLL_DEFAULT_Card	(() => Int)	(() => Int)	true
+Rec2	TlaOperDecl/UNROLL_TIMES_Card	(() => Int)	(() => Int)	true
+Rec2	TlaVarDecl/set	Set(Int)	Set(Int)	true
+Rec2	TlaVarDecl/size	Int	Int	true
+Rec3	TlaOperDecl/Fib	(() => (Int -> Int))	(() => (Int -> Int))	true
+Rec3	TlaOperDecl/FibT	(() => Set((Int -> Int)))	(() => Set((Int -> Int)))	true
+Rec3	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec3	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec3	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec3	TlaVarDecl/fibComp	Int	Int	true
+Rec3	TlaVarDecl/fibCompPrev	Int	Int	true
+Rec3	TlaVarDecl/fibSpec	Int	Int	true
+Rec3	TlaVarDecl/n	Int	Int	true
+Rec4	TlaOperDecl/Fib	((Int) => Int)	((Int) => Int)	true
+Rec4	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec4	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec4	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec4	TlaOperDecl/UNROLL_DEFAULT_Fib	(() => Int)	(() => Int)	true
+Rec4	TlaOperDecl/UNROLL_TIMES_Fib	(() => Int)	(() => Int)	true
+Rec4	TlaVarDecl/f	Int	Int	true
+Rec5	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec5	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec5	TlaOperDecl/MAX_POWER	(() => Int)	(() => Int)	true
+Rec5	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec5	TlaOperDecl/Procs	(() => Set(Str))	(() => Set(Str))	true
+Rec5	TlaOperDecl/Sum	((Set(Str)) => Int)	((Set(Str)) => Int)	true
+Rec5	TlaOperDecl/UNROLL_DEFAULT_Sum	(() => Int)	(() => Int)	true
+Rec5	TlaOperDecl/UNROLL_TIMES_Sum	(() => Int)	(() => Int)	true
+Rec5	TlaVarDecl/votingPower	(Str -> Int)	(Str -> Int)	true
+Rec6	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec6	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec6	TlaOperDecl/N	(() => Int)	(() => Int)	true
+Rec6	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec6	TlaOperDecl/Sum	((Set(Int)) => Int)	((Set(Int)) => Int)	true
+Rec6	TlaOperDecl/UNROLL_DEFAULT_Sum	(() => Int)	(() => Int)	true
+Rec6	TlaOperDecl/UNROLL_TIMES_Sum	(() => Int)	(() => Int)	true
+Rec6	TlaVarDecl/count	Int	Int	true
+Rec6	TlaVarDecl/set	Set(Int)	Set(Int)	true
+Rec8	TlaOperDecl/Fact	(() => (Int -> Int))	(() => (Int -> Int))	true
+Rec8	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec8	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec8	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec8	TlaVarDecl/factComp	Int	Int	true
+Rec8	TlaVarDecl/factSpec	Int	Int	true
+Rec8	TlaVarDecl/n	Int	Int	true
+Rec9	TlaOperDecl/Card	(() => (Set(Int) -> Int))	(() => (Set(Int) -> Int))	true
+Rec9	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Rec9	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Rec9	TlaOperDecl/MAX_NUM	(() => Int)	(() => Int)	true
+Rec9	TlaOperDecl/NUMS	(() => Set(Int))	(() => Set(Int))	true
+Rec9	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Rec9	TlaVarDecl/set	Set(Int)	Set(Int)	true
+Rec9	TlaVarDecl/size	Int	Int	true
+SlidingPuzzlesTyped	TlaOperDecl/ChooseOne	((Set(Set(<<Int, Int>>)), ((Set(<<Int, Int>>)) => Bool)) => Set(<<Int, Int>>))	((Set(Set(<<Int, Int>>)), ((Set(<<Int, Int>>)) => Bool)) => Set(<<Int, Int>>))	true
+SlidingPuzzlesTyped	TlaOperDecl/H	(() => Int)	(() => Int)	true
+SlidingPuzzlesTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+SlidingPuzzlesTyped	TlaOperDecl/Klotski	(() => Set(Set(<<Int, Int>>)))	(() => Set(Set(<<Int, Int>>)))	true
+SlidingPuzzlesTyped	TlaOperDecl/KlotskiGoal	(() => Bool)	(() => Bool)	true
+SlidingPuzzlesTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+SlidingPuzzlesTyped	TlaOperDecl/Piece	(() => Set(Set(<<Int, Int>>)))	(() => Set(Set(<<Int, Int>>)))	true
+SlidingPuzzlesTyped	TlaOperDecl/Pos	(() => Set(<<Int, Int>>))	(() => Set(<<Int, Int>>))	true
+SlidingPuzzlesTyped	TlaOperDecl/TypeOK	(() => Bool)	(() => Bool)	true
+SlidingPuzzlesTyped	TlaOperDecl/W	(() => Int)	(() => Int)	true
+SlidingPuzzlesTyped	TlaOperDecl/dir	((<<Int, Int>>, Set(<<Int, Int>>)) => Set(<<Int, Int>>))	((<<Int, Int>>, Set(<<Int, Int>>)) => Set(<<Int, Int>>))	true
+SlidingPuzzlesTyped	TlaOperDecl/move	((<<Int, Int>>, <<Int, Int>>) => <<Set(<<Int, Int>>), Set(<<Int, Int>>)>>)	((<<Int, Int>>, <<Int, Int>>) => <<Set(<<Int, Int>>), Set(<<Int, Int>>)>>)	true
+SlidingPuzzlesTyped	TlaOperDecl/update	((<<Int, Int>>, Set(<<Int, Int>>)) => Set(Set(Set(<<Int, Int>>))))	((<<Int, Int>>, Set(<<Int, Int>>)) => Set(Set(Set(<<Int, Int>>))))	true
+SlidingPuzzlesTyped	TlaVarDecl/board	Set(Set(<<Int, Int>>))	Set(Set(<<Int, Int>>))	true
+TestAliasNew	TlaOperDecl/Foo	((UNINTERPRETED_TYPE) => Set(UNINTERPRETED_TYPE))	((UNINTERPRETED_TYPE) => Set(UNINTERPRETED_TYPE))	true
+TestAliasOld	TlaOperDecl/TestAlias_aliases	(() => Bool)	(() => Bool)	true
+TestAnnotations	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TestAnnotations	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+TestAnnotations	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TestAnnotations	TlaOperDecl/Test	(() => Bool)	(() => Bool)	true
+TestAnnotations	TlaVarDecl/S	Set(Int)	Set(Int)	true
+TestFolds	TlaOperDecl/AllTests	(() => Bool)	(() => Bool)	true
+TestFolds	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TestFolds	TlaOperDecl/MapThenFoldSet	((((w, x) => x), x, ((a26) => w), ((Set(a26)) => a26), Set(a26)) => x)	((((a0, a1) => a1), a1, ((a2) => a0), ((Set(a2)) => a2), Set(a2)) => a1)	true
+TestFolds	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TestFolds	TlaOperDecl/Test1	(() => Bool)	(() => Bool)	true
+TestGetXWithRows	TlaOperDecl/GetX	(({ x: b, c }) => b)	(({ x: a0, a15 }) => a0)	true
+TestRecordsNew	TlaOperDecl/AllTests	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestCtor	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestDomain	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestRecCtor	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestRecExists	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestRowAccess	(() => Bool)	(() => Bool)	true
+TestRecordsNew	TlaOperDecl/TestRowUpdate	(() => Bool)	(() => Bool)	true
+TestReqAckVariants	TlaOperDecl/Amounts	(() => Set(Int))	(() => Set(Int))	true
+TestReqAckVariants	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TestReqAckVariants	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TestReqAckVariants	TlaOperDecl/ProcessRequest	((Int) => Bool)	((Int) => Bool)	true
+TestReqAckVariants	TlaOperDecl/SelectSeq	((Seq(a66), ((a66) => Bool)) => Seq(a66))	((Seq(a0), ((a0) => Bool)) => Seq(a0))	true
+TestReqAckVariants	TlaOperDecl/SendRequest	((Int) => Bool)	((Int) => Bool)	true
+TestReqAckVariants	TlaOperDecl/UNIT	(() => UNIT)	(() => UNIT)	true
+TestReqAckVariants	TlaVarDecl/balance	Int	Int	true
+TestReqAckVariants	TlaVarDecl/log	Seq(Lacking(Int) | Withdraw(Int))	Seq(Lacking(Int) | Withdraw(Int))	true
+TestReqAckVariants	TlaVarDecl/msgs	Set(Ack({ success: Bool }) | Req({ ask: Int }))	Set(Ack({ success: Bool }) | Req({ ask: Int }))	true
+TestVariants	TlaOperDecl/AllTests	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/FunAsSeq	(((Int -> a30), Int, Int) => Seq(a30))	(((Int -> a0), Int, Int) => Seq(a0))	true
+TestVariants	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/TestVariant	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/TestVariantFilter	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/TestVariantGetOrElse	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/TestVariantGetUnsafe	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/TestVariantTag	(() => Bool)	(() => Bool)	true
+TestVariants	TlaOperDecl/UNIT	(() => UNIT)	(() => UNIT)	true
+TestVariants	TlaOperDecl/VarA	(() => A(Int) | B({ value: Str }))	(() => A(Int) | B({ value: Str }))	true
+TestVariants	TlaOperDecl/VarB	(() => A(Int) | B({ value: Str }))	(() => A(Int) | B({ value: Str }))	true
+TestVariants	TlaOperDecl/VarC	(() => C({ value: Str }))	(() => C({ value: Str }))	true
+TestVariants	TlaVarDecl/x	Int	Int	true
+TwoPhaseTyped	TlaConstDecl/RM	Set(RM)	Set(RM)	true
+TwoPhaseTyped	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/Message	(() => Set(Abort(NIL) | Commit(NIL) | Prepared(RM)))	(() => Set(Abort(NIL) | Commit(NIL) | Prepared(RM)))	true
+TwoPhaseTyped	TlaOperDecl/MkAbort	(() => Abort(NIL) | Commit(NIL) | Prepared(RM))	(() => Abort(NIL) | Commit(NIL) | Prepared(RM))	true
+TwoPhaseTyped	TlaOperDecl/MkCommit	(() => Abort(NIL) | Commit(NIL) | Prepared(RM))	(() => Abort(NIL) | Commit(NIL) | Prepared(RM))	true
+TwoPhaseTyped	TlaOperDecl/MkPrepared	((RM) => Abort(NIL) | Commit(NIL) | Prepared(RM))	((RM) => Abort(NIL) | Commit(NIL) | Prepared(RM))	true
+TwoPhaseTyped	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/RMChooseToAbort	((RM) => Bool)	((RM) => Bool)	true
+TwoPhaseTyped	TlaOperDecl/RMPrepare	((RM) => Bool)	((RM) => Bool)	true
+TwoPhaseTyped	TlaOperDecl/RMRcvAbortMsg	((RM) => Bool)	((RM) => Bool)	true
+TwoPhaseTyped	TlaOperDecl/RMRcvCommitMsg	((RM) => Bool)	((RM) => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TCConsistent	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TMAbort	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TMCommit	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TMRcvPrepared	((RM) => Bool)	((RM) => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TPSpec	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TPTypeOK	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/TwoPhaseTyped_aliases	(() => Bool)	(() => Bool)	true
+TwoPhaseTyped	TlaOperDecl/UNIT	(() => UNIT)	(() => UNIT)	true
+TwoPhaseTyped	TlaVarDecl/msgs	Set(Abort(NIL) | Commit(NIL) | Prepared(RM))	Set(Abort(NIL) | Commit(NIL) | Prepared(RM))	true
+TwoPhaseTyped	TlaVarDecl/rmState	(RM -> Str)	(RM -> Str)	true
+TwoPhaseTyped	TlaVarDecl/tmPrepared	Set(RM)	Set(RM)	true
+TwoPhaseTyped	TlaVarDecl/tmState	Str	Str	true
+Unchanged660	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Unchanged660	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Unchanged660	TlaVarDecl/x	Int	Int	true
+Unchanged660	TlaVarDecl/y	Int	Int	true
+letpoly	TlaOperDecl/Extend	(((n -> o), n, o) => (n -> o))	(((a0 -> a1), a0, a1) => (a0 -> a1))	true
+letpoly	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+letpoly	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+letpoly	TlaVarDecl/intToStr	(Int -> Str)	(Int -> Str)	true
+letpoly	TlaVarDecl/strToInt	(Str -> Int)	(Str -> Int)	true
+letpoly_inst	TlaOperDecl/A	(((s -> t), s) => t)	(((a0 -> a1), a0) => a1)	true
+letpoly_inst	TlaOperDecl/B	(((p -> p), p) => p)	(((a0 -> a0), a0) => a0)	true
+letpoly_inst	TlaOperDecl/C	(() => <<Int, Bool>>)	(() => <<Int, Bool>>)	true
+letpoly_inst	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+letpoly_inst	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+letpoly_inst	TlaVarDecl/pair	<<Int, Bool>>	<<Int, Bool>>	true
+schroedinger_cat	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+schroedinger_cat	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+schroedinger_cat	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+schroedinger_cat	TlaVarDecl/state	Str	Str	true
+ComposeOps	TlaOperDecl/Apply	((((l) => m), l) => m)	((((a0) => a1), a0) => a1)	true
+ComposeOps	TlaOperDecl/Bad	(() => Bool)	(() => Bool)	true
+ComposeOps	TlaOperDecl/Flip	((Bool) => Bool)	((Bool) => Bool)	true
+ComposeOps	TlaOperDecl/Identity	((i) => i)	((a0) => a0)	true
+ComposeOps	TlaOperDecl/Inc	((Int) => Int)	((Int) => Int)	true
+ComposeOps	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+ComposeOps	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+ComposeOps	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+ComposeOps	TlaOperDecl/Twice	((((f) => f), f) => f)	((((a0) => a0), a0) => a0)	true
+ComposeOps	TlaVarDecl/x	Int	Int	true
+Curried	TlaOperDecl/Bad	(() => Bool)	(() => Bool)	true
+Curried	TlaOperDecl/F	(() => (Int -> (Int -> Int)))	(() => (Int -> (Int -> Int)))	true
+Curried	TlaOperDecl/G	(() => (Int -> (Int -> Int)))	(() => (Int -> (Int -> Int)))	true
+Curried	TlaOperDecl/H	(() => (Int -> (Int -> Int)))	(() => (Int -> (Int -> Int)))	true
+Curried	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+Curried	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+Curried	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+Curried	TlaVarDecl/x	Int	Int	true
+GraphValues	TlaOperDecl/Bad	(() => Bool)	(() => Bool)	true
+GraphValues	TlaOperDecl/F	(() => (Int -> { ok: Bool, tags: Set(Int) }))	(() => (Int -> { ok: Bool, tags: Set(Int) }))	true
+GraphValues	TlaOperDecl/G	(() => (Int -> { ok: Bool, tags: Set(Int) }))	(() => (Int -> { ok: Bool, tags: Set(Int) }))	true
+GraphValues	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+GraphValues	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+GraphValues	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+GraphValues	TlaVarDecl/x	Int	Int	true
+CurriedState	TlaOperDecl/Bad	(() => Bool)	(() => Bool)	true
+CurriedState	TlaOperDecl/Init	(() => Bool)	(() => Bool)	true
+CurriedState	TlaOperDecl/Inv	(() => Bool)	(() => Bool)	true
+CurriedState	TlaOperDecl/Next	(() => Bool)	(() => Bool)	true
+CurriedState	TlaVarDecl/f	(Int -> (Int -> Int))	(Int -> (Int -> Int))	true

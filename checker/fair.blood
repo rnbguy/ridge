@@ -1,0 +1,41 @@
+namespace ridge
+
+fn Encoder.equalValues(mut m:Encoder,left:Vec<Alt>,right:Vec<Alt>)->str fails {Problem} {
+    let same="false"
+    for a in left {for b in right {
+        let eq=m.same(a.v,b.v)?
+        let g=m.gate("and",a.g,b.g)
+        let both=m.gate("and",g,eq)
+        same=m.gate("or",same,both)
+    }}
+    same
+}
+
+// Build the action against a private successor. Its selectors are locally
+// bound, so an enabled alternative need not be the edge on the chosen lasso.
+// Reuse the transition compiler for dependent assignments and disjunctions.
+fn Encoder.enabledAt(m:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let bound=Vec.new<str>()
+    t.order(k,mut bound)?
+    let local=m.underIndex()?
+    local.states=m.states.slice(0,d+1).clone()
+    local.typeInfo=m.typeInfo.clone()
+    local.searching=true
+    let edge=local.rel(t,k,d+1,env)?
+    if edge=="false" && local.invalid=="false" {return "false"}
+    if sub is .Some(view) {
+        t.requireBound(view,bound,true)?
+        let before=local.values(t,view,d,env)?
+        let after=local.values(t,view,d+1,env)?
+        let same=local.equalValues(before,after)?
+        edge=local.gate("and",edge,neg(same))
+    }
+    if local.defs!="" || local.invalid!="false" || local.witnessOnly {
+        fail Problem {why:"Inconclusive: action needs unsupported successor constraints"}
+    }
+    let names=Vec.new<str>()
+    for v in bound {names.push("(v_${v}_${d+1} (_ BitVec 32))")}
+    for sym in local.symbols {names.push("($sym Int)")}
+    if names.is_empty() {return edge}
+    "(exists (${std.text.join(names," ")}) $edge)"
+}

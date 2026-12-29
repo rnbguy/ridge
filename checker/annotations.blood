@@ -1,0 +1,26 @@
+namespace ridge
+
+fn cleanComments(text:str)->str {
+    let chunks=Vec.new<str>()
+    for line in text.lines() {
+        chunks.push(line.replace("\\*","").split("//")[0].trim().clone())
+    }
+    std.text.join(chunks," ")
+}
+
+fn annotationAt(lines:Vec<str>,index:u64)->str {
+    let start=index
+    while start>0 {
+        let line=lines[start-1].trim()
+        if !line.contains("@type:") && !line.starts_with("\\*") && !line.starts_with("*") && !line.starts_with("(*") && line!="" {break}
+        start-=1
+        if line.contains("@type(\"") {
+            return line.split("@type(\"")[1].split("\"")[0].clone()
+        }
+        if line.contains("@type:") {
+            let note=cleanComments(std.text.join(lines.slice(start,index),"\n"))
+            return note.split("@type:")[1].split(";")[0].trim().clone()
+        }
+    }
+    ""
+}

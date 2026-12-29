@@ -1,0 +1,72 @@
+module	apalache	ridge	first_output_excerpt
+tla/Annotations.tla	0	1	Ridge: Unknown operator $RecursiveFcnSpec
+tla/AnnotationsAndInstances592.tla	0	1	Ridge: No monomorphic entry points
+tla/AnnotationsAndSubstitutions596.tla	0	1	Ridge: Missing @type for myArr at line 4
+tla/Bug3274.tla	0	1	Ridge: Unknown operator $UnboundedChoose
+tla/Bug832.tla	255	1	Ridge: Use <<...>> for tuple types
+tla/Bug860.tla	255	1	Ridge: No monomorphic entry points
+tla/Bug874.tla	120	1	Ridge: Unexpected field or tag b
+tla/Bug914.tla	120	1	Ridge: Bad field
+tla/Bug925.tla	120	1	Ridge: No monomorphic entry points
+tla/CarTalkPuzzleTyped.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/ChangRobertsTyped.tla	0	1	Ridge: Unsupported assumption
+tla/ChangRobertsTyped_Test.tla	0	1	Ridge: Unsupported operator override
+tla/Channel.tla	255	1	Ridge: Missing @type for Data at line 5
+tla/ChannelTyped.tla	0	0	Types: {"chan":"{val:DATUM,rdy:Int,ack:Int}"}
+tla/CigaretteSmokersTyped.tla	0	1	Ridge: Unsupported assumption
+tla/CommentedTypeAnnotation.tla	0	1	Ridge: No monomorphic entry points
+tla/ConstantOperator.tla	0	1	Ridge: Unknown type (Int, Int) => Bool
+tla/ConstantOperatorImpl.tla	0	1	Unresolved name or binding
+tla/Empty.tla	0	1	Ridge: No monomorphic entry points
+tla/Except617.tla	0	0	Types: {"table1":"(Int -> {foo:Int,bar:Str})","table2":"(Str -> Str)","table3":"{num:Int,tup:<<Str,Int>>}"}
+tla/ExistTuple476.tla	0	1	Unresolved name or binding
+tla/FiniteSetsExtTyped.tla	0	0	Types: {}
+tla/FunctionsTyped.tla	0	1	Ridge: No monomorphic entry points
+tla/GameOfLifeTyped.tla	0	1	Ridge: Unsupported assumption
+tla/HourClockTyped.tla	0	0	Types: {"hr":"Int"}
+tla/LamportMutexTyped.tla	0	1	Ridge: Unsupported assumption
+tla/MC_LamportMutexTyped.tla	0	1	Ridge: Unsupported assumption
+tla/MegaSpec1.tla	0	1	Ridge: Unsupported assumption
+tla/MissionariesAndCannibalsTyped.tla	0	0	Types: {"bank_of_boat":"Str","who_is_on_bank":"(Str -> Set(PERSON))"}
+tla/PascalTriangle.tla	0	1	Ridge: Unknown operator $RecursiveFcnSpec
+tla/Poly1084.tla	0	0	Types: {}
+tla/Poly1085.tla	0	1	Ridge: Unsupported SANY node
+tla/Poly1107.tla	0	1	Ridge: Unsupported SANY node
+tla/PolyTooGeneral.tla	0	1	Ridge: No monomorphic entry points
+tla/PrintTypes.tla	0	0	Types: {"a":"Str","b":"Bool","c":"Int","d":"Set(Str)","e":"Seq(Str)","f":"{x:Str,y:Str}"}
+tla/PrisonersTyped.tla	0	1	Ridge: Unsupported assumption
+tla/QueensTyped.tla	0	1	Ridge: Unsupported assumption
+tla/Rec1.tla	0	1	Ridge: Cyclic or too deep
+tla/Rec10.tla	0	1	Ridge: Cyclic or too deep
+tla/Rec11.tla	0	1	Ridge: Cyclic or too deep
+tla/Rec12.tla	0	1	Ridge: Cyclic or too deep
+tla/Rec2.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/Rec3.tla	0	1	Ridge: Unknown operator $RecursiveFcnSpec
+tla/Rec4.tla	0	1	Ridge: Cyclic or too deep
+tla/Rec5.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/Rec6.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/Rec8.tla	0	1	Ridge: Unknown operator $RecursiveFcnSpec
+tla/Rec9.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/SlidingPuzzlesTyped.tla	0	1	Ridge: Unknown operator $BoundedChoose
+tla/TestAliasNew.tla	0	1	Ridge: No monomorphic entry points
+tla/TestAliasNewMissing.tla	255	1	Ridge: No monomorphic entry points
+tla/TestAliasOld.tla	0	0	Types: {}
+tla/TestAnnotations.tla	0	1	Ridge: Missing @type for S at line 17
+tla/TestFolds.tla	0	1	blood failure: std.sys.Nonzero
+tla/TestGetX.tla	120	1	Ridge: No monomorphic entry points
+tla/TestGetXWithRows.tla	0	1	Ridge: No monomorphic entry points
+tla/TestRecordsNew.tla	0	0	Types: {}
+tla/TestRecordsNewIll1.tla	120	1	Ridge: Missing field or tag b
+tla/TestRecordsNewIll2.tla	120	1	Ridge: Unexpected field or tag c
+tla/TestRecordsNewIll3.tla	120	1	Ridge: Unexpected field or tag c
+tla/TestRecordsNewIll4.tla	120	1	Ridge: Unexpected field or tag c
+tla/TestReqAckVariants.tla	0	0	Types: {"balance":"Int","msgs":"Set(Req({ask:Int}) | Ack({success:Bool}))","log":"Seq(Withdraw(Int) | Lacking(Int))"}
+tla/TestUnsafeRecord.tla	120	1	Ridge: Unexpected field or tag b
+tla/TestVariants.tla	0	0	Types: {"x":"Int"}
+tla/TwoPhaseTyped.tla	0	0	Types: {"rmState":"(RM -> Str)","tmState":"Str","tmPrepared":"Set(RM)","msgs":"Set(Abort(NIL) | Commit(NIL) | Prepared(R
+tla/Unchanged660.tla	0	0	Types: {"x":"Int","y":"Int"}
+tla/UntypedConst.tla	255	1	Ridge: Missing @type for N at line 7
+tla/UntypedVar.tla	255	1	Ridge: Missing @type for x at line 11
+tla/letpoly.tla	0	0	Types: {"strToInt":"(Str -> Int)","intToStr":"(Int -> Str)"}
+tla/letpoly_inst.tla	0	0	Types: {"pair":"<<Int,Bool>>"}
+tla/schroedinger_cat.tla	0	0	Types: {"state":"Str"}

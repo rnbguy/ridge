@@ -1,0 +1,96 @@
+namespace ridge
+
+fn Task.requireBound(t:Task,k:u64,bound:Vec<str>,primed:bool) fails {Problem} {
+    let n=t.nodes[k].clone()
+    if n.op=="ENABLED" {return}
+    if primed && n.op=="Var" && !bound.contains(n.text) {
+        fail Problem {why:"Assignment error: ${n.text}' used before assignment"}
+    }
+    for y in n.xs {t.requireBound(y,bound,primed || n.op=="PRIME")?}
+}
+
+// Follow Apalache's left-to-right assignment rule before selecting a backend.
+// Alternative branches get separate environments. Only common assignments
+// may be read after a disjunction.
+fn Task.order(t:Task,k:u64,mut bound:Vec<str>) fails {Problem} {
+    let n=t.nodes[k].clone()
+    let xs=n.xs.clone()
+    if n.op=="AND" {
+        for y in xs {t.order(y,mut bound)?}
+        return
+    }
+    if n.op=="OR" || n.op=="IF" {
+        let start=if n.op=="IF" {1u64} else {0u64}
+        if start==1 {t.requireBound(xs[0],bound,false)?}
+        let shared=t.vars.clone()
+        let any=bound.clone()
+        for j in start..xs.len() {
+            if t.nodes[xs[j]].op=="Undefined" {continue}
+            let branch=bound.clone()
+            t.order(xs[j],mut branch)?
+            for name in branch {if !any.contains(name) {any.push(name.clone())}}
+            shared=[v.clone() for v in shared if branch.contains(v)]
+        }
+        for name in any {
+            if !shared.contains(name) {fail Problem {why:"Assignment error: branch missing assignment to $name"}}
+        }
+        for v in shared {if !bound.contains(v) {bound.push(v.clone())}}
+        return
+    }
+    if n.op=="EXISTS3" {
+        t.requireBound(xs[0],bound,false)?
+        t.order(xs[1],mut bound)?
+        return
+    }
+    if n.op=="UNCHANGED" {
+        let v=t.nodes[xs[0]].clone()
+        let parts=if v.op=="TUPLE" {v.xs.clone()} else {xs.clone()}
+        for part in parts {
+            let item=t.nodes[part].clone()
+            if item.op=="Var" && !bound.contains(item.text) {bound.push(item.text.clone())}
+        }
+        return
+    }
+    if n.op=="EQ" || n.op=="SET_IN" {
+        let lhs=t.nodes[xs[0]].clone()
+        if lhs.op=="PRIME" && t.nodes[lhs.xs[0]].op=="Var" {
+            t.requireBound(xs[1],bound,false)?
+            let name=t.nodes[lhs.xs[0]].text.clone()
+            if !bound.contains(name) {bound.push(name)}
+            return
+        }
+    }
+    t.requireBound(k,bound,false)?
+}
+
+test "a later assignment cannot justify an earlier read" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let y=p.put("Var","y",[])
+    let xp=p.put("PRIME","",[x])
+    let yp=p.put("PRIME","",[y])
+    let read=p.put("EQ","",[xp,yp])
+    let write=p.put("EQ","",[yp,x])
+    let bad=p.put("AND","",[read,write])
+    let good=p.put("AND","",[write,read])
+    let task=Task {nodes:p.cells,vars:["x","y"],init:0,step:good,prop:0,bound:1,temporal:false}
+    let env=Vec.new<str>()
+    let failed=try {task.order(bad,mut env)?;false} catch {Problem {..}=>true}
+    assert failed
+    task.order(good,mut env)?
+    assert env.len()==2
+}
+test "alternatives must agree on newly assigned variables" {
+    let p=Pool {}
+    let x=p.put("Var","x",[])
+    let xp=p.put("PRIME","",[x])
+    let stay=p.put("EQ","",[xp,x])
+    let noop=p.put("TRUE","",[])
+    let k=p.put("OR","",[stay,noop])
+    let t=Task {nodes:p.cells,vars:["x"],init:0,step:k,prop:0,bound:1,temporal:false}
+    let env=Vec.new<str>()
+    let failed=try {t.order(k,mut env)?;false} catch {Problem {..}=>true}
+    assert failed
+    env.push("x")
+    t.order(k,mut env)?
+}

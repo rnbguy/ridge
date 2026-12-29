@@ -1,0 +1,131 @@
+namespace ridge
+fn chooseScalar(t:Task,tree:Tree,o:Options,source:str,types:str)->Option<Program> {
+    if o.prop.contains(",") || t.vars.is_empty() {return .None}
+    let sorts=Vec.new<str>()
+    for v in t.vars {
+        if types.contains("\"$v\":\"Seq(Int)\"") && !o.temporal {sorts.push("Seq(Int)")}
+        else if types.contains("\"$v\":\"Int\"") {sorts.push("Int")}
+        else if types.contains("\"$v\":\"Str\"") {sorts.push("Str")}
+        else if types.contains("\"$v\":\"Bool\"") {sorts.push("Bool")}
+    }
+    if sorts.len()==t.vars.len() {
+        let candidate:Option<Program>=try {.Some(direct(t,sorts)?)} catch {Unsupported {..}=>.None}
+        if candidate is .Some(p) {return .Some(p)}
+    }
+    if actionProperty(t,t.prop) || o.temporal || !o.configValues.is_empty() {return .None}
+    for node in tree.nodes {if node.tag=="AssumeNode" {return .None}}
+    for node in t.nodes {if node.op=="RecOp" || node.op=="RecursiveFun" {return .None}}
+    let input=tree.clone()
+    try {
+        let p=compile(move input,o.init,o.step,o.prop,o.bound,source.lines(),o.cinit)?
+        .Some(p)
+    } catch { Unsupported {..}=>.None, NotFound {..}=>.None }
+}
+fn scalarFrame(p:Program,d:u64,symmetric:bool)->Frame {
+    let extend=""
+    let read="(get-value ("
+    for j in 0..=d {
+        for k in 0..p.vars.len() {
+            let name="v_${p.vars[k]}_$j"
+            if p.sorts[k]=="Seq(Int)" {
+                if j==d {
+                    extend.push("(declare-const $name (Array Int Int))\n")
+                    for i in 0..=p.width {extend.push("(define-fun item_${name}_$i () Int (select $name $i))\n")}
+                }
+                for i in 0..=p.width {read.push(" item_${name}_$i")}
+                continue
+            }
+            if j==d {
+                let sort=if p.sorts[k]=="Set(Int)" { "(_ BitVec ${p.width})" } else if p.sorts[k]=="Str" {"Int"} else {p.sorts[k].clone()}
+                extend.push("(declare-const $name $sort)\n")
+            }
+            read.push(" $name")
+        }
+    }
+    extend.push(p.frames[d].extend)
+    if symmetric {
+        for bit in 1..p.width {
+            let previous=""
+            let current=""
+            for j in 0..=d {
+                for v in p.vars {
+                    let a="((_ extract ${bit-1} ${bit-1}) v_${v}_$j)"
+                    let b="((_ extract $bit $bit) v_${v}_$j)"
+                    if previous=="" { previous=a;current=b }
+                    else {previous="(concat $previous $a)";current="(concat $current $b)"}
+                }
+            }
+            extend.push("\n(assert (bvule $previous $current))")
+        }
+    }
+    read.push("))")
+    Frame {extend,bad:p.frames[d].bad.clone(),read}
+}
+// A conservative syntactic proof: bound elements can only occur as
+// singleton/finite set elements. No distinguished value or arithmetic.
+fn equivariant(t:Task,p:Program)->bool {
+    if p.sorts.contains("Seq(Int)") {return false}
+    if p.width<2 || p.width>16 {return false}
+    for sort in p.sorts { if sort!="Set(Int)" {return false} }
+    for n in t.nodes {
+        match n.op {
+            "SET_ENUM"=>{ for y in n.xs { if t.nodes[y].op!="Bound" {return false} } },
+            "Int"|"INT_RANGE"|"Var"|"Bound"|"SET_UNION2"|"SET_MINUS"|"SET_INTERSECT"|"PRIME"|"EQ"|"NE"|"AND"|"OR"|"TUPLE"|"UNCHANGED"|"EXISTS3"|"FORALL3"=>{},
+            _=>return false
+        }
+        if n.op!="SET_ENUM" { for y in n.xs { if t.nodes[y].op=="Bound" {return false} } }
+    }
+    true
+}
+fn setJSON(bv:str,width:u64)->str fails {Problem} {
+    let bits=if bv.starts_with("#x") { std.num.parse_u64_radix(bv[2..bv.len()],16) ?? fail Problem {why:bv.clone()} }
+        else { std.num.parse_u64_radix(bv[2..bv.len()],2) ?? fail Problem {why:bv.clone()} }
+    let vs=Vec.new<str>()
+    for j in 0..width {
+        if bits%2==1 {vs.push("{\"#bigint\":\"$j\"}")}
+        bits=bits/2
+    }
+    "{\"#set\":[${std.text.join(vs,",")}]}"
+}
+fn scalarTrace(t:Task,p:Program,d:u64,raw:str)->str fails {Problem} {
+    let words=raw.replace("(- ","-").replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let vals=Vec.new<str>()
+    for s in words { if s!="" { vals.push(s.clone()) } }
+    let idx:u64=0
+    let states=Vec.new<str>()
+    let params=if p.constant=="" {""} else {"\"params\":[\"${p.constant}\"],"}
+    for j in 0..=d {
+        let fields=Vec.new<str>()
+        fields.push("\"#meta\":{\"index\":$j}")
+        if p.constant!="" { fields.push("\"${p.constant}\":${setJSON("#xffffffffffffffff",p.width)?}") }
+        for k in 0..p.vars.len() {
+            let name=p.vars[k].clone()
+            if p.sorts[k]=="Seq(Int)" {
+                let seq=Vec.new<str>()
+                let len=0u64
+                for i in 0..=p.width {
+                    if idx+1>=vals.len() || vals[idx]!="item_v_${name}_${j}_$i" {fail Problem {why:"Malformed sequence model"}}
+                    if i==0 {
+                        len=std.num.parse_u64(vals[idx+1]) ?? fail Problem {why:"Invalid length"}
+                        if len>p.width {fail Problem {why:"Unbounded sequence"}}
+                    } else if i<=len {seq.push("{\"#bigint\":\"${vals[idx+1]}\"}")}
+                    idx+=2
+                }
+                fields.push("\"$name\":[${std.text.join(seq,",")}]")
+                continue
+            }
+            if idx+1>=vals.len() || vals[idx]!="v_${name}_$j" {fail Problem {why:"Malformed Z3 model"}}
+            let rawval=vals[idx+1].clone()
+            let ty=p.sorts[k].clone()
+            let value=if ty=="Str" {
+                let key=std.num.parse_u64(rawval) ?? fail Problem {why:"Unrepresentable string"}
+                if key>=t.nodes.len() || t.nodes[key].op!="Str" {fail Problem {why:"Unknown string atom"}}
+                std.json.encode(t.nodes[key].text)
+            } else if ty=="Set(Int)" {setJSON(rawval,p.width)?} else if ty=="Int" { "{\"#bigint\":\"$rawval\"}" } else {rawval.clone()}
+            fields.push("\"$name\":$value")
+            idx+=2
+        }
+        states.push("{${std.text.join(fields,",")}}")
+    }
+    "{\"#meta\":{\"format\":\"ITF\"},$params\"vars\":${std.json.encode(p.vars)},\"states\":[${std.text.join(states,",")}]}"
+}

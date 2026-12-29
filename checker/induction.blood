@@ -1,0 +1,134 @@
+namespace ridge
+
+// A small inductive proof for lower bounds on fixed-domain maps. At each
+// EXCEPT key, assume only the old lower bound at that key. Abstract other
+// integer reads to independent SMT constants, retaining sharing by DAG ID.
+// Every obligation must hold for ALL values of those constants.
+@derive(Copy)
+struct LowerBound { variable:u64, limit:u64 }
+fn Task.lowerBound(t:Task)->Option<LowerBound> {
+    let n=t.nodes[t.prop].clone()
+    if n.op=="AND" && n.xs.len()==1 {n=t.nodes[n.xs[0]].clone()}
+    if n.op!="FORALL3" || t.nodes[n.xs[0]].op!="SET_ENUM" {return .None}
+    for key in t.nodes[n.xs[0]].xs {
+        if t.nodes[key].op!="Str" && t.nodes[key].op!="Int" {return .None}
+    }
+    let body=t.nodes[n.xs[1]].clone()
+    if body.op!="GE" || t.nodes[body.xs[1]].op!="Int" {return .None}
+    let read=t.nodes[body.xs[0]].clone()
+    if read.op!="FUN_APP" || t.nodes[read.xs[0]].op!="Var" {return .None}
+    let index=t.nodes[read.xs[1]].clone()
+    if index.op!="Bound" || index.text!=n.text {return .None}
+    let parts=Vec.new<u64>()
+    initParts(t,t.init,mut parts)
+    for k in parts {
+        let eq=t.nodes[k].clone()
+        if eq.op!="EQ" || eq.xs[0]!=read.xs[0] {continue}
+        let ctor=t.nodes[eq.xs[1]].clone()
+        if ctor.op=="FUN_CTOR" && ctor.xs[0]==n.xs[0] && t.nodes[ctor.xs[1]].op=="Int" {
+            let initial=std.num.parse_i64(t.nodes[ctor.xs[1]].text) ?? return .None
+            let limit=std.num.parse_i64(t.nodes[body.xs[1]].text) ?? return .None
+            if initial<limit {return .None}
+            return .Some(LowerBound {variable:read.xs[0],limit:body.xs[1]})
+        }
+    }
+    .None
+}
+fn Task.abstractInt(t:Task,k:u64,mut ids:Vec<u64>)->str {
+    let n=t.nodes[k].clone()
+    if n.op=="Int" {return n.text.clone()}
+    if n.op=="PLUS" || n.op=="MINUS" {
+        let a=t.abstractInt(n.xs[0],mut ids)
+        let b=t.abstractInt(n.xs[1],mut ids)
+        let op=if n.op=="PLUS" {"+"} else {"-"}
+        return "($op $a $b)"
+    }
+    if !ids.contains(k) {ids.push(k)}
+    "a$k"
+}
+fn Task.assumeComparison(t:Task,k:u64,positive:bool,mut ids:Vec<u64>)->str {
+    let n=t.nodes[k].clone()
+    if (positive && n.op=="AND") || (!positive && n.op=="OR") {
+        let out="(and true"
+        for x in n.xs {out.push(" ${t.assumeComparison(x,positive,mut ids)}")}
+        out.push(")")
+        return out
+    }
+    let op=match n.op {"GT"=>">","LT"=>"<","GE"=>">=","LE"=>"<=",_=>return "true"}
+    let a=t.abstractInt(n.xs[0],mut ids)
+    let b=t.abstractInt(n.xs[1],mut ids)
+    let cond="($op $a $b)"
+    if positive {cond} else {neg(cond)}
+}
+fn Task.updateSafe(t:Task,k:u64,p:LowerBound,guards:Vec<u64>,signs:Vec<bool>,ctx:u64)->bool needs {Z3} fails {std.Malformed} {
+    if k==p.variable {return true}
+    let n=t.nodes[k].clone()
+    if n.op!="EXCEPT" || n.xs.len()!=3 {return false}
+    let path=t.nodes[n.xs[1]].clone()
+    if path.op!="TUPLE" || path.xs.len()!=1 {return false}
+    let ids=Vec.new<u64>()
+    let baseline=t.nodes[p.limit].text.clone()
+    let value=t.abstractInt(n.xs[2],mut ids)
+    let constraints=""
+    for j in 0..guards.len() {
+        let cond=t.assumeComparison(guards[j],signs[j],mut ids)
+        constraints.push("(assert $cond)\n")
+    }
+    let script="(push 1)\n"
+    for id in ids {
+        script.push("(declare-const a$id Int)\n")
+        let ref=t.nodes[id].clone()
+        if ref.op=="FUN_APP" && ref.xs[0]==p.variable && ref.xs[1]==path.xs[0] {
+            script.push("(assert (>= a$id $baseline))\n")
+        }
+    }
+    let result=query(ctx,"$script$constraints(assert (< $value $baseline))\n(check-sat)\n(pop 1)")?
+    if result.trim()!="unsat" {return false}
+    t.updateSafe(n.xs[0],p,guards,signs,ctx)?
+}
+fn Task.preserves(t:Task,k:u64,p:LowerBound,guards:Vec<u64>,signs:Vec<bool>,ctx:u64)->bool needs {Z3} fails {std.Malformed} {
+    let n=t.nodes[k].clone()
+    if n.op=="UNCHANGED" {return n.xs[0]==p.variable || (t.nodes[n.xs[0]].op=="TUPLE" && t.nodes[n.xs[0]].xs.contains(p.variable))}
+    if n.op=="EQ" {
+        let target=t.nodes[n.xs[0]].clone()
+        return target.op=="PRIME" && target.xs[0]==p.variable && t.updateSafe(n.xs[1],p,guards,signs,ctx)?
+    }
+    if n.op=="AND" || n.op=="OR" {
+        let all=n.op=="OR"
+        for part in n.xs {
+            if t.preserves(part,p,guards,signs,ctx)?!=all {return !all}
+        }
+        return all
+    }
+    if n.op=="EXISTS3" {return t.preserves(n.xs[1],p,guards,signs,ctx)?}
+    if n.op=="IF" {
+        for j in 1..=2 {
+            let path=guards.clone()
+            let flags=signs.clone()
+            path.push(n.xs[0]);flags.push(j==1)
+            if !t.preserves(n.xs[j],p,path,flags,ctx)? {return false}
+        }
+        return true
+    }
+    false
+}
+fn Task.inductive(t:Task,ctx:u64)->bool needs {Z3} fails {std.Malformed} {
+    let .Some(p)=t.lowerBound() else {return false}
+    for n in t.nodes {
+        if n.op=="Choose" || n.op=="Gen" || n.op=="Undefined" || n.op=="History" {return false}
+    }
+    t.preserves(t.step,p,[],[],ctx)?
+}
+
+test "the abstract comparison retains strict inequality and polarity" {
+    let ir=Pool {}
+    let x=ir.put("Bound","x",[])
+    let y=ir.num(0)
+    let negative=ir.put("LT","",[x,y])
+    let pred=ir.put("OR","",[negative,negative])
+    let t=Task {vars:[],nodes:ir.cells,init:0,step:0,prop:pred,bound:0,temporal:false}
+    let ids=Vec.new<u64>()
+    assert t.assumeComparison(pred,false,mut ids)=="(and true (not (< a0 0)) (not (< a0 0)))"
+    assert ids.len()==1
+    assert t.assumeComparison(pred,true,mut ids)=="true"
+}

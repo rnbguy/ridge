@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en" data-color-mode="auto" class="cds--white">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Ridge · TLA+ and Quint model checker</title>
+    <link rel="icon" href="ridge.svg" />
+    <link rel="stylesheet" href="dist/editor.css" />
+  </head>
+  <body>
+    <header class="bar cds--header cds--g100">
+      <div class="brand" aria-label="Ridge">
+        <img alt="" src="ridge.svg" width="27" height="27" /><b>Ridge</b
+        ><span class="cds--tag cds--tag--red cds--tag--sm">Alpha</span>
+      </div>
+
+      <div class="examples">
+        <div class="cds--select cds--layout--size-sm">
+          <div class="cds--select-input__wrapper">
+            <select id="example" aria-label="Example" class="cds--select-input">
+              <optgroup label="State invariants">
+                <option
+                  value="countdown"
+                  data-tla="Nonnegative"
+                  data-quint="nonnegative"
+                  data-hint="Follow the counter below zero. Change the guard from ≥ to > to fix it."
+                >
+                  1. Countdown
+                </option>
+                <option
+                  value="signal"
+                  data-tla="ValidColor"
+                  data-quint="validColor"
+                  data-hint="Try introducing a fourth color without updating the allowed set."
+                >
+                  2. Traffic light
+                </option>
+                <option
+                  value="queue"
+                  data-tla="Fits"
+                  data-quint="fits"
+                  data-hint="The buffer has three slots. Find the off-by-one error in enqueue."
+                >
+                  3. Buffer overflow
+                </option>
+                <option
+                  value="race"
+                  data-tla="Exclusive"
+                  data-quint="safe"
+                  data-hint="Can Alice and Bob both enter? Compare the entry guards with Mutex lock."
+                >
+                  4. Mutex race
+                </option>
+                <option
+                  value="lock"
+                  data-tla="Exclusive"
+                  data-quint="safe"
+                  data-hint="Both processes check the other flag. Remove one check to recreate the race."
+                >
+                  5. Mutex lock
+                </option>
+                <option
+                  value="transfer"
+                  data-tla="Conserved"
+                  data-quint="conserved"
+                  data-hint="A transaction moves one coin. Change one credit to two and check the total."
+                >
+                  6. Bank transfer
+                </option>
+                <option
+                  value="retry"
+                  data-tla="AtMostOnce"
+                  data-quint="atMostOnce"
+                  data-hint="The reply can get lost. How many times does the receiver apply one request?"
+                >
+                  7. Lost reply
+                </option>
+                <option
+                  value="dedup"
+                  data-tla="AtMostOnce"
+                  data-quint="atMostOnce"
+                  data-hint="One request ID, two deliveries. Compare the receiver with Lost reply."
+                >
+                  8. Deduplication
+                </option>
+                <option
+                  value="commit"
+                  data-tla="Agreement"
+                  data-quint="agreement"
+                  data-hint="The coordinator needs both votes to commit. Try removing one vote from the guard."
+                >
+                  9. Two-phase commit
+                </option>
+              </optgroup>
+              <optgroup label="Temporal properties">
+                <option
+                  value="starvation"
+                  data-tla="FairTurns"
+                  data-quint="fairTurns"
+                  data-type="temporal"
+                  data-hint="Worker 2 waits forever. Follow the cycle and compare it with Round robin."
+                >
+                  10. Starvation
+                </option>
+                <option
+                  value="roundrobin"
+                  data-tla="FairTurns"
+                  data-quint="fairTurns"
+                  data-type="temporal"
+                  data-hint="All three workers take turns. Try skipping worker 2."
+                >
+                  11. Round robin
+                </option>
+              </optgroup></select
+            ><span class="cds--select__arrow" data-icon="chevron-down"></span>
+          </div>
+        </div>
+      </div>
+      <div class="cds--select cds--layout--size-sm">
+        <div class="cds--select-input__wrapper">
+          <select id="language" aria-label="Language" class="cds--select-input">
+            <option value="tla">TLA+</option>
+            <option value="quint">Quint</option></select
+          ><span class="cds--select__arrow" data-icon="chevron-down"></span>
+        </div>
+      </div>
+      <div class="actions">
+        <button
+          id="share"
+          type="button"
+          class="cds--btn cds--layout--size-sm cds--btn--ghost"
+          aria-label="Share"
+          title="Share source and settings"
+          disabled
+        >
+          <span data-icon="link"></span><span class="share-label">Share</span>
+        </button>
+        <button
+          id="theme"
+          class="cds--btn cds--layout--size-sm cds--btn--ghost cds--btn--icon-only"
+          type="button"
+          aria-label="Theme"
+          title="Theme follows system"
+          popovertarget="themes"
+        >
+          <span data-icon="device-desktop"></span>
+        </button>
+        <div id="themes" popover>
+          <div class="menu-title">Theme</div>
+          <button
+            class="cds--btn cds--layout--size-sm cds--btn--ghost"
+            data-theme="auto"
+          >
+            <span data-icon="device-desktop"></span>System
+          </button>
+          <button
+            class="cds--btn cds--layout--size-sm cds--btn--ghost"
+            data-theme="light"
+          >
+            <span data-icon="sun"></span>Light
+          </button>
+          <button
+            class="cds--btn cds--layout--size-sm cds--btn--ghost"
+            data-theme="dark"
+          >
+            <span data-icon="moon"></span>Dark
+          </button>
+        </div>
+      </div>
+    </header>
+    <form id="options">
+      <label class="tool-label" for="backend">Checker</label>
+      <div class="cds--select cds--layout--size-sm">
+        <div class="cds--select-input__wrapper">
+          <select id="backend" class="cds--select-input" aria-label="Checker">
+            <option value="ridge">Ridge · Symbolic</option>
+            <option value="stla">sTLA+ · Explicit</option></select
+          ><span class="cds--select__arrow" data-icon="chevron-down"></span>
+        </div>
+      </div>
+      <label class="tool-label" for="kind">Property</label>
+      <div class="cds--select cds--layout--size-sm">
+        <div class="cds--select-input__wrapper">
+          <select id="kind" class="cds--select-input" aria-label="Mode">
+            <option value="inv">Invariant</option>
+            <option value="temporal">Temporal</option></select
+          ><span class="cds--select__arrow" data-icon="chevron-down"></span>
+        </div>
+      </div>
+      <input
+        id="prop"
+        class="cds--text-input cds--layout--size-sm"
+        aria-label="Property"
+        placeholder="Property"
+        required
+        spellcheck="false"
+        autocomplete="off"
+      />
+      <label for="bound">Bound</label
+      ><input
+        aria-label="Bound"
+        id="bound"
+        class="cds--text-input cds--layout--size-sm"
+        type="number"
+        min="0"
+        max="50"
+        value="10"
+        required
+      />
+      <button
+        id="run"
+        class="cds--btn cds--layout--size-sm cds--btn--primary"
+        type="submit"
+        disabled
+        title="Run check (Ctrl or ⌘ + Enter)"
+      >
+        <span data-icon="play"></span>Check
+      </button>
+      <button
+        id="stop"
+        type="button"
+        class="cds--btn cds--layout--size-sm cds--btn--secondary"
+        hidden
+      >
+        <span data-icon="square-fill"></span>Stop
+      </button>
+    </form>
+    <main>
+      <section class="source" aria-label="Source">
+        <div class="pane-head">
+          <span data-icon="file-code"></span><strong id="module">Source</strong
+          ><span id="edited" class="cds--tag cds--tag--gray cds--tag--sm" hidden
+            >Edited</span
+          >
+          <button
+            class="cds--btn cds--layout--size-sm cds--btn--ghost cds--btn--icon-only"
+            id="reset"
+            title="Restore example"
+            aria-label="Restore example"
+            disabled
+          >
+            <span data-icon="sync"></span>
+          </button>
+          <button
+            class="cds--btn cds--layout--size-sm cds--btn--ghost cds--btn--icon-only"
+            id="save"
+            title="Download source"
+            aria-label="Download source"
+          >
+            <span data-icon="download"></span></button
+          ><button
+            id="focus"
+            class="cds--btn cds--layout--size-sm cds--btn--ghost cds--btn--icon-only"
+            type="button"
+            aria-label="Focus editor"
+            title="Focus editor"
+            aria-pressed="false"
+          >
+            <span data-icon="screen-full"></span>
+          </button>
+        </div>
+        <div id="src"></div>
+      </section>
+      <div
+        id="divider"
+        role="separator"
+        aria-label="Resize editor"
+        tabindex="0"
+        aria-orientation="vertical"
+      ></div>
+      <section class="output" aria-label="Results">
+        <div class="pane-head">
+          <span id="resultTitle"><span data-icon="pulse"></span>Results</span>
+          <div
+            class="cds--tabs cds--tab--list"
+            id="outputTabs"
+            role="tablist"
+            aria-label="Output"
+            hidden
+          >
+            <button
+              type="button"
+              class="cds--tabs__nav-link"
+              id="resultsTab"
+              role="tab"
+              aria-controls="resultsPane"
+              aria-selected="true"
+            >
+              Results
+            </button>
+            <button
+              type="button"
+              class="cds--tabs__nav-link"
+              id="generated"
+              role="tab"
+              aria-controls="preview"
+              aria-selected="false"
+              tabindex="-1"
+              title="Generated TLA+ (read-only)"
+            >
+              TLA+
+            </button>
+          </div>
+          <span id="elapsed"></span>
+          <button
+            id="json"
+            class="cds--btn cds--layout--size-sm cds--btn--ghost"
+            aria-pressed="false"
+            hidden
+          >
+            JSON
+          </button>
+          <button
+            id="copy"
+            class="cds--btn cds--layout--size-sm cds--btn--ghost cds--btn--icon-only"
+            title="Copy output"
+            aria-label="Copy output"
+            disabled
+          >
+            <span data-icon="copy"></span>
+          </button>
+        </div>
+        <div
+          id="resultsPane"
+          role="tabpanel"
+          aria-labelledby="resultsTab"
+          tabindex="0"
+        >
+          <div id="report" data-state="idle">
+            <span id="symbol" data-icon="info"></span
+            ><strong id="status" role="status">Ready</strong>
+          </div>
+          <div id="scroll">
+            <p id="lesson" hidden></p>
+            <div class="cds--accordion" id="trace" hidden></div>
+            <pre id="result">Edit the specification, then run Check.</pre>
+          </div>
+        </div>
+        <div
+          id="preview"
+          role="tabpanel"
+          aria-labelledby="generated"
+          hidden
+        ></div>
+      </section>
+    </main>
+    <footer>
+      <span data-icon="device-desktop"></span><span>Running locally</span
+      ><span class="warning">Bounded checks are not proofs</span
+      ><span class="push" id="position">Ln 1, Col 1</span
+      ><span id="lang">TLA+</span>
+    </footer>
+    <script type="module" src="dist/editor.js"></script>
+    <dialog
+      class="cds--modal-container"
+      id="sharing"
+      aria-labelledby="shareTitle"
+    >
+      <h3 id="shareTitle">Share this spec</h3>
+      <p>
+        The link contains the source and check settings. No upload is needed.
+      </p>
+      <input
+        id="link"
+        aria-label="Share link"
+        class="cds--text-input cds--layout--size-sm"
+        readonly
+      />
+      <p id="linkInfo" role="status"></p>
+      <div>
+        <button
+          id="closeShare"
+          class="cds--btn cds--layout--size-sm cds--btn--secondary"
+        >
+          Close</button
+        ><button
+          id="copyLink"
+          class="cds--btn cds--layout--size-sm cds--btn--primary"
+        >
+          Copy link
+        </button>
+      </div>
+    </dialog>
+  </body>
+</html>

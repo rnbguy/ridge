@@ -1,0 +1,313 @@
+namespace ridge
+
+// Store an independent guard per possible member, or per possible result
+// of one map lookup. The enclosing state's selector preserves correlations.
+fn factored(t:Task)->bool {
+    let update=false
+    let subset=false
+    let variants=false
+    for n in t.nodes {
+        if n.op=="EXCEPT" {update=true}
+        if n.op=="SET_POWERSET" {subset=true}
+        if n.op=="VariantFilter" {variants=true}
+        if n.op=="Head" {return false}
+    }
+    (variants && (subset || update)) || (update && t.vars.len()>=5)
+}
+fn Encoder.pack(mut m:Encoder,kind:str,items:Vec<Alt>)->u64 {
+    m.families=true
+    let ids=Vec.new<u64>()
+    for a in items {
+        ids.push(a.v)
+        ids.push(m.pool.put("Guard",a.g,[]))
+    }
+    m.pool.put(kind,"",move ids)
+}
+fn Pool.items(p:Pool,k:u64)->Vec<Alt> {
+    let node=p.cells[k].clone()
+    let out=Vec.new<Alt>()
+    if node.op=="Family" || node.op=="Choice" {
+        for j in 0..node.xs.len()/2 {out.push(Alt {v:node.xs[2*j],g:p.cells[node.xs[2*j+1]].text.clone()})}
+    } else {for v in node.xs {out.push(Alt {v})}}
+    out
+}
+fn Pool.guarded(p:Pool,k:u64)->bool {
+    let op=p.cells[k].op.clone()
+    if op=="Family" || op=="Choice" {return true}
+    for x in p.cells[k].xs {if p.guarded(x) {return true}}
+    false
+}
+fn Encoder.combine(mut m:Encoder,options:Vec<Alt>)->u64 fails {Problem} {
+    m.mergeFields(options,false)?
+}
+fn Encoder.mergeFields(mut m:Encoder,options:Vec<Alt>,exhaustive:bool)->u64 fails {Problem} {
+    if options.is_empty() {fail Problem {why:"No alternatives to merge"}}
+    if options.len()==1 && options[0].g=="true" {return options[0].v}
+    let first=m.pool.cells[options[0].v].clone()
+    if first.op=="Map" {
+        let pairs=Vec.new<u64>()
+        for i in 0..first.xs.len()/2 {
+            let key=first.xs[2*i]
+            let values=Vec.new<Alt>()
+            for a in options {
+                let obj=m.pool.cells[a.v].clone()
+                if obj.op!="Map" || obj.xs.len()!=first.xs.len() || obj.xs[2*i]!=key {fail Problem {why:"Variable function domain"}}
+                let value=obj.xs[2*i+1]
+                if m.pool.cells[value].op=="Choice" {
+                    for b in m.pool.items(value) {
+                        let g=m.gate("and",a.g,b.g)
+                        m.add(mut values,b.v,g)
+                    }
+                } else {m.add(mut values,value,a.g)}
+            }
+            pairs.push(key)
+            pairs.push(m.combine(values)?)
+        }
+        return m.pool.obj("Map",pairs)?
+    }
+    if first.op=="Set" || first.op=="Family" {
+        let values=Vec.new<Alt>()
+        // Assignments at the state boundary select exactly one set. Share
+        // identical membership conditions across all updates to other keys.
+        if options.len()>12 && !m.symbols.is_empty() && exhaustive {
+            let ids=Vec.new<u64>()
+            let rows=Vec.new<Map<u64,str>>()
+            for a in options {
+                let row=Map.new<u64,str>()
+                for b in m.pool.items(a.v) {
+                        if !ids.contains(b.v) {ids.push(b.v)}
+                    row.insert(b.v,b.g.clone())
+                }
+                rows.push(move row)
+            }
+            for id in ids {
+                let defaultGuard=rows[0].lookup(id) ?? "false"
+                let same="false"
+                let exception="false"
+                for j in 1..options.len() {
+                    let g=rows[j].lookup(id) ?? "false"
+                    if g==defaultGuard {continue}
+                    exception=m.gate("or",exception,options[j].g)
+                    let part=m.gate("and",options[j].g,g)
+                    same=m.gate("or",same,part)
+                }
+                let fallback=m.gate("and",neg(exception),defaultGuard)
+                let active=m.gate("or",fallback,same)
+                m.add(mut values,id,active)
+            }
+            return m.pack("Family",values)
+        }
+        for a in options {
+            for b in m.pool.items(a.v) {
+                if m.pool.guarded(b.v) {fail Problem {why:"Nested guarded element"}}
+                let g=m.gate("and",a.g,b.g)
+                m.add(mut values,b.v,g)
+            }
+        }
+        return m.pack("Family",values)
+    }
+    if !m.symbols.is_empty() && (first.op=="Int" || first.op=="Sym") {
+        let term=m.pool.term(options[0].v)?
+        for i in 1..options.len() {
+            let item=options[i].clone()
+            term="(ite ${item.g} ${m.pool.term(item.v)?} $term)"
+        }
+        return m.integerTerm(term)
+    }
+    m.pack("Choice",options)
+}
+fn Encoder.factor(mut m:Encoder,t:Task,d:u64) fails {Problem,NotFound} {
+    for name in t.vars {
+        let vals=m.states[d].get(name)?
+        if vals.is_empty() {continue}
+        let op=m.pool.cells[vals[0].v].op.clone()
+        if op=="Map" || op=="Set" || op=="Family" {
+            let v=m.mergeFields(vals,true)?
+            m.states[d].insert(name.clone(),[Alt {v}])
+        }
+    }
+}
+// Equality depends on the selected members, not their arena addresses.
+fn Encoder.same(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
+    if x==y {return "true"}
+    let a=m.pool.cells[x].clone()
+    let b=m.pool.cells[y].clone()
+    if a.op=="Map" && b.op=="Map" && (m.pool.symbolicKeys(x) || m.pool.symbolicKeys(y)) {return m.sameMap(a.xs,b.xs)?}
+    if a.op=="Total" && b.op=="Total" {return m.sameTotal(x,y)?}
+    if a.op=="Choice" || b.op=="Choice" {
+        if a.op!="Choice" {return m.same(y,x)?}
+        let result="false"
+        for item in m.pool.items(x) {
+            let eq=m.same(item.v,y)?
+            let hit=m.gate("and",item.g,eq)
+            result=m.gate("or",result,hit)
+        }
+        return result
+    }
+    if a.op=="Lambda" || b.op=="Lambda" {return m.sameLambda(x,y)?}
+    if a.op=="Sym" || b.op=="Sym" {return m.pool.equalTerm(x,y)?}
+    if (a.op=="Set" || a.op=="Family") && (b.op=="Set" || b.op=="Family") {
+        if m.encoding=="arrays" && (m.pool.hasTerm(x) || m.pool.hasTerm(y)) && m.setArray(x)? is .Some(lhs) && m.setArray(y)? is .Some(rhs) {
+            return "(= $lhs $rhs)"
+        }
+        let left=m.subset(x,y)?
+        let right=m.subset(y,x)?
+        return m.gate("and",left,right)
+    }
+    if a.op!=b.op || a.text!=b.text || a.xs.len()!=b.xs.len() {return "false"}
+    let result="true"
+    for j in 0..a.xs.len() {
+        let eq=m.same(a.xs[j],b.xs[j])?
+        result=m.gate("and",result,eq)
+    }
+    result
+}
+fn Encoder.includes(mut m:Encoder,k:u64,v:u64)->str fails {Problem} {
+    let result="false"
+    if m.encoding=="arrays" && (m.pool.cells[v].op=="Sym" || (m.pool.cells[v].op=="Int" && m.pool.hasTerm(k))) && m.setArray(k)? is .Some(array) {return "(select $array ${m.pool.term(v)?})"}
+    for el in m.pool.items(k) {
+        let equal=m.same(v,el.v)?
+        let active=m.gate("and",equal,el.g)
+        result=m.gate("or",result,active)
+        if result=="true" {break}
+    }
+    result
+}
+// Count only the first active representative of each equivalence class.
+fn Encoder.representatives(mut m:Encoder,k:u64)->Vec<Alt> fails {Problem} {
+    let items=m.pool.items(k)
+    let unique=Vec.new<Alt>()
+    for i in 0..items.len() {
+        let fresh=items[i].g.clone()
+        for j in 0..i {
+            let eq=m.same(items[i].v,items[j].v)?
+            let prior=m.gate("and",items[j].g,eq)
+            fresh=m.gate("and",fresh,neg(prior))
+        }
+        if fresh!="false" {unique.push(Alt {v:items[i].v,g:fresh})}
+    }
+    unique
+}
+fn Encoder.card(mut m:Encoder,k:u64)->u64 fails {Problem} {
+    let items=m.representatives(k)?
+    if items.is_empty() {return m.pool.num(0)}
+    let sum="(+ 0"
+    for item in items {
+        sum.push(" (ite ${item.g} 1 0)")
+    }
+    sum.push(")")
+    m.integerTerm(sum)
+}
+fn Encoder.subset(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
+    let result="true"
+    for el in m.pool.items(x) {
+        let yes=m.includes(y,el.v)?
+        let holds=m.gate("or",neg(el.g),yes)
+        result=m.gate("and",result,holds)
+    }
+    result
+}
+fn Encoder.collection(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fails {Problem} {
+    let x=args[0]
+    let y=if args.len()>1 {args[1]} else {x}
+    if op=="FUN_APP" || op=="EXCEPT" {
+        if m.pool.guarded(y) {fail Problem {why:"Guarded function key"}}
+        return .None
+    }
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let g=m.includes(y,x)?
+        return .Some(bools(if op=="SET_IN" {g} else {neg(g)}))
+    }
+    if op=="VariantFilter" {
+        let vs=Vec.new<Alt>()
+        for item in m.pool.items(y) {
+            let fields=m.pool.cells[item.v].xs.clone()
+            if fields[0]==x {m.add(mut vs,fields[1],item.g)}
+        }
+        return .Some([Alt {v:m.pack("Family",vs)}])
+    }
+    if op=="EQ" || op=="NE" {
+        let equal=m.same(x,y)?
+        return .Some(bools(if op=="EQ" {equal} else {neg(equal)}))
+    }
+    if op=="Cardinality" {return .Some([Alt {v:m.card(x)?}])}
+    if op=="SET_FLATTEN" {
+        let vs=Vec.new<Alt>()
+        for a in m.pool.items(x) {
+            for b in m.pool.items(a.v) {
+                let active=m.gate("and",a.g,b.g)
+                m.add(mut vs,b.v,active)
+            }
+        }
+        return .Some([Alt {v:m.pack("Family",vs)}])
+    }
+    if op=="SET_ENUM" || op=="TUPLE" || op=="RECORD" {return .None}
+    if m.pool.cells[x].op=="Family" || m.pool.cells[x].op=="Set" {
+        if op=="SET_SUBSET_EQ" {return .Some(bools(m.subset(x,y)?))}
+        if op=="SET_UNION2" || op=="SET_MINUS" || op=="SET_INTERSECT" {
+            let vs=Vec.new<Alt>()
+            for a in m.pool.items(x) {
+                let g=a.g.clone()
+                if op!="SET_UNION2" {
+                    let present=m.includes(y,a.v)?
+                    g=m.gate("and",g,if op=="SET_MINUS" {neg(present)} else {present})
+                }
+                m.add(mut vs,a.v,g)
+            }
+            if op=="SET_UNION2" {for a in m.pool.items(y) {m.add(mut vs,a.v,a.g)}}
+            return .Some([Alt {v:m.pack("Family",vs)}])
+        }
+    }
+    fail Problem {why:"Unsupported operation on guarded value: $op"}
+}
+
+fn Pool.realize(mut p:Pool,ctx:u64) needs {Z3} fails {Problem,std.Malformed} {
+    for k in 0..p.cells.len() {
+        let kind=p.cells[k].op.clone()
+        if kind=="Guard" {
+            let g=p.cells[k].text.clone()
+            let answer=query(ctx,"(get-value ($g))")?.trim()
+            if answer.ends_with(" true))") {p.cells[k].text="true"}
+            else if answer.ends_with(" false))") {p.cells[k].text="false"}
+            else {fail Problem {why:"Invalid guard model"}}
+        }
+        if kind=="Family" || kind=="Choice" {
+            let active=[a.v for a in p.items(k) if a.g=="true"]
+            if kind=="Family" {p.cells[k]=Cell {op:"Set",xs:active}}
+            else if active.len()==1 {p.cells[k]=p.cells[active[0]].clone()}
+        }
+    }
+}
+fn Encoder.reachable(mut m:Encoder,k:u64,ctx:u64)->u64 needs {Z3} fails {Problem,std.Malformed} {
+    let c=m.pool.cells[k].clone()
+    if c.op=="Map" {
+        let fields=c.xs.clone()
+        for i in 0..fields.len()/2 {fields[2*i+1]=m.reachable(fields[2*i+1],ctx)?}
+        return m.pool.obj("Map",fields)?
+    }
+    if c.op!="Family" && c.op!="Choice" {return k}
+    let items=m.pool.items(k)
+    if items.is_empty() || items.len()>256 {return k}
+    let batch=""
+    for a in items {batch.push("(push 1)\n(assert ${a.g})\n(check-sat)\n(pop 1)\n")}
+    let answers=query(ctx,batch)?.trim().lines()
+    if answers.len()!=items.len() {fail Problem {why:"Invalid guard response"}}
+    let kept=Vec.new<Alt>()
+    for j in 0..items.len() {if answers[j].trim()!="unsat" {kept.push(items[j].clone())}}
+    if c.op=="Choice" && kept.len()==1 {return kept[0].v}
+    m.pack(c.op,kept)
+}
+
+fn Encoder.freeVars(mut m:Encoder,t:Task,k:u64)->Vec<str> {
+    if m.dependencies.lookup(k) is .Some(labels) {return labels}
+    let n=t.nodes[k].clone()
+    let vars=Vec.new<str>()
+    if n.op=="Bound" {vars.push(n.text.clone())}
+    for y in n.xs {
+        for label in m.freeVars(t,y) {
+            if !vars.contains(label) {vars.push(label.clone())}
+        }
+    }
+    m.dependencies.insert(k,vars.clone())
+    vars
+}

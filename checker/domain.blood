@@ -1,0 +1,74 @@
+namespace ridge
+
+// Build only one field per distinct key. Presence and equality are symbolic.
+// Split on insertion, not on all permutations of the candidate domain.
+fn Encoder.guardedMap(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,domain:Alt)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let rows:Vec<Row>=[Row {g:domain.g.clone()}]
+    for key in m.pool.items(domain.v) {
+        let next=Vec.new<Row>()
+        for row in rows {
+            let fresh=key.g.clone()
+            for j in 0..row.args.len()/2 {
+                let eq=m.same(row.args[2*j],key.v)?
+                fresh=m.gate("and",fresh,neg(eq))
+            }
+            let keep=m.gate("and",row.g,neg(fresh))
+            if keep!="false" {next.push(Row {g:keep,args:row.args.clone()})}
+            let active=m.gate("and",row.g,fresh)
+            if active=="false" {continue}
+            let local=env.clone()
+            m.pool.bindValue(mut local,n.text,key.v)?
+            let prev=m.path.clone()
+            m.path=m.gate("and",prev,active)
+            let variants=m.values(t,n.xs[1],d,local)?
+            m.path=prev
+            for v in variants {
+                let g=m.gate("and",active,v.g)
+                if g=="false" {continue}
+                let fields=row.args.clone()
+                fields.push(key.v);fields.push(v.v)
+                next.push(Row {g,args:fields})
+            }
+            if next.len()>50000 {fail Problem {why:"Symbolic domain budget exceeded"}}
+        }
+        rows=move next
+    }
+    let out=Vec.new<Alt>()
+    for r in rows {
+        let v=m.pool.obj("Map",r.args)?
+        m.add(mut out,v,r.g)
+    }
+    out
+}
+
+// Compare graphs extensionally. Cell ordering only canonicalizes ground keys.
+fn Encoder.sameMap(mut m:Encoder,a:Vec<u64>,b:Vec<u64>)->str fails {Problem} {
+    if a.len()!=b.len() {return "false"}
+    let all="true"
+    for i in 0..a.len()/2 {
+        let hit="false"
+        for j in 0..b.len()/2 {
+            let key=m.same(a[2*i],b[2*j])?
+            if key=="false" {continue}
+            let value=m.same(a[2*i+1],b[2*j+1])?
+            let pair=m.gate("and",key,value)
+            hit=m.gate("or",hit,pair)
+        }
+        all=m.gate("and",all,hit)
+    }
+    all
+}
+fn usesBinder(t:Task,k:u64,label:str)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="Bound" && n.text==label {return true}
+    for y in n.xs {if usesBinder(t,y,label) {return true}}
+    false
+}
+test "graph comparison ignores field order but checks values" {
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let y=m.pool.num(2)
+    assert m.sameMap([x,y,y,x],[y,x,x,y])?=="true"
+    assert m.sameMap([x,y,y,x],[y,x,x,x])?=="false"
+}

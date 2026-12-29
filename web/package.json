@@ -1,0 +1,36 @@
+{
+  "name": "ridge-web",
+  "private": true,
+  "dependencies": {
+    "@carbon/icons": "^11.94.0",
+    "@carbon/styles": "^1.122.0",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/ibm-plex-sans": "^6.0.1",
+    "@informalsystems/quint": "^0.35.1",
+    "@lezer/highlight": "^1.2.5",
+    "@types/lodash": "^4.17.28",
+    "brotli-wasm": "^3.0.1",
+    "esbuild": "^0.28.2",
+    "lodash": "^4.18.1",
+    "prettier": "^3.10.3",
+    "z3-solver": "^4.14.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.worker.json && tsc -p tsconfig.tools.json && node build.mts",
+    "test": "npm run build && tsc -p tsconfig.tests.json && node dist/browser.test.mjs",
+    "build:wasm": "node wasm.mts"
+  },
+  "overrides": {
+    "tar": "^8.0.0"
+  }
+}

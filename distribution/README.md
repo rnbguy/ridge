@@ -1,0 +1,52 @@
+# Ridge on Linux
+
+This build produces one Linux x86-64 executable. It targets the subset of Apalache 0.63.0 in [COVERAGE.md](../COVERAGE.md). Use a temporary alias in a shell that can tolerate experimental results. Keep upstream available for comparison.
+
+```bash
+alias apalache="$HOME/.local/bin/ridge"
+alias apalache-mc="$HOME/.local/bin/ridge"
+apalache check --inv=Inv --length=4 examples/NatCounter.tla
+apalache typecheck examples/NatCounter.tla
+apalache test corpus/OneStep.tla Before Act After
+apalache server --server-type=explorer --port=8823
+```
+
+Bash expands aliases in interactive shells. For a script use the absolute path or a symlink in a dedicated PATH directory. The launcher accepts both --key=value and a separate argument for recognized value options. It moves global options after the command for the core parser. Unknown flags still reach the selected implementation. The supported server modes and limits are in [RPC](../rpc/README.md). Terminate the whole process group when supervising a server. The launcher waits for its child and does not forward arbitrary signals.
+
+## Contents and platform
+
+The `test` command checks a postcondition at depth one and retains initial deadlock checking. Exact deadlock support is limited to scalar encodings. It does not duplicate Apalache’s random witness choices or every output file.
+
+The optimized Blood launcher includes a compressed tar archive with the core checker, RPC server, sTLA+ 1.13.0, TLA+ modules, Z3 4.14.1, cvc5 and selected shared libraries, and dependency notices. Blood 0.0.26 resolves xml, verify, grpc, proto, http and jsonrpc through the checked-in manifests and locks. The sTLA+ binary is pinned separately in [setup](../SETUP.md) and verified again during packaging. The Z3 C API and cvc5 executable remain native dependencies. Running the bundle does not require the checkout, a JRE, Node, Python, Blood, or internet access.
+
+Use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, GMP, coreutils, gzip and GNU tar. Use a private, writable, executable HOME or absolute XDG_CACHE_HOME on a trusted local filesystem. Avoid colons in the cache path. The first run verifies the archived SHA-256 digest and atomically installs about 93 MiB into a content-addressed directory under `$XDG_CACHE_HOME/ridge` or `$HOME/.cache/ridge`. The digest detects accidental corruption. It does not authenticate the publisher. Later launches trust the private cache. Remove the corresponding cache directory while Ridge is stopped to force re-extraction. Do not redistribute before reviewing the bundled licenses and source obligations.
+
+## Reproduce
+
+After [provisioning](../SETUP.md), run these commands at the repository root.
+
+```bash
+distribution/build.sh
+distribution/smoke.sh
+install -Dm755 runs/ridge "$HOME/.local/bin/ridge"
+```
+
+The smoke test checks two racing cold launches, an alias symlink, spaces in arguments, both solvers and Explorer. Install grpcurl on PATH for the Shai ping. The smoke test uses loopback ports 19822 and 19823. Run `distribution/check.sh` for the integrated build, differential checks and browser tests on a provisioned test checkout. It writes generated web assets and uses port 19825. For the timing sweep, build runs/parity per SETUP.md and run `distribution/bench.sh` with GNU time installed and no other intensive workloads.
+
+For rollback install a previously verified release. Restore the Pages build by reverting the relevant commit and letting CI rebuild it.
+
+## Blood workspace
+
+The root workspace.blood lists nine local packages, including the five adapter packages. The root package.lock pins ten external dependencies. RPC grants are scoped to their existing dependency paths. Run these commands from the root after sourcing ./env.sh.
+
+```bash
+blood pkg fetch --frozen
+blood pkg why grpc
+blood pkg why xml
+blood check --frozen
+blood test ridge parity qcheck qtla qtrace qir qwasm bundle --engine vm --frozen
+RIDGE_BIN="$PWD/ridge" blood test ridge_rpc --engine native --frozen
+```
+
+The WASM build stages workspace sources and the same lock in a temporary directory to change linker flags locally. The self-extracting launcher is generated in a separate directory after the payload is hashed. Its generated package has zero dependencies and locks offline. The RPC and core packages build from the root workspace.
+

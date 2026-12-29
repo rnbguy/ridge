@@ -1,0 +1,32 @@
+namespace bundle
+
+// Normalize only known value-taking options. Keep unknown flags intact so
+// the checker can diagnose them instead of silently consuming an input file.
+fn cli(args:Vec<str>)->Vec<str> {
+    let values:Vec<str>=["--out-dir","--run-dir","--config-file","--config","--init","--next","--inv","--temporal","--length","--cinit","--view","--output","--trace","--max-error","--max-run","--smt-encoding","--smt-solver","--timeout-smt","--tuning-options","--tuning-options-file","--features","--expressions","--enable-stats","--port","--server-type","--write-intermediate"]
+    let out=Vec.new<str>()
+    let command=""
+    let skip=false
+    for i in 0..args.len() {
+        if skip {skip=false;continue}
+        let a=args[i].clone()
+        if values.contains(a) && i+1<args.len() && !args[i+1].starts_with("-") {
+            out.push("$a=${args[i+1]}")
+            skip=true
+        } else if command=="" && !a.starts_with("-") {command=a.clone()}
+        else {out.push(a.clone())}
+    }
+    if command=="" {return out}
+    let normalized:Vec<str>=[command]
+    for v in out {normalized.push(v.clone())}
+    normalized
+}
+test "global options and space-separated values keep argument boundaries" {
+    let args=cli(["--out-dir","a b","check","--length","3","--inv=Safe","M.tla"])
+    let expected:Vec<str>=["check","--out-dir=a b","--length=3","--inv=Safe","M.tla"]
+    assert args==expected
+}
+test "unknown flags and missing values stay visible" {
+    let args=cli(["check","--unknown","--inv","--debug","M.tla"])
+    assert args.len()==5 && args[2]=="--inv"
+}

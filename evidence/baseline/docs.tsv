@@ -1,0 +1,14 @@
+docs/idiomatic/MsgSetOld.tla	255	255	typecheck docs/idiomatic/MsgSetOld.tla	Ridge: Unknown type [ type: Str, x: Int, y: Str ]
+docs/idiomatic/MsgSetNew.tla	255	255	typecheck docs/idiomatic/MsgSetNew.tla	Ridge: Unknown type [ int: Set([x: Int]), str: Set([y: Str]) ]
+docs/idiomatic/example/deliver.tla	255	255	typecheck docs/idiomatic/example/deliver.tla
+docs/idiomatic/example/bubble.tla	255	255	typecheck docs/idiomatic/example/bubble.tla
+docs/tutorials/TrafficLight.tla	0	0	typecheck docs/tutorials/TrafficLight.tla	Types: {"isGreen":"Bool","requestedGreen":"Bool"}
+docs/tutorials/MustardWatch.tla	255	255	typecheck docs/tutorials/MustardWatch.tla	Ridge: Missing @type for s at line 6
+docs/tutorials/TCommit.tla	255	255	typecheck docs/tutorials/TCommit.tla	Ridge: Missing @type for RM at line 2
+docs/tutorials/TwoPhase.tla	255	255	typecheck docs/tutorials/TwoPhase.tla	Ridge: Unknown type [type: Str, rm: Str]
+docs/adr/EWD998_trace.tla	255	255	typecheck docs/adr/EWD998_trace.tla
+docs/adr/EWD998.tla	255	255	typecheck docs/adr/EWD998.tla
+docs/adr/EWD998_tableau.tla	255	255	typecheck docs/adr/EWD998_tableau.tla
+docs/adr/EWD998_buchi.tla	255	255	typecheck docs/adr/EWD998_buchi.tla
+docs/specs/search/SeqBMC.tla	255	255	typecheck docs/specs/search/SeqBMC.tla	Ridge: Missing @type for NTRANS at line 70
+docs/specs/search/ParBMC.tla	255	255	typecheck docs/specs/search/ParBMC.tla	Ridge: Missing @type for NTRANS at line 30

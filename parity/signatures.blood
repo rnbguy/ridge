@@ -1,0 +1,86 @@
+namespace parity
+
+// Compare one declaration at a time, retaining repeated type variables.
+// A record label called "a" or "x" must not become a type variable.
+fn alpha(ty:str)->str {
+    let names=Map.new<str,u64>()
+    let s=ty.replace(" ","")
+    let result=""
+    let at=0u64
+    while at<s.len() {
+        let start=at
+        let first=s.byte(at)
+        if (first>=65 && first<=90) || (first>=97 && first<=122) || first==95 {
+            at+=1
+            while at<s.len() {
+                let b=s.byte(at)
+                if (b>=65 && b<=90) || (b>=97 && b<=122) || (b>=48 && b<=57) || b==95 {at+=1}
+                else {break}
+            }
+            let word=s[start..at].clone()
+            let variable=first>=97 && first<=122 && (word.len()==1 || first==97)
+            for i in 1..word.len() {if word.byte(i)<48 || word.byte(i)>57 {variable=false}}
+            if at<s.len() && s.byte(at)==58 {variable=false}
+            if variable {
+                let next=names.len()
+                let id=names.lookup(word) ?? next
+                names.insert(word,id)
+                result.push("@$id")
+            } else {result.push(word)}
+        } else {
+            // Copy punctuation or a UTF-8 scalar.
+            at+=1
+            while at<s.len() && s.byte(at)>=128 && s.byte(at)<192 {at+=1}
+            result.push(s[start..at])
+        }
+    }
+    result
+}
+fn declarations(json:str)->Map<str,str> fails {std.json.Bad} {
+    let out=Map.new<str,str>()
+    let list=std.json.Cursor.new(json).field("modules")?.index(0)?.field("declarations")?
+    while list.next_elem()? is .Some(item) {
+        let kind=item.field("kind")?.as_str()?
+        if kind!="TlaOperDecl" && kind!="TlaVarDecl" && kind!="TlaConstDecl" {continue}
+        let name=item.field("name")?.as_str()?
+        let ty=item.field("type")?.as_str()?
+        out.insert("$kind/$name",ty)
+    }
+    out
+}
+fn signatures(dir:str)->u8 needs {std.sys.Stdio,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let rows=std.sys.Fs.read_text("$dir/exports.tsv")?
+    std.sys.Stdio.write_out("module\tdeclaration\tfrom_apalache\tfrom_ridge\tmatch\n")?
+    let errors=0u64
+    for row in rows.lines() {
+        if row=="" {continue}
+        let parts=row.split("\t")
+        if parts[1]!="apalache" {continue}
+        let name=parts[0].clone()
+        let left="$dir/apalache-$name.json"
+        let right="$dir/ridge-$name.json"
+        if parts[2]!="0" || !rows.lines().contains("$name\tridge\t0") || !std.sys.Fs.exists(left)? || !std.sys.Fs.exists(right)? {
+            std.sys.Stdio.write_out("$name\t[export]\t-\t-\tfalse\n")?
+            errors+=1
+            continue
+        }
+        let a=declarations(std.sys.Fs.read_text(left)?)?
+        let b=declarations(std.sys.Fs.read_text(right)?)?
+        let keys=[key.clone() for key in a.keys_view()]
+        for key in b.keys_view() {if !a.contains(key) {keys.push(key.clone())}}
+        keys.sort()
+        for key in keys {
+            let ref=a.lookup(key) ?? "[missing]"
+            let got=b.lookup(key) ?? "[missing]"
+            let ok=alpha(ref)==alpha(got) && !got.contains("Untyped")
+            if !ok {errors+=1}
+            std.sys.Stdio.write_out("$name\t$key\t$ref\t$got\t$ok\n")?
+        }
+    }
+    if errors==0 {0} else {1}
+}
+test "signature comparison preserves sharing and record labels" {
+    assert alpha("((a82, b) => a82)")==alpha("((x,y)=>x)")
+    assert alpha("((a82, b) => b)")!=alpha("((x,y)=>x)")
+    assert alpha("{a: Int}")!=alpha("{b: Int}")
+}

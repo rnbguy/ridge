@@ -1,0 +1,71 @@
+Annotations.tla	0	0	typecheck Annotations.tla	Types: {"set":"Set(Int)"}
+AnnotationsAndInstances592.tla	0	0	typecheck AnnotationsAndInstances592.tla	Types: {}
+AnnotationsAndSubstitutions596.tla	0	0	typecheck AnnotationsAndSubstitutions596.tla	Types: {"arr":"(Int -> Int)"}
+Bug3274.tla	0	0	typecheck Bug3274.tla	Types: {}
+Bug832.tla	255	255	typecheck Bug832.tla	Ridge: Use <<...>> for tuple types
+Bug860.tla	255	255	typecheck Bug860.tla	Ridge: Use <<...>> for tuple types
+Bug874.tla	120	120	typecheck Bug874.tla	Ridge: Unexpected field or tag b
+Bug914.tla	120	120	typecheck Bug914.tla	Ridge: Unexpected field or tag foo
+Bug925.tla	120	120	typecheck Bug925.tla	Ridge: Infinite type
+CarTalkPuzzleTyped.tla	0	0	typecheck CarTalkPuzzleTyped.tla	Types: {}
+ChangRobertsTyped.tla	0	0	typecheck ChangRobertsTyped.tla	Types: {"msgs":"(Int -> Set(Int))","pc":"(Int -> Str)","initiator":"(Int -> Bool)","state":"(Int -> Str)"}
+ChangRobertsTyped_Test.tla	0	0	typecheck ChangRobertsTyped_Test.tla	Types: {"msgs":"(Int -> Set(Int))","pc":"(Int -> Str)","initiator":"(Int -> Bool)","state":"(Int -> Str)"}
+Channel.tla	255	255	typecheck Channel.tla	Ridge: Missing @type for Data at line 5
+ChannelTyped.tla	0	0	typecheck ChannelTyped.tla	Types: {"chan":"{val:DATUM,rdy:Int,ack:Int}"}
+CigaretteSmokersTyped.tla	0	0	typecheck CigaretteSmokersTyped.tla	Types: {"smokers":"(INGREDIENT -> {smoking:Bool})","dealer":"Set(INGREDIENT)"}
+CommentedTypeAnnotation.tla	0	0	typecheck CommentedTypeAnnotation.tla	Types: {}
+ConstantOperator.tla	0	0	typecheck ConstantOperator.tla	Types: {}
+ConstantOperatorImpl.tla	0	0	typecheck ConstantOperatorImpl.tla	Types: {}
+Empty.tla	0	0	typecheck Empty.tla	Types: {}
+Except617.tla	0	0	typecheck Except617.tla	Types: {"table1":"(Int -> {foo:Int,bar:Str})","table2":"(Str -> Str)","table3":"{num:Int,tup:<<Str,Int>>}"}
+ExistTuple476.tla	0	0	typecheck ExistTuple476.tla	Types: {"x":"Int","y":"Int"}
+FiniteSetsExtTyped.tla	0	0	typecheck FiniteSetsExtTyped.tla	Types: {}
+FunctionsTyped.tla	0	0	typecheck FunctionsTyped.tla	Types: {}
+GameOfLifeTyped.tla	0	0	typecheck GameOfLifeTyped.tla	Types: {"grid":"(<<Int,Int>> -> Bool)"}
+HourClockTyped.tla	0	0	typecheck HourClockTyped.tla	Types: {"hr":"Int"}
+LamportMutexTyped.tla	0	0	typecheck LamportMutexTyped.tla	Types: {"clock":"(Int -> Int)","req":"(Int -> (Int -> Int))","ack":"(Int -> Set(Int))","crit":"Set(Int)","network":"(Int -> (Int -> Seq({type:Str,clock:Int})))"}
+MC_LamportMutexTyped.tla	0	0	typecheck MC_LamportMutexTyped.tla	Types: {"clock":"(Int -> Int)","req":"(Int -> (Int -> Int))","ack":"(Int -> Set(Int))","network":"(Int -> (Int -> Seq({type:Str,clock:Int})))","crit":"Set(Int)"}
+MegaSpec1.tla	0	0	typecheck MegaSpec1.tla	Types: {}
+MissionariesAndCannibalsTyped.tla	0	0	typecheck MissionariesAndCannibalsTyped.tla	Types: {"bank_of_boat":"Str","who_is_on_bank":"(Str -> Set(PERSON))"}
+PascalTriangle.tla	0	0	typecheck PascalTriangle.tla	Types: {"result":"Int"}
+Poly1084.tla	0	0	typecheck Poly1084.tla	Types: {}
+Poly1085.tla	0	0	typecheck Poly1085.tla	Types: {}
+Poly1107.tla	0	0	typecheck Poly1107.tla	Types: {}
+PolyTooGeneral.tla	0	0	typecheck PolyTooGeneral.tla	Types: {}
+PrintTypes.tla	0	0	typecheck PrintTypes.tla	Types: {"a":"Str","b":"Bool","c":"Int","d":"Set(Str)","e":"Seq(Str)","f":"{x:Str,y:Str}"}
+PrisonersTyped.tla	0	0	typecheck PrisonersTyped.tla	Types: {"switchAUp":"Bool","switchBUp":"Bool","timesSwitched":"(PRISONER -> Int)","count":"Int"}
+QueensTyped.tla	0	0	typecheck QueensTyped.tla	Types: {"todo":"Set(Seq(Int))","sols":"Set(Seq(Int))"}
+Rec1.tla	0	0	typecheck Rec1.tla	Types: {"f":"Int"}
+Rec10.tla	0	0	typecheck Rec10.tla	Types: {"f":"Int"}
+Rec11.tla	0	0	typecheck Rec11.tla	Types: {"f":"Int"}
+Rec12.tla	0	0	typecheck Rec12.tla	Types: {"f":"Int"}
+Rec2.tla	0	0	typecheck Rec2.tla	Types: {"size":"Int","set":"Set(Int)"}
+Rec3.tla	0	0	typecheck Rec3.tla	Types: {"n":"Int","fibComp":"Int","fibCompPrev":"Int","fibSpec":"Int"}
+Rec4.tla	0	0	typecheck Rec4.tla	Types: {"f":"Int"}
+Rec5.tla	0	0	typecheck Rec5.tla	Types: {"votingPower":"(Str -> Int)"}
+Rec6.tla	0	0	typecheck Rec6.tla	Types: {"set":"Set(Int)","count":"Int"}
+Rec8.tla	0	0	typecheck Rec8.tla	Types: {"n":"Int","factSpec":"Int","factComp":"Int"}
+Rec9.tla	0	0	typecheck Rec9.tla	Types: {"set":"Set(Int)","size":"Int"}
+SlidingPuzzlesTyped.tla	0	0	typecheck SlidingPuzzlesTyped.tla	Types: {"board":"Set(Set(<<Int,Int>>))"}
+TestAliasNew.tla	0	0	typecheck TestAliasNew.tla	Types: {}
+TestAliasNewMissing.tla	255	255	typecheck TestAliasNewMissing.tla	Ridge: Unknown type $newAlias
+TestAliasOld.tla	0	0	typecheck TestAliasOld.tla	Types: {}
+TestAnnotations.tla	0	0	typecheck TestAnnotations.tla	Types: {"S":"Set(Int)"}
+TestFolds.tla	0	0	typecheck TestFolds.tla	Types: {}
+TestGetX.tla	120	120	typecheck TestGetX.tla	Ridge: Ambiguous row type
+TestGetXWithRows.tla	0	0	typecheck TestGetXWithRows.tla	Types: {}
+TestRecordsNew.tla	0	0	typecheck TestRecordsNew.tla	Types: {}
+TestRecordsNewIll1.tla	120	120	typecheck TestRecordsNewIll1.tla	Ridge: Missing field or tag b
+TestRecordsNewIll2.tla	120	120	typecheck TestRecordsNewIll2.tla	Ridge: Unexpected field or tag c
+TestRecordsNewIll3.tla	120	120	typecheck TestRecordsNewIll3.tla	Ridge: Unexpected field or tag c
+TestRecordsNewIll4.tla	120	120	typecheck TestRecordsNewIll4.tla	Ridge: Unexpected field or tag c
+TestReqAckVariants.tla	0	0	typecheck TestReqAckVariants.tla	Types: {"balance":"Int","msgs":"Set(Req({ask:Int}) | Ack({success:Bool}))","log":"Seq(Withdraw(Int) | Lacking(Int))"}
+TestUnsafeRecord.tla	120	120	typecheck TestUnsafeRecord.tla	Ridge: Unexpected field or tag b
+TestVariants.tla	0	0	typecheck TestVariants.tla	Types: {"x":"Int"}
+TwoPhaseTyped.tla	0	0	typecheck TwoPhaseTyped.tla	Types: {"rmState":"(RM -> Str)","tmState":"Str","tmPrepared":"Set(RM)","msgs":"Set(Abort(NIL) | Commit(NIL) | Prepared(RM))"}
+Unchanged660.tla	0	0	typecheck Unchanged660.tla	Types: {"x":"Int","y":"Int"}
+UntypedConst.tla	255	255	typecheck UntypedConst.tla	Ridge: Missing @type for N at line 7
+UntypedVar.tla	255	255	typecheck UntypedVar.tla	Ridge: Missing @type for x at line 11
+letpoly.tla	0	0	typecheck letpoly.tla	Types: {"strToInt":"(Str -> Int)","intToStr":"(Int -> Str)"}
+letpoly_inst.tla	0	0	typecheck letpoly_inst.tla	Types: {"pair":"<<Int,Bool>>"}
+schroedinger_cat.tla	0	0	typecheck schroedinger_cat.tla	Types: {"state":"Str"}

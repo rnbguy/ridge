@@ -1,0 +1,41 @@
+namespace parity
+
+// The two semantic cases and help check from Apalache's
+// test/tla/tlc-integration-tests.md. Use its pinned TLC for this suite.
+fn explicitSuite(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
+    let failures=0u64
+    std.sys.Stdio.write_out("case\tengine\tstatus\tconfirmed\n")?
+    for tool in ["tlc","stla","blood"] {
+        for model in ["help","TestVariants","TestApalache"] {
+            if model=="help" && tool=="blood" {continue}
+            let dir="$base/$tool-$model"
+            std.sys.Fs.make_dir_all(dir)?
+            for file in ["Apalache.tla","Variants.tla","TestVariants.tla","TestApalache.tla","test.cfg"] {
+                std.sys.write_text("$dir/$file",std.sys.Fs.read_text("$root/runs/audit/tla/$file")?)?
+            }
+            let cmd:Vec<str> = []
+            let expected="Model checking completed. No error has been found."
+            if tool=="blood" {
+                cmd=[bin.clone(),"check","--config=test.cfg","--length=10","$model.tla"]
+                expected="No violation through 10"
+            } else {
+                if tool=="tlc" {
+                    cmd=["$root/tools/jre/bin/java","-cp","$root/tools/tla2tools-1.8.0.jar:$root/tools/reference/src/tla","tlc2.TLC"]
+                } else {cmd=["$root/tools/stla/stla","tlc"]}
+                if model=="help" {
+                    cmd.push("-help")
+                    expected="The model checker"
+                } else {
+                    for arg in ["-workers","1","-config","test.cfg","$model.tla"] {cmd.push(arg.clone())}
+                }
+            }
+            let result=child(dir,cmd,"check")?
+            let status=match result.status {.Code {code}=>code,_=>255u8}
+            let confirmed=status==(if model=="help" {1u8} else {0u8}) && (result.stdout.contains(expected) || result.stderr.contains(expected))
+            if !confirmed {failures+=1}
+            std.sys.Stdio.write_out("$model\t$tool\t$status\t$confirmed\n")?
+        }
+    }
+    if failures==0 {0} else {1}
+}

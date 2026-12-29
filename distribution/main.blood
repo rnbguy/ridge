@@ -1,0 +1,61 @@
+namespace bundle
+
+fn clean(stage:str) needs {std.sys.Fs} {
+    std.sys.Fs.remove_tree(stage) ?? return
+}
+
+fn install(base:str,dir:str) -> bool needs {std.sys.Fs,std.sys.Process} fails {std.sys.IoError} {
+    std.sys.Fs.make_dir_all(base)?
+    let tmp=std.sys.command("/usr/bin/mktemp")
+    tmp.args=["-d","$base/tmp.XXXXXXXXXXXX"]
+    let made=std.sys.Process.run_status(tmp)?
+    let stage=made.stdout.trim().clone()
+    if made.status!=(.Code {code:0}) || !stage.starts_with("$base/tmp.") || stage.len()!=base.len()+17 {return false}
+    defer clean(stage)
+    let archive="$stage/payload.gz"
+    let tail=std.sys.command("/usr/bin/tail")
+    tail.args=["-c",archiveSize(),"--",std.sys.Process.self_path()?]
+    tail.stdout=.File {path:archive.clone()}
+    if std.sys.Process.run_status(tail)?.status!=(.Code {code:0}) {return false}
+    let sum=std.sys.command("/usr/bin/sha256sum")
+    sum.args=[archive.clone()]
+    let check=std.sys.Process.run_status(sum)?
+    if check.status!=(.Code {code:0}) || !check.stdout.starts_with("${archiveId()} ") {return false}
+    let tar=std.sys.command("/usr/bin/tar")
+    tar.args=["-xzf",archive.clone(),"-C",stage.clone()]
+    tar.env=.Some(["PATH=/usr/bin:/bin"])
+    if std.sys.Process.run_status(tar)?.status!=(.Code {code:0}) {return false}
+    std.sys.Fs.remove_tree(archive)?
+    // Another launch may have published the same immutable directory.
+    std.sys.Fs.rename(stage,dir) ?? return std.sys.Fs.exists("$dir/bin/ridge-core")?
+    true
+}
+
+pub fn main()->u8 fails {std.sys.IoError} {
+    provide {std.sys.Host} {
+        let home=std.sys.Env.var("HOME") ?? ""
+        let cache=std.sys.Env.var("XDG_CACHE_HOME") ?? ""
+        let base=if cache.starts_with("/") {"$cache/ridge"} else if home.starts_with("/") {"$home/.cache/ridge"} else {
+            std.sys.Stdio.eprintln("Ridge requires HOME or an absolute XDG_CACHE_HOME")
+            return 1
+        }
+        let dir="$base/${archiveId()}"
+        let core="$dir/bin/ridge-core"
+        if !std.sys.Fs.exists(core)? && !install(base,dir)? {
+            std.sys.Stdio.eprintln("Ridge payload verification or extraction failed")
+            return 1
+        }
+        let args=cli(std.os.args())
+        let rpc=!args.is_empty() && (args[0]=="server" || args[0]=="explorer")
+        let cmd=std.sys.command("/usr/bin/env")
+        cmd.args=["PATH=$dir/bin:/usr/bin:/bin","LD_LIBRARY_PATH=$dir/lib","RIDGE_MODULES=$dir/modules","RIDGE_BIN=$core",if rpc {"$dir/bin/ridge-rpc"} else {core.clone()}]
+        cmd.stdout=.Inherit
+        cmd.stderr=.Inherit
+        for arg in args {std.sys.arg(mut cmd,arg)}
+        match std.sys.Process.run_status(cmd)?.status {
+            .Code {code}=>code,
+            .Signal {number}=>128u8+number,
+            .Unknown=>1
+        }
+    }
+}

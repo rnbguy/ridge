@@ -1,0 +1,56 @@
+namespace parity
+
+// Each invocation starts a new process and uses its own working directory.
+// Trial 0 warms the filesystem cache. Rotate tool order in later trials.
+fn benchmark(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.Overflow} {
+    if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
+    let engines=["apalache","blood","tlc","stla"]
+    let failures=0u64
+    std.sys.Stdio.write_out("trial\tmodel\tproperty\tbound\tengine\telapsed_ms\tvalid\tpeak_kib\n")?
+    for entry in ["NatCounter Inv 4","HourClockTyped TypeOK 15","RecordExcept987 Inv 6","MC3_TwoPhaseTyped TMCommittedEx 7","MC3_TwoPhaseTyped RMAllCommittedEx 10"] {
+        let parts=entry.split(" ")
+        let model=parts[0].clone()
+        let prop=parts[1].clone()
+        let depth=std.num.parse_u64(parts[2])?
+        let safe=model=="HourClockTyped"
+        let init=if safe {"HCini"} else {"Init"}
+        let step=if safe {"HCnxt"} else {"Next"}
+        for trial in 0..4 {
+            for j in 0..4 {
+                let engine=engines[(j+trial)%4].clone()
+                let dir="$base/$model-$prop/$trial-$engine"
+                std.sys.Fs.make_dir_all(dir)?
+                for file in [model.clone(),"Variants","TwoPhaseTyped","TwoPhaseTyped_typedefs"] {
+                    let folder=if file=="NatCounter" || file=="HourClockTyped" {"examples"} else {"corpus"}
+                    std.sys.write_text("$dir/$file.tla",std.sys.Fs.read_text("$root/$folder/$file.tla")?)?
+                }
+                std.sys.write_text("$dir/$model.cfg","INIT $init\nNEXT $step\nINVARIANT $prop\n")?
+                let args:Vec<str> = []
+                if engine=="tlc" || engine=="stla" {
+                    if engine=="tlc" {args=["$root/tools/jre/bin/java","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]}
+                    else {args=["$root/tools/stla/stla","tlc"]}
+                    for arg in ["-deadlock","-workers","1",model.clone()] {args.push(arg.clone())}
+                } else {
+                    let exe=if engine=="apalache" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()}
+                    args=[exe,"check","--init=$init","--next=$step","--inv=$prop","--length=$depth","$model.tla"]
+                }
+                let timed:Vec<str>=["/usr/bin/time","-q","-f","%M","-o","peak.txt"]
+                for arg in args {timed.push(arg.clone())}
+                let run=child(dir,timed,"check")?
+                let rss=std.sys.Fs.read_text("$dir/peak.txt")?.trim().clone()
+                let ms=run.elapsed_ms
+                let code=if safe {0u8} else {12u8}
+                let levels=depth+1
+                let confirmed=if safe {
+                    run.stdout.contains("No violation through $depth") || run.stdout.contains("Checker reports no error up to computation length $depth") || run.stdout.contains("Model checking completed. No error has been found.")
+                } else {
+                    run.stdout.contains("Violation at $depth.") || run.stdout.contains("State $depth: state invariant 0 violated.") || (run.stdout.contains("Invariant $prop is violated") && run.stdout.contains("depth of the complete state graph search is $levels."))
+                }
+                let valid=run.status==(.Code {code}) && confirmed && ms>0 && rss!="" && rss!="0"
+                std.sys.Stdio.write_out("$trial\t$model\t$prop\t$depth\t$engine\t$ms\t$valid\t$rss\n")?
+                if !valid {failures+=1}
+            }
+        }
+    }
+    if failures==0 {0} else {1}
+}

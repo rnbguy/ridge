@@ -1,0 +1,132 @@
+namespace qtla
+
+@derive(std.Json)
+pub struct Model { pub tla: str, pub cfg: str }
+
+fn name(s: str) -> str fails { qir.Error } {
+    if s.is_empty() { fail qir.Error { msg: "Empty identifier" } }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || i > 0 && (c == 95 || c >= 48 && c <= 57)) {
+            fail qir.Error { msg: "Unsupported identifier $s" }
+        }
+    }
+    "q_$s"
+}
+
+priv fn op(b: qir.Binary) -> str {
+    match b {
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "\\div", .Mod => "%",
+        .Lt => "<", .Gt => ">", .Le => "<=", .Ge => ">=", .Eq => "=", .Ne => "#",
+        .Member => "\\in", .Range => "..", .Implies => "=>", .Iff => "<=>",
+        .Union => "\\cup", .Intersect => "\\cap",
+    }
+}
+priv fn ident(m: qir.Module, key: qir.SymbolId, init: bool) -> str fails { qir.Error } {
+    let s = qir.symbol(m,key)?
+    if init && (s.mode == .State || s.mode == .Val || s.mode == .Def || s.mode == .Action) {
+        fail qir.Error { msg: "Use direct, state-independent assignments in init." }
+    }
+    name(s.name)?
+}
+priv fn parts(m: qir.Module, ids: Vec<qir.ExprId>, init: bool, sep: str) -> str fails { qir.Error } {
+    let xs: Vec<str> = []
+    for id in ids { xs.push(emit(m,id,init)?) }
+    std.text.join(xs,sep)
+}
+priv fn emit(m: qir.Module, id: qir.ExprId, init: bool) -> str fails { qir.Error } {
+    match m.nodes[id.index].expr {
+        .Int { value } => "$value",
+        .Bool { value } => if value { "TRUE" } else { "FALSE" },
+        .Str { value } => std.json.encode(value),
+        .Ref { symbol } => ident(m,symbol,init)?,
+        .Assign { target, rhs } => {
+            let prime = if init { "" } else { "'" }
+            "(${ident(m,target,false)?}$prime = ${emit(m,rhs,init)?})"
+        },
+        .Unary { op: u, arg } => {
+            let prefix = match u { .Not => "~", .Neg => "-", .Always => "[]", .Eventually => "<>" }
+            "($prefix${emit(m,arg,init)?})"
+        },
+        .Binary { op: b, left, right } => "(${emit(m,left,init)?} ${op(b)} ${emit(m,right,init)?})",
+        .Branch { op: j, terms } => {
+            let conj = match j { .And => true, .All => true, .Or => false, .Any => false }
+            if terms.is_empty() { return if conj { "TRUE" } else { "FALSE" } }
+            let sep = if conj { " /\\ " } else { " \\/ " }
+            "(${parts(m,terms,init,sep)?})"
+        },
+        .If { cond, yes, no } => "(IF ${emit(m,cond,init)?} THEN ${emit(m,yes,init)?} ELSE ${emit(m,no,init)?})",
+        .Set { elements } => "{${parts(m,elements,init,", ")?}}",
+        .Record { entries } => {
+            let fields: Vec<str> = []
+            for e in entries { fields.push("${name(e.label)?} |-> ${emit(m,e.value,init)?}") }
+            "[${std.text.join(fields,", ")}]"
+        },
+        .Select { base, label } => "${emit(m,base,init)?}.${name(label)?}",
+        .Call { callee, args } => "${ident(m,callee,init)?}(${parts(m,args,init,", ")?})",
+        .Let { binder, value, body } => "(LET ${ident(m,binder,false)?} == ${emit(m,value,init)?} IN ${emit(m,body,init)?})",
+        .Choose { binder, domain, body } => "(\\E ${ident(m,binder,false)?} \\in ${emit(m,domain,init)?} : ${emit(m,body,init)?})",
+    }
+}
+
+pub fn compile(m: qir.Module, inv: str, deadlocks: bool) -> Model fails { qir.Error } {
+    let vars: Vec<str> = []
+    for v in m.variables {
+        let s=qir.symbol(m,v)?
+        let ty=annotation(m,s.ty,64)?
+        let id=ident(m,v,false)?
+        vars.push("  \\* @type: $ty;\n  $id")
+    }
+    if vars.is_empty() { fail qir.Error { msg: "Declare a state variable." } }
+    let entry: Vec<str> = []
+    let temporal=false
+    let tla = "---- MODULE Model ----\nEXTENDS Integers\nVARIABLES\n${std.text.join(vars,",\n")}\n\n"
+    for d in m.definitions {
+        let s = qir.symbol(m,d.symbol)?
+        let head = name(s.name)?
+        if !d.params.is_empty() {
+            let names: Vec<str> = []
+            for p in d.params { names.push(ident(m,p,false)?) }
+            head.push("(${std.text.join(names,", ")})")
+        } else {
+            entry.push(s.name.clone())
+            if s.name==inv && s.mode==.Temporal {temporal=true}
+            if s.name == inv && (s.mode == .Action || !qir.is_bool(m,s.ty)) {
+                fail qir.Error { msg: "Choose a Boolean state predicate as invariant." }
+            }
+            if (s.name == "init" || s.name == "step") && (s.mode != .Action || !qir.is_bool(m,s.ty)) {
+                fail qir.Error { msg: "Expected a Boolean action for ${s.name}" }
+            }
+        }
+        let rhs = emit(m,d.body,s.name == "init")?
+        // Use TLA+ alignment at the definition boundary. Retain parentheses
+        // inside terms so mixed conjunctions and disjunctions keep their scope.
+        if m.nodes[d.body.index].expr is .Branch {op:j,terms} {
+            if terms.len()>1 {
+                let bullet=match j {.And | .All=>"/\\", .Or | .Any=>"\\/"}
+                tla.push("$head ==\n")
+                for term in terms {
+                    let child=emit(m,term,s.name=="init")?
+                    tla.push("  $bullet $child\n")
+                }
+                tla.push("\n")
+                continue
+            }
+        }
+        tla.push("$head ==\n  $rhs\n\n")
+    }
+    for s in ["init","step",inv.clone()] {
+        if s != "" && !entry.contains(s) { fail qir.Error { msg: "Expected a parameterless definition for $s" } }
+    }
+    tla = "${tla.trim()}\n====\n"
+    let cfg = "INIT q_init\nNEXT q_step\n"
+    if inv != "" { let kind=if temporal {"PROPERTY"} else {"INVARIANT"};cfg.push("$kind ${name(inv)?}\n") }
+    let dead = if deadlocks { "TRUE" } else { "FALSE" }
+    cfg.push("CHECK_DEADLOCK $dead\n")
+    Model { tla, cfg }
+}
+
+test "operators" {
+    assert op(.Le) == "<="
+    assert op(.Implies) == "=>"
+}

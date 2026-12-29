@@ -1,0 +1,299 @@
+namespace ridge
+@derive(std.Json)
+struct Cell { op: str, text: str = "", xs: Vec<u64> = [] }
+@derive(std.Json)
+struct Task { view:Vec<u64> = [], nodes: Vec<Cell>, vars: Vec<str>, init: u64, step: u64, prop: u64, bound: u64, temporal: bool }
+struct Problem { why: str }
+struct Pool { checking:bool=false, cells: Vec<Cell> = [], ids: Map<str,u64> = Map.new<str,u64>() }
+fn Pool.put(mut p: Pool, op: str, text: str, move xs: Vec<u64>) -> u64 {
+    let key = "$op:${text.len()}:$text:${xs}"
+    if p.ids.lookup(key) is .Some(i) { return i }
+    let i = p.cells.len()
+    p.ids.insert(key,i)
+    p.cells.push(Cell { op: op.clone(), text: text.clone(), xs })
+    i
+}
+fn Pool.num(mut p: Pool, n: i64) -> u64 { p.put("Int","$n",[]) }
+fn Pool.yes(mut p: Pool, b: bool) -> u64 { if b { 1 } else { 0 } }
+fn Pool.int(p: Pool, v: u64) -> i64 fails { Problem } {
+    if p.cells[v].op != "Int" { fail Problem { why: "Expected integer" } }
+    std.num.parse_i64(p.cells[v].text) ?? fail Problem { why: "Integer outside machine range" }
+}
+fn Pool.set(mut p: Pool, move items: Vec<u64>) -> u64 {
+    let ys = items
+    ys.sort()
+    let zs = Vec.new<u64>()
+    for y in ys { if zs.is_empty() || zs[zs.len()-1] != y { zs.push(y) } }
+    p.put("Set","",move zs)
+}
+fn Pool.obj(mut p: Pool, kind: str, fields: Vec<u64>) -> u64 fails { Problem } {
+    let keys = Vec.new<u64>()
+    let table = Map.new<u64,u64>()
+    for i in 0..(fields.len()/2) {
+        let k = fields[2*i]
+        if table.contains(k) { fail Problem { why: "Duplicate key" } }
+        keys.push(k)
+        table.insert(k,fields[2*i+1])
+    }
+    keys.sort()
+    let out = Vec.new<u64>()
+    for k in keys {
+        out.push(k)
+        out.push(table.lookup(k) ?? 0)
+    }
+    p.put(kind,"",move out)
+}
+fn Pool.apply(mut p: Pool, op: str, a: Vec<u64>) -> u64 fails { Problem } {
+    let x = if a.len()>0 { a[0] } else { 0 }
+    let y = if a.len()>1 { a[1] } else { 0 }
+    if !a.is_empty() && p.cells[x].op=="Lambda" && op!="TUPLE" && op!="SET_ENUM" && op!="PAIR" {
+        fail Problem {why:"Unsupported operation $op on infinite function"}
+    }
+    if !a.is_empty() && p.cells[x].op=="Total" {
+        if op=="EQ" || op=="NE" {return p.yes((x==y)==(op=="EQ"))}
+        if op!="FUN_APP" && op!="EXCEPT" {fail Problem {why:"Unsupported operation on total function"}}
+        let key=y
+        if op=="EXCEPT" {
+            if p.cells[y].xs.len()!=1 {fail Problem {why:"Expected a single integer index"}}
+            key=p.cells[y].xs[0]
+        }
+        let _=p.int(key)?
+        let base=p.cells[x].xs[0]
+        let changes=p.cells[x].xs[1]
+        let fields=Vec.new<u64>()
+        for j in 0..p.cells[changes].xs.len()/2 {
+            let item=p.cells[changes].xs[2*j]
+            let value=p.cells[changes].xs[2*j+1]
+            if item==key {
+                if op=="FUN_APP" {return value}
+            } else {fields.push(item);fields.push(value)}
+        }
+        if op=="FUN_APP" {return base}
+        if a[2]!=base {fields.push(key);fields.push(a[2])}
+        let updated=p.obj("Map",fields)?
+        return p.put("Total","",[base,updated])
+    }
+    if op=="EQ" { return p.yes(x==y) }
+    if op=="NE" { return p.yes(x!=y) }
+    if op=="AND" { return p.yes(!a.contains(0)) }
+    if op=="OR" { return p.yes(a.contains(1)) }
+    if op=="NOT" { return p.yes(x==0) }
+    if op=="IMPLIES" { return p.yes(x==0 || y==1) }
+    if op=="EQUIV" { return p.yes(x==y) }
+    if op=="SET_ENUM" { return p.set(a.clone()) }
+    if op=="TUPLE" || op=="Seq" || op=="Variant" { return p.put(op,"",a.clone()) }
+    if op=="RECORD" { return p.obj("Record",a)? }
+    if op=="IsFiniteSet" && p.cells[x].op=="Set" {return 1}
+    if op=="Power" {
+        let base=p.int(x)?
+        let n=p.int(y)?
+        if n<0 || n>63 || (base==0 && n==0) {fail Problem {why:"Unsupported exponent"}}
+        let result:i64=1
+        for _ in 0..n {
+            if base!=0 && (base < -9223372036854775807 || (base>0 && (result>9223372036854775807/base || result < -9223372036854775807/base)) || (base<0 && (result> -9223372036854775807/base || result<9223372036854775807/base))) {fail Problem {why:"Power exceeds integer range"}}
+            result*=base
+        }
+        return p.num(result)
+    }
+    if op=="Negate" {return p.num(-p.int(x)?)}
+    if op=="Divide" {
+        let i=p.int(x)?
+        let j=p.int(y)?
+        if j<=0 {fail Problem {why:"Expected positive divisor"}}
+        return p.num(if i%j<0 {i/j-1} else {i/j})
+    }
+    if op=="PLUS" || op=="MINUS" || op=="MULT" || op=="GT" || op=="GE" || op=="LT" || op=="LE" || op=="INT_RANGE" || op=="MOD" {
+        let i=p.int(x)?
+        let j=p.int(y)?
+        if op=="PLUS" { return p.num(i+j) }
+        if op=="MINUS" { return p.num(i-j) }
+        if op=="MULT" { return p.num(i*j) }
+        if op=="MOD" && j>0 {let rem=i%j;return p.num(if rem<0 {rem+j} else {rem})}
+        if op=="GT" { return p.yes(i>j) }
+        if op=="GE" { return p.yes(i>=j) }
+        if op=="LT" { return p.yes(i<j) }
+        if op=="LE" { return p.yes(i<=j) }
+        if op=="INT_RANGE" && j-i<=50000 {
+            let vals=Vec.new<u64>()
+            for k in i..=j { vals.push(p.num(k)) }
+            return p.set(move vals)
+        }
+        fail Problem { why: "Unsupported integer range or modulus" }
+    }
+    let base=p.cells[x].clone()
+    let xs=base.xs.clone()
+    if op=="Override" {
+        if base.op!="Map" || p.cells[y].op!="Map" {fail Problem {why:"Override expects functions"}}
+        let right=p.cells[y].xs.clone()
+        let seen=Map.new<u64,u64>()
+        for i in 0..(xs.len()/2) {seen.insert(xs[2*i],1)}
+        for j in 0..(right.len()/2) {
+            if !seen.contains(right[2*j]) {xs.push(right[2*j]);xs.push(right[2*j+1])}
+        }
+        return p.obj("Map",xs)?
+    }
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let contains=p.cells[y].xs.contains(x)
+        return p.yes(contains == (op=="SET_IN"))
+    }
+    if op=="SET_UNION2" || op=="SET_MINUS" || op=="SET_INTERSECT" || op=="SET_SUBSET_EQ" {
+        let vs=Vec.new<u64>()
+        for z in xs {
+            let inside=p.cells[y].xs.contains(z)
+            if op=="SET_SUBSET_EQ" && !inside { return 0 }
+            if op=="SET_UNION2" || (inside == (op=="SET_INTERSECT")) { vs.push(z) }
+        }
+        if op=="SET_SUBSET_EQ" { return 1 }
+        if op=="SET_UNION2" { for z in p.cells[y].xs { vs.push(z) } }
+        return p.set(move vs)
+    }
+    if op=="SET_FLATTEN" {
+        let members=Vec.new<u64>()
+        for item in xs {
+            if p.cells[item].op!="Set" {fail Problem {why:"UNION expects finite sets"}}
+            for elem in p.cells[item].xs {members.push(elem)}
+        }
+        return p.set(move members)
+    }
+    if op=="SET_POWERSET" {
+        if xs.len()>20 { fail Problem {why:"Input error: SUBSET exceeds the Apalache expansion limit of 2^20"} }
+        if xs.len()>14 { fail Problem { why: "Powerset exceeds enumeration budget" } }
+        let sets=Vec.new<u64>()
+        sets.push(p.set([]))
+        for z in xs {
+            let n=sets.len()
+            for j in 0..n {
+                let v=p.cells[sets[j]].xs.clone()
+                v.push(z)
+                sets.push(p.set(move v))
+            }
+        }
+        return p.set(move sets)
+    }
+    if op=="Product" {
+        let rows=Vec.new<Vec<u64>>()
+        rows.push([])
+        for set in a {
+            let more=Vec.new<Vec<u64>>()
+            for row in rows { for item in p.cells[set].xs {
+                let r=row.clone();r.push(item);more.push(move r)
+                if more.len()>50000 {fail Problem {why:"Product budget"}}
+            } }
+            rows=move more
+        }
+        let values=Vec.new<u64>()
+        for row in move rows {values.push(p.put("TUPLE","",move row))}
+        return p.set(move values)
+    }
+    if op=="FUN_SET" || op=="RECORD_SET" {
+        let keys=Vec.new<u64>()
+        let domains=Vec.new<u64>()
+        if op=="FUN_SET" {
+            for z in xs { keys.push(z); domains.push(y) }
+        } else {
+            for j in 0..(a.len()/2) { keys.push(a[2*j]); domains.push(a[2*j+1]) }
+        }
+        let products=Vec.new<Vec<u64>>()
+        products.push([])
+        for j in 0..keys.len() {
+            let more=Vec.new<Vec<u64>>()
+            for prev in products {
+                for val in p.cells[domains[j]].xs {
+                    let row=prev.clone()
+                    row.push(keys[j]); row.push(val)
+                    more.push(move row)
+                    if more.len()>50000 { fail Problem { why: "Product exceeds enumeration budget" } }
+                }
+            }
+            products=move more
+        }
+        let vs=Vec.new<u64>()
+        for row in products { vs.push(p.obj(if op=="FUN_SET" { "Map" } else { "Record" },row)?) }
+        return p.set(move vs)
+    }
+    if op=="VariantTag" { return xs[0] }
+    if op=="VariantFilter" {
+        let vs=Vec.new<u64>()
+        for z in p.cells[y].xs { if p.cells[z].xs[0]==x { vs.push(p.cells[z].xs[1]) } }
+        return p.set(move vs)
+    }
+    if op=="VariantGetUnsafe" || op=="VariantGetOrElse" {
+        if p.cells[y].xs[0]==x { return p.cells[y].xs[1] }
+        if a.len()==3 { return a[2] }
+        fail Problem { why: "Variant tag mismatch" }
+    }
+    if op=="Len" || op=="Cardinality" { return p.num(xs.len().to_i64()) }
+    if op=="DOMAIN" {
+        let vs=Vec.new<u64>()
+        if base.op=="Seq" || base.op=="TUPLE" {
+            for j in 0..xs.len() { vs.push(p.num(j.to_i64()+1)) }
+        } else { for j in 0..(xs.len()/2) { vs.push(xs[2*j]) } }
+        return p.set(move vs)
+    }
+    if op=="FUN_APP" || op=="EXCEPT" {
+        let key=y
+        if op=="EXCEPT" {
+            if p.cells[y].xs.len()!=1 { fail Problem { why: "Nested update path" } }
+            key=p.cells[y].xs[0]
+        }
+        let index=xs.len()
+        if base.op=="Seq" || base.op=="TUPLE" {
+            let j=p.int(key)?
+            if j>0 { index=(j-1).to_u64() }
+        } else {
+            for j in 0..(xs.len()/2) { if xs[2*j]==key { index=2*j+1 } }
+        }
+        if op=="EXCEPT" {
+            if index>=xs.len() { return x }
+            xs[index]=a[2]
+            return p.put(base.op,"",move xs)
+        }
+        if index>=xs.len() { fail Problem { why: "Application outside domain" } }
+        return xs[index]
+    }
+    if op=="FunAsSeq" {
+        let size=p.int(y)?
+        if size<0 || size>p.int(a[2])? || size>50000 {fail Problem {why:"Bad sequence length"}}
+        let vs=Vec.new<u64>()
+        // A constant function has a unique range element. The reference
+        // encoding extends that value to capacity in a sequence cast.
+        let uniform=base.op=="Map" && !xs.is_empty() && xs.len()/2==size.to_u64()
+        if uniform {for j in 0..xs.len()/2 {if xs[2*j+1]!=xs[1] {uniform=false}}}
+        for j in 1..=size {
+            if uniform {vs.push(xs[1]);continue}
+            let index=p.num(j)
+            vs.push(p.apply("FUN_APP",[x,index])?)
+        }
+        return p.put("TUPLE","",move vs)
+    }
+    if op=="Head" && !xs.is_empty() { return xs[0] }
+    if op=="Append" || op=="Concat" || op=="Tail" || op=="SubSeq" {
+        if op=="Append" { xs.push(y) }
+        if op=="Concat" { for z in p.cells[y].xs { xs.push(z) } }
+        if op=="Tail" || op=="SubSeq" {
+            let lo=if op=="Tail" { 2 } else { p.int(y)? }
+            let hi=if op=="Tail" { xs.len().to_i64() } else { p.int(a[2])? }
+            // Apalache's SeqOpsRule clamps both endpoints before copying.
+            if lo<1 {lo=1}
+            if hi>xs.len().to_i64() {hi=xs.len().to_i64()}
+            if hi<lo { xs.clear() }
+            else { xs=xs.slice((lo-1).to_u64(),hi.to_u64()) }
+        }
+        return p.put(base.op,"",move xs)
+    }
+    fail Problem { why: "Unsupported operator $op" }
+}
+
+
+fn Pool.bindValue(p:Pool,mut local:Map<str,u64>,label:str,v:u64) fails {Problem} {
+    let labels=label.split(":")
+    if labels.len()==1 {local.insert(label.clone(),v);return}
+    if p.cells[v].op!="TUPLE" || p.cells[v].xs.len()!=labels.len() {
+        fail Problem {why:"Tuple binder arity mismatch"}
+    }
+    for j in 0..labels.len() {
+        let key=labels[j].clone()
+        if key.contains("|") {p.bindValue(mut local,key.replace("|",":"),p.cells[v].xs[j])?}
+        else {local.insert(key,p.cells[v].xs[j])}
+    }
+}

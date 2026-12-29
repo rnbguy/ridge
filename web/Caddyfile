@@ -1,0 +1,20 @@
+{
+	admin off
+	auto_https off
+}
+:8000 {
+	root * ./web
+	@internal not path / /index.html /ridge.svg /offline.js /dist/offline.js /dist/brotli_wasm_bg.wasm /dist/editor.js /dist/editor.css /dist/bridge.js /dist/quint.js /dist/quint.wasm /dist/notices.txt /specs/*.tla /specs/*.qnt /z3-built.js /z3-built.wasm /ridge.wasm /stla.wasm.gz /stla.mjs /host.mjs /worker.mjs /STLA-LICENSE /LICENSE.txt
+	respond @internal 404
+	header {
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Embedder-Policy require-corp
+		Cross-Origin-Resource-Policy same-origin
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control "no-cache"
+	}
+	header /dist/offline.js Service-Worker-Allowed "/"
+	encode zstd gzip
+	file_server
+}

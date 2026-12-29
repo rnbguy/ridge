@@ -1,0 +1,157 @@
+namespace ridge
+
+// Decode a concrete ITF state into the same arena used by bounded checking.
+fn Pool.fromITF(mut p:Pool,c:std.json.Cursor,fuel:u64)->u64 fails {std.json.Bad,std.Malformed,Problem} {
+    if fuel==0 {fail Problem {why:"ITF nesting limit"}}
+    let kind=c.kind()?
+    if kind==.Str {return p.put("Str",c.as_str()?,[])}
+    if kind==.Bool {return p.yes(c.as_bool()?)}
+    if kind==.Number {return p.num(c.as_i64()?)}
+    let fields=Vec.new<u64>()
+    if kind==.Array {
+        let list=c
+        while list.next_elem()? is .Some(item) {fields.push(p.fromITF(item,fuel-1)?)}
+        return p.put("Seq","",fields)
+    }
+    if c.get_field("#bigint")? is .Some(item) {
+        let value=std.num.parse_i64(item.as_str()?) ?? fail Problem {why:"ITF integer out of range"}
+        return p.num(value)
+    }
+    if c.get_field("#ridgeTotal")? is .Some(total) {
+        let base=p.fromITF(total.field("default")?,fuel-1)?
+        let changes=p.fromITF(total.field("overrides")?,fuel-1)?
+        if p.cells[changes].op!="Map" {fail Problem {why:"Expected finite override map"}}
+        return p.put("Total","",[base,changes])
+    }
+    for tag in ["#ridgeLambda","#ridgeExpr"] {
+        if c.get_field(tag)? is .Some(list) {
+            let items=list
+            let name=items.next_elem()? ?? fail Problem {why:"Missing expression operator"}
+            let payload=items.next_elem()? ?? fail Problem {why:"Missing expression payload"}
+            let op=name.as_str()?
+            let label=payload.as_str()?
+            while items.next_elem()? is .Some(item) {fields.push(p.fromITF(item,fuel-1)?)}
+            let size=fields.len()
+            if tag=="#ridgeLambda" {
+                if op!="Lambda" || (label!="Int" && label!="Nat") || size<2 || size%2!=0 || p.cells[fields[1]].op!="Str" {
+                    fail Problem {why:"Malformed function trace"}
+                }
+                for j in 1..(size/2) {if p.cells[fields[2*j]].op!="Int" {fail Problem {why:"Expected integer override"}}}
+            } else {
+                let valid=match op {
+                    "ExprBound"=>size==0,
+                    "ExprUniverse"=>size==0 && (label=="Nat" || label=="Int"),
+                    "ExprFUN_CTOR"|"ExprSET_FILTER"|"ExprSET_MAP"|"ExprEXISTS3"|"ExprFORALL3"=>size==2 && label!="",
+                    "ExprFUN_APP"|"ExprSET_IN"|"ExprSET_NOT_IN"|"ExprSET_INTERSECT"|"ExprSET_MINUS"|"ExprSET_UNION2"=>size==2,
+                    "ExprCardinality"|"ExprSET_FLATTEN"|"ExprDOMAIN"=>size==1,
+                    "ExprNOT"|"ExprNegate"=>size==1,
+                    "ExprIF"=>size==3,
+                    "ExprAND"|"ExprOR"|"ExprTUPLE"|"ExprSET_ENUM"=>true,
+                    "ExprRECORD"=>size%2==0,
+                    "ExprPower"|"ExprDivide"|"ExprMOD"|"ExprPLUS"|"ExprMINUS"|"ExprMULT"|"ExprEQ"|"ExprNE"|"ExprIMPLIES"|"ExprEQUIV"|"ExprGE"|"ExprLE"|"ExprLT"|"ExprGT"=>size==2,
+                    _=>false
+                }
+                if !valid {fail Problem {why:"Unsupported trace expression $op"}}
+            }
+            return p.put(op,label,move fields)
+        }
+    }
+    for tag in ["#set","#tup","#map"] {
+        if c.get_field(tag)? is .Some(list) {
+            let items=list
+            while items.next_elem()? is .Some(item) {
+                if tag=="#map" {
+                    fields.push(p.fromITF(item.index(0)?,fuel-1)?)
+                    fields.push(p.fromITF(item.index(1)?,fuel-1)?)
+                } else {fields.push(p.fromITF(item,fuel-1)?)}
+            }
+            if tag=="#set" {return p.set(fields)}
+            if tag=="#map" {return p.obj("Map",fields)?}
+            return p.put("TUPLE","",fields)
+        }
+    }
+    let record=c
+    while record.next_field()? is .Some(field) {
+        let name=std.text.from_utf8_slice(field.key_raw)?
+        if name.starts_with("#") {fail Problem {why:"Unsupported ITF tag $name"}}
+        fields.push(p.put("Str",name,[]))
+        fields.push(p.fromITF(field.value,fuel-1)?)
+    }
+    p.obj("Record",fields)?
+}
+
+// A trace fixes the variables, but an unspecified CHOOSE can still leave
+// several paths. Prove totality and uniqueness before exporting a value.
+fn Encoder.traceValue(m:Encoder,values:Vec<Alt>)->str needs {Z3} fails {Problem,std.Malformed} {
+    if m.invalid!="false" || values.is_empty() || m.witnessOnly {fail Problem {why:"Undefined trace expression"}}
+    if values.len()==1 && values[0].g=="true" && m.choices.is_empty() {return m.pool.itf(values[0].v)}
+    let cfg=Z3.config()
+    let ctx=Z3.new_context(cfg)
+    Z3.free_config(cfg)
+    defer Z3.drop_context(ctx)
+    let guards=[a.g.clone() for a in values]
+    let covered=std.text.join(guards," ")
+    let total=query(ctx,"(set-option :timeout 5000)\n${m.defs}\n(push 1)\n(assert (not (or $covered)))\n(check-sat)\n(pop 1)")?
+    if total.trim()!="unsat" {fail Problem {why:"Undefined trace expression"}}
+    let result=""
+    for a in values {
+        let outcome=query(ctx,"(push 1)\n(assert ${a.g})\n(check-sat)\n(pop 1)")?
+        if outcome.trim()=="unsat" {continue}
+        if outcome.trim()!="sat" || result!="" {fail Problem {why:"Non-unique trace value"}}
+        result=m.pool.itf(a.v)
+    }
+    if result=="" {fail Problem {why:"Undefined trace expression"}}
+    result
+}
+
+fn traceValues(t:Task,o:Options,source:str)->str needs {Z3} fails {std.json.Bad,std.Malformed,Problem,NotFound} {
+    let names=o.prop.split(",")
+    let keys=t.nodes[t.prop].xs.clone()
+    if names.len()!=keys.len() {fail Problem {why:"Expected state expressions"}}
+    let env=Map.new<str,u64>()
+    let rows=Vec.new<str>()
+    let states=std.json.Cursor.new(source).field("states")?
+    while states.next_elem()? is .Some(state) {
+        let m=initEncoder()
+        let current=Map.new<str,Vec<Alt>>()
+        for v in t.vars {
+            let x=m.pool.fromITF(state.field(v)?,96)?
+            current.insert(v.clone(),[Alt {v:x}])
+        }
+        m.states.push(current)
+        let fields=Vec.new<str>()
+        for i in 0..keys.len() {
+            if actionProperty(t,keys[i]) {fail Problem {why:"Expected a state expression"}}
+            let values=m.values(t,keys[i],0,env)?
+            let result=m.traceValue(values)?
+            fields.push("${std.json.encode(names[i])}:$result")
+        }
+        rows.push("{${std.text.join(fields,",")}}")
+    }
+    if rows.is_empty() {fail Problem {why:"Empty trace"}}
+    let variables=[std.json.encode(name) for name in names]
+    "{\"vars\":[${std.text.join(variables,",")}],\"states\":[${std.text.join(rows,",")}]}"
+}
+test "ITF map keys and nested tuples retain their representation" {
+    let m=initEncoder()
+    let raw="{\"#map\":[[\"k\",{\"#tup\":[true,{\"#bigint\":\"-3\"}]}]]}"
+    let v=m.pool.fromITF(std.json.Cursor.new(raw),32)?
+    assert m.pool.itf(v)==raw
+}
+
+test "replay captured function with override" {
+    let m=initEncoder()
+    let x=m.pool.put("ExprBound","x",[])
+    let name=m.pool.put("Str","x",[])
+    let a=m.pool.num(4)
+    let b=m.pool.num(5)
+    let body=m.pool.put("ExprPLUS","",[x,a])
+    let f=m.pool.put("Lambda","Int",[body,name,a,b])
+    let raw=m.pool.itf(f)
+    let copy=initEncoder()
+    let id=copy.pool.fromITF(std.json.Cursor.new(raw),32)?
+    assert copy.pool.itf(id)==raw
+    let at=copy.pool.num(4)
+    let read=copy.lambdaIndex("FUN_APP",[id,at],"true")?
+    assert copy.pool.int(read[0].v)?==5
+}

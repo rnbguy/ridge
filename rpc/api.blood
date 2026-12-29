@@ -1,0 +1,137 @@
+namespace ridge_rpc
+
+// The two upstream proto3 services share a port. Use the standard wire
+// reader to tolerate unknown fields and omitted default enum values.
+struct Call { cmd:i32=0, cfg:str="", id:str="", sources:Vec<str>=[] }
+fn decode(data:[u8],load:bool)->Call fails {proto.Error} {
+    let c=Call {}
+    let r=proto.Reader.new(data,proto.Options {})?
+    while r.next(data)? is .Some(f) {
+        if f.number()==1 {
+            if load {
+                let b=r.bytes(data,f)?
+                let inner=proto.Reader.new(b.view_of(),proto.Options {})?
+                while inner.next(b.view_of())? is .Some(field) {
+                    if field.number()==1 {c.id=inner.string(b.view_of(),field)?}
+                }
+            } else {c.cmd=r.enum_i32(data,f)?}
+        }
+        if f.number()==2 {c.cfg=r.string(data,f)?}
+        if load && f.number()==3 {c.sources.push(r.string(data,f)?)}
+    }
+    c
+}
+fn optional(obj:std.json.Cursor,key:str,fallback:str)->str fails {std.json.Bad} {
+    let v=obj.field(key) ?? return fallback.clone()
+    v.as_str()?
+}
+fn list(obj:std.json.Cursor,key:str)->Vec<str> fails {std.json.Bad} {
+    let v=obj.field(key) ?? return []
+    strings(v)?
+}
+fn number(obj:std.json.Cursor,key:str,fallback:u64)->u64 fails {std.json.Bad,Fault} {
+    let v=obj.field(key) ?? return fallback
+    let x=v.as_i64()?
+    if x<0 {fail Fault {message:"Expected a nonnegative integer"}}
+    x.to_u64()
+}
+fn runCommand(c:Call,load:bool)->str needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {Fault,std.Malformed,std.json.Bad,std.sys.IoError} {
+    let spec=Spec {}
+    let temporal=Vec.new<str>()
+    let depth=10u64
+    if load {
+        spec.sources.push(c.cfg.clone())
+        for s in c.sources {spec.sources.push(s.clone())}
+    } else {
+        let cfg=std.json.Cursor.new(c.cfg)
+        for key in ["config-file","out-dir","run-dir","output","tracee"] {
+            if (cfg.field(key) ?? continue).kind()? is .Null {continue}
+            fail Fault {message:"Remote paths are disabled"}
+        }
+        let source=cfg.field("source") ?? fail Fault {message:"Missing value for required option source"}
+        if source.kind()? is .Str {fail Fault {message:"$.source requires an in-memory string source"}}
+        if source.field("kind")?.as_str()?!="string" {fail Fault {message:"$.source requires an in-memory string source"}}
+        let format=optional(source,"format","tla")?
+        if format!="tla" {fail Fault {message:"Expected TLA+"}}
+        spec.sources.push(source.field("content")?.as_str()?)
+        let extra=list(source,"aux")?
+        for s in extra {spec.sources.push(s.clone())}
+        let checker=cfg.field("checker") ?? std.json.Cursor.new("{}")
+        depth=number(checker,"length",10)?
+        spec.init=optional(checker,"init","Init")?
+        spec.step=optional(checker,"next","Next")?
+        spec.inv=list(checker,"inv")?
+        spec.cinit=optional(checker,"cinit","")?
+        temporal=list(checker,"temporal")?
+        if checker.get_field("no-deadlock")? is .Some(skip) {spec.skipDeadlock=skip.as_bool()?}
+        for name in temporal {if !identifier(name) {fail Fault {message:"Expected a temporal operator name"}}}
+        spec.encoding=optional(checker,"smt-encoding","auto")?
+        let keys=checker
+        while keys.next_field()? is .Some(field) {
+            let key=std.text.from_utf8_slice(field.key_raw)?
+            let allowed:Vec<str>=["length","init","next","inv","smt-encoding","temporal","no-deadlock","cinit"]
+            if !allowed.contains(key) {fail Fault {message:"Unsupported checker option $key"}}
+        }
+    }
+    if c.cmd==1 {
+        if spec.inv.is_empty() && temporal.is_empty() {spec.inv.push("")}
+        for inv in spec.inv {
+            let result=execute(spec,"check",depth,inv,false)?
+            if result.status==12 && result.trace!="" {fail Fault {message:result.trace.clone()}}
+            if result.status!=0 {
+                if result.detail.contains("Unresolved name") && !spec.sources[0].contains(spec.init) {fail Fault {message:"Operator ${spec.init} not found"}}
+                fail Fault {message:result.detail.clone()}
+            }
+        }
+        spec.temporal=true
+        for property in temporal {
+            let result=execute(spec,"check",depth,property,false)?
+            if result.status==12 && result.trace!="" {fail Fault {message:result.trace.clone()}}
+            if result.status!=0 {fail Fault {message:result.detail.clone()}}
+        }
+    }
+    let op=if c.cmd==1 || c.cmd==3 {"typecheck"} else {"parse"}
+    let out=execute(spec,op,depth,"",false)?
+    if out.status!=0 || out.ir=="" {fail Fault {message:out.detail.clone()}}
+    if c.cmd==4 {return std.json.encode(spec.sources[0])}
+    out.ir.clone()
+}
+fn uuid()->str needs {std.sys.Fs} fails {grpc.Status} {
+    let s=std.sys.Fs.read_text("/proc/sys/kernel/random/uuid") ?? fail grpc.Status.internal("UUID unavailable")
+    s.trim().clone()
+}
+fn shai(path:str,data:[u8],mut connections:Vec<str>)->Vec<u8> needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {grpc.Status} {
+    let w=proto.Writer.new()
+    let cmd="/shai.cmdExecutor.CmdExecutor"
+    let tx="/shai.transExplorer.TransExplorer"
+    if path=="$tx/ping" || path=="$cmd/ping" {return []}
+    if path=="$tx/openConnection" {
+        if connections.len()>=1024 {fail grpc.Status.resource_exhausted("Too many connections")}
+        let id=uuid()?
+        connections.push(id.clone())
+        w.string(1,id)
+        return w.finish()
+    }
+    let load=path=="$tx/loadModel"
+    if !load && path!="$cmd/run" {fail grpc.Status.unimplemented("Unknown method")}
+    let c=decode(data,load) ?? fail grpc.Status.invalid_argument("Bad protobuf")
+    if load && !connections.contains(c.id) {fail grpc.Status.invalid_argument("Unknown connection")}
+    if c.cmd!=0 && c.cmd!=1 && c.cmd!=3 && c.cmd!=4 {fail grpc.Status.invalid_argument("Unknown command")}
+    let result=try {runCommand(c,load)?} catch {
+        Fault {message}=>{
+            let error=proto.Writer.new()
+            if message.starts_with("$.source") {fail grpc.Status.invalid_argument(message)}
+            if message.starts_with("{\"#meta\":") {
+                error.string(2,"{\"pass_name\":\"BoundedChecker\",\"error_data\":{\"checking_result\":\"violation\",\"counterexamples\":[$message]}}")
+            } else {
+                error.string(2,"{\"pass_name\":\"Parser\",\"error_data\":[${std.json.encode(message)}]}")
+            }
+            let bytes=error.finish()
+            w.message(2,bytes.view_of())
+            return w.finish()
+        },
+        _=>fail grpc.Status.invalid_argument("Invalid command or source")
+    }
+    w.string(1,result)
+    w.finish()
+}

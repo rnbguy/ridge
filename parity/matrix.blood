@@ -1,0 +1,48 @@
+namespace parity
+
+// Negative cases require the expected first bad step, not just status 12.
+// Explicit engines cannot enumerate the infinite inputs.
+fn matrix(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
+    let errors=0u64
+    std.sys.Stdio.write_out("model\tproperty\tmode\tvalid\n")?
+    for model in ["Indexing","FiniteIndex","TotalWrites","FairRecord","DomainAlias","TotalRecord","FairChoice","OneOverride","OtherDefault","FiniteDefault","Square","SquareSymbol","SquareCapture","SquareRecord","SquareEqual","SquareFinite","SquareNat","SquareDomain","SquareNested","SquareWide","SquarePower","Curried","GraphValues","SymbolicFamily","FunctionSet","GuardedRead","GuardedFold","CurriedState","ComposeOps","EnabledRecord","FairProjection","FairDependent","FairExists","FairPrefix"] {
+        let temporal=model.starts_with("Fair")
+        let props=if temporal {["Strong","Weak"]} else {["Inv","Bad"]}
+        for prop in props {
+            let safe=prop=="Inv" || prop=="Strong"
+            let bound=if temporal || model=="EnabledRecord" {"4"} else if model.starts_with("Square") {"2"} else if model=="OneOverride" || model=="OtherDefault" || model=="FiniteDefault" {"10"} else {"1"}
+            let depth=if model=="FairPrefix" {"3"} else if temporal {"2"} else {"0"}
+            for mode in ["oopsla19","arrays","funArrays","cfg","tlc","stla"] {
+                let explicit=mode=="tlc" || mode=="stla"
+                if mode=="cfg" && !temporal {continue}
+                if explicit && !temporal && model!="FiniteIndex" && model!="FiniteDefault" && model!="SquareFinite" && model!="ComposeOps" && model!="EnabledRecord" {continue}
+                let dir="$base/$model-$prop-$mode"
+                std.sys.Fs.make_dir_all(dir)?
+                std.sys.write_text("$dir/$model.tla",std.sys.Fs.read_text("$root/corpus/$model.tla")?)?
+                let cfg=if temporal {"SPECIFICATION ${prop}Spec\nPROPERTY Progress\n"} else {"INIT Init\nNEXT Next\nINVARIANT $prop\n"}
+                std.sys.write_text("$dir/$model.cfg",cfg)?
+                let option=if temporal {"--temporal=$prop"} else {"--inv=$prop"}
+                let args:Vec<str>=if mode=="tlc" {
+                    ["$root/tools/jre/bin/java","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC","-workers","1",model.clone()]
+                } else if mode=="stla" {["$root/tools/stla/stla","tlc","-workers","1",model.clone()]}
+                else if mode=="cfg" {[bin.clone(),"check","--length=$bound","--config=$model.cfg","$model.tla"]}
+                else {[bin.clone(),"check","--length=$bound","--smt-encoding=$mode",option,"$model.tla"]}
+                let run=child(dir,args,"check")?
+                let code=if safe {0u8} else if explicit && temporal {13u8} else {12u8}
+                let evidence=if explicit {
+                    if safe {"No error has been found"} else if model=="FairPrefix" {"Back to state 2"} else if temporal {"Back to state 1"} else {"Invariant Bad is violated"}
+                } else if safe {"No violation through $bound"} else {"Violation at $depth."}
+                let ok=run.status==(.Code {code}) && run.stdout.contains(evidence)
+                if ok && temporal && !safe && !explicit {
+                    let startAt=if model=="FairPrefix" {"1"} else {"0"}
+                    let trace=std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?
+                    ok=trace.contains("\"loopStart\":$startAt,")
+                }
+                if !ok {errors+=1}
+                std.sys.Stdio.write_out("$model\t$prop\t$mode\t$ok\n")?
+            }
+        }
+    }
+    if errors==0 {0} else {1}
+}

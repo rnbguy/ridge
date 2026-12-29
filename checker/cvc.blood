@@ -1,0 +1,40 @@
+namespace ridge
+
+// Native-only SMT-LIB transport. Each check has an isolated process and an
+// explicit logic. Never fall back to Z3 on errors or unknown.
+fn cvcQuery(text:str,o:Options)->str needs {std.sys.Process} fails {std.sys.IoError,Problem} {
+    let cmd=std.sys.command("cvc5")
+    for arg in ["--lang=smt2","--produce-models","--tlimit-per=${o.timeoutMs}"] {std.sys.arg(mut cmd,arg)}
+    if o.seed!="" {std.sys.arg(mut cmd,"--seed=${o.seed}")}
+    let child=std.sys.spawn_stdin(cmd)?
+    let bytes=std.text.into_bytes("(set-logic ${o.logic})\n$text\n(exit)\n")
+    try {child.write_all(bytes.view_of())?} catch {std.sys.IoError {kind,path}=>{child.abort();fail std.sys.IoError {kind,path}}}
+    let answer=child.close()?
+    if answer.status!=(.Code {code:0}) || answer.stdout.contains("(error") {
+        fail Problem {why:"Input error: cvc5: ${answer.stdout} ${answer.stderr}"}
+    }
+    answer.stdout.trim().clone()
+}
+fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.sys.Process} fails {std.sys.IoError,Problem} {
+    if o.exact || o.maxErrors>1 || o.live!="" || o.outputTraces || o.cmd=="simulate" {fail Problem {why:"Unsupported cvc5 mode"}}
+    let .Some(p)=chooseScalar(t,tree,o,source,types) else {fail Problem {why:"cvc5 requires a scalar task"}}
+    if p.sorts.contains("Seq(Int)") {fail Problem {why:"cvc5 sequence models unsupported"}}
+    let prefix=""
+    for d in 0..=t.bound {
+        let f=scalarFrame(p,d,false)
+        prefix.push(f.extend)
+        prefix.push("\n")
+        let reached=cvcQuery("$prefix(check-sat)",o)?
+        if reached!="sat" {fail Problem {why:"cvc5 frontier: $reached"}}
+        let bad="$prefix\n${f.bad}\n(check-sat)"
+        let result=cvcQuery(bad,o)?
+        if result=="sat" {
+            let raw=cvcQuery("$bad\n${f.read}",o)?
+            if !raw.starts_with("sat\n") {fail Problem {why:"No cvc5 model"}}
+            let trace=scalarTrace(t,p,d,raw[4..raw.len()].clone())?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
+            return Report {depth:d,trace,cells:0,guards:0,bytes:prefix.len()}
+        }
+        if result!="unsat" {fail Problem {why:"cvc5 returned $result"}}
+    }
+    Report {depth:t.bound,trace:"",cells:0,guards:0,bytes:prefix.len()}
+}

@@ -1,0 +1,290 @@
+namespace ridge
+
+// ADR-005 v1.0 uses explicit type tags, including Untyped when an
+// expression has no exported tag. Preserve binders rather than inlining.
+priv fn irObject(kind:str,fields:str,ty:str)->str {
+    "{\"kind\":\"$kind\",\"source\":\"UNKNOWN\",\"type\":${std.json.encode(ty)},$fields}"
+}
+priv fn irName(name:str)->str {irObject("NameEx","\"name\":${std.json.encode(name)}","Untyped")}
+priv fn irOp(op:str,args:Vec<str>)->str {
+    irObject("OperEx","\"oper\":${std.json.encode(op)},\"args\":[${std.text.join(args,",")}]","Untyped")
+}
+priv fn irVal(kind:str,value:str)->str {
+    let extra=if value=="" {""} else {",\"value\":$value"}
+    irObject("ValEx","\"value\":{\"kind\":\"$kind\"$extra}","Untyped")
+}
+priv fn Tree.irDecl(t:Tree,k:u64,fuel:u64)->str fails {Problem,NotFound} {
+    if fuel==0 {fail Problem {why:"IR nesting limit"}}
+    let name=std.json.encode(t.value(k,"uniquename"))
+    let tag=t.nodes[k].tag.clone()
+    if tag=="OpDeclNode" {
+        let kind=if t.value(k,"kind")=="3" {"TlaVarDecl"} else {"TlaConstDecl"}
+        return irObject(kind,"\"name\":$name",t.types.lookup(t.value(k,"uniquename")) ?? "Untyped")
+    }
+    let body=t.irExpr(t.first(t.child(k,"body")),fuel-1)?
+    if t.types.lookup("body:$k") is .Some(ty) {
+        let marker="\"type\":\"Untyped\""
+        let pos=body.find(marker) ?? body.len()
+        if pos<body.len() {
+            let suffix=pos+marker.len()
+            body="${body[0..pos]}\"type\":${std.json.encode(ty)}${body[suffix..body.len()]}"
+        }
+    }
+    if tag=="AssumeNode" {return irObject("TlaAssumeDecl","\"body\":$body","Untyped")}
+    let params=Vec.new<str>()
+    for p in t.nodes[t.child(k,"params")].kids {
+        let ref=t.refs.get(t.value(t.first(p),"UID"))?
+        let label=std.json.encode(t.value(ref,"uniquename"))
+        let arity=t.value(ref,"arity")
+        params.push("{\"kind\":\"OperParam\",\"name\":$label,\"arity\":$arity}")
+    }
+    let recursive=t.child(k,"recursiveSection")!=0
+    irObject("TlaOperDecl","\"name\":$name,\"formalParams\":[${std.text.join(params,",")}],\"isRecursive\":$recursive,\"body\":$body",t.types.lookup("op:$k") ?? "Untyped")
+}
+priv fn Tree.irExpr(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
+    if fuel==0 {fail Problem {why:"IR nesting limit"}}
+    let tag=t.nodes[id].tag.clone()
+    if tag=="LabelNode" || tag=="AssumeDef" {return t.irExpr(t.first(t.child(id,"body")),fuel-1)?}
+    if tag=="SubstInNode" {
+        // Substitutions are simultaneous and scoped by SANY UID. All RHSs
+        // use the parent environment, including nested INSTANCE expressions.
+        let local=t.clone()
+        for sub in t.nodes[t.child(id,"substs")].kids {
+            let from=t.refs.get(t.value(t.first(sub),"UID"))?
+            let to=t.nodes[sub].kids[1]
+            local.types.insert("subst:$from",t.irExpr(to,fuel-1)?)
+        }
+        return local.irExpr(t.first(t.child(id,"body")),fuel-1)?
+    }
+    if tag=="AtNode" {
+        let children=t.nodes[id].kids.clone()
+        if children.len()<2 {fail Problem {why:"Missing update path"}}
+        let current=t.irExpr(children[children.len()-2],fuel-1)?
+        let path=children[children.len()-1]
+        let indices=t.nodes[t.child(path,"operands")].kids.clone()
+        if indices.is_empty() {fail Problem {why:"Empty update path"}}
+        for index in indices {current=irOp("FUN_APP",[current.clone(),t.irExpr(index,fuel-1)?])}
+        return current
+    }
+    if tag=="NumeralNode" {
+        let s=t.value(id,"IntValue")
+        if (std.num.parse_u64(s) ?? 2147483648)>2147483647 {return irVal("TlaInt","{\"bigInt\":\"$s\"}")}
+        return irVal("TlaInt",s)
+    }
+    if tag=="StringNode" {return irVal("TlaStr",std.json.encode(t.value(id,"StringValue")))}
+    if tag=="LetInNode" {
+        let body=t.irExpr(t.first(t.child(id,"body")),fuel-1)?
+        let defs=Vec.new<str>()
+        for ref in t.nodes[t.child(id,"opDefs")].kids {
+            defs.push(t.irDecl(t.refs.get(t.value(ref,"UID"))?,fuel-1)?)
+        }
+        return irObject("LetInEx","\"body\":$body,\"decls\":[${std.text.join(defs,",")}]","Untyped")
+    }
+    if tag=="OpArgNode" {
+        let ref=t.refs.get(t.value(t.first(t.child(id,"argument")),"UID"))?
+        if t.types.lookup("subst:$ref") is .Some(replacement) {return replacement}
+        let name=t.value(ref,"uniquename")
+        if name=="LAMBDA" {
+            let decl=t.irDecl(ref,fuel-1)?
+            return irObject("LetInEx","\"body\":${irName(name)},\"decls\":[$decl]","Untyped")
+        }
+        return irName(name)
+    }
+    if tag!="OpApplNode" {fail Problem {why:"IR export unsupported node $tag"}}
+    let key=t.op(id)?
+    let name=t.value(key,"uniquename")
+    let kind=t.nodes[key].tag.clone()
+    let op=code(name)
+    let children=t.nodes[t.child(id,"operands")].kids.clone()
+    if t.types.lookup("subst:$key") is .Some(replacement) {
+        if children.is_empty() {return replacement}
+        let actual:Vec<str>=[replacement]
+        for arg in children {actual.push(t.irExpr(arg,fuel-1)?)}
+        return irOp("OPER_APP",actual)
+    }
+    if kind=="FormalParamNode" || kind=="OpDeclNode" {
+        if children.is_empty() {return irName(name)}
+        op=""
+    }
+    if name=="TRUE" || name=="FALSE" {return irVal("TlaBool",if name=="TRUE" {"true"} else {"false"})}
+    if name=="Int" || name=="Nat" {return irVal("Tla${name}Set","")}
+    if name=="BOOLEAN" {return irVal("TlaBoolSet","")}
+    if name=="STRING" {return irVal("TlaStrSet","")}
+    if name=="/" {op="REAL_DIV"}
+    if name=="SelectSeq" || name=="FunAsSeq" {op=""}
+    let args=Vec.new<str>()
+    if op=="" {op="OPER_APP";args.push(irName(name))}
+    let other=""
+    for child in children {
+        if t.nodes[child].tag=="OpApplNode" && t.name(child)?=="$$Pair" {
+            let pair=t.nodes[t.child(child,"operands")].kids.clone()
+            if op=="Case" && pair.len()==2 && t.nodes[pair[0]].tag=="StringNode" && t.value(pair[0],"StringValue")=="$$Other" {other=t.irExpr(pair[1],fuel-1)?;continue}
+            if op=="Case" && pair.len()==1 {other=t.irExpr(pair[0],fuel-1)?;continue}
+            for p in pair {args.push(t.irExpr(p,fuel-1)?)}
+        } else {args.push(t.irExpr(child,fuel-1)?)}
+    }
+    if other!="" {
+        let list:Vec<str>=[other]
+        for arg in args {list.push(arg.clone())}
+        return irOp("CASE_OTHER",list)
+    }
+    let bindings=Vec.new<str>()
+    for group in t.nodes[t.child(id,"boundSymbols")].kids {
+        let names=Vec.new<str>()
+        let dom=""
+        for ref in t.nodes[group].kids {
+            let part=t.nodes[ref].tag.clone()
+            if part=="FormalParamNodeRef" {
+                let v=t.refs.get(t.value(ref,"UID"))?
+                names.push(irName(t.value(v,"uniquename")))
+            } else if part!="tuple" {dom=t.irExpr(ref,fuel-1)?}
+        }
+        if t.nodes[group].tag=="unbound" && op=="RecursiveFun" {
+            if names.len()!=1 {fail Problem {why:"Missing recursive function"}}
+            args[0]=args[0].replace(names[0],irOp("FUN_REC_REF",[]))
+            continue
+        }
+        if t.child(group,"tuple")!=0 {let tuple=irOp("TUPLE",names);names=[tuple]}
+        for v in names {bindings.push(v.clone());if dom!="" {bindings.push(dom.clone())}}
+    }
+    if op=="FUN_CTOR" || op=="SET_MAP" || op=="RecursiveFun" {
+        for b in bindings {args.push(b.clone())}
+    } else if !bindings.is_empty() {
+        let body=args[0].clone()
+        if (op=="FORALL3" || op=="EXISTS3") && bindings.len()>2 {
+            for j in 0..bindings.len()/2 {
+                let i=bindings.len()-2*j-2
+                body=irOp(op,[bindings[i].clone(),bindings[i+1].clone(),body.clone()])
+            }
+            return body
+        }
+        bindings.push(body)
+        args=move bindings
+    }
+    let alias=match op {
+        "IF"=>"IF_THEN_ELSE","Power"=>"POW","Divide"=>"DIV","Negate"=>"UNARY_MINUS",
+        "Choose"=>"CHOOSE3","ChooseAny"=>"CHOOSE2","RecursiveFun"=>"FUN_REC_CTOR",
+        "SET_FLATTEN"=>"SET_UNARY_UNION","Product"=>"SET_TIMES","Case"=>"CASE",
+        "Len"|"Head"|"Tail"|"Seq"|"Append"|"Concat"|"SubSeq"|"SelectSeq"=>"Sequences!$op",
+        "IsFiniteSet"|"Cardinality"=>"FiniteSets!$op",
+        "FunAsSeq"|"MkSeq"|"Gen"|"ApaFoldSet"|"ApaFoldSeqLeft"=>"Apalache!$op",
+        _=>op.clone()
+    }
+    irOp(alias,args)
+}
+fn Types.nameParams(mut u:Types,id:u64) {
+    let n=u.get(id)
+    if n.tag=="?" {
+        let root=u.root(id)
+        for key in u.generic.keys_view() {if u.generic.lookup(key)==.Some(root) {return}}
+        let idx=u.generic.len()
+        u.generic.insert("a$idx",root)
+    } else {for child in n.args {u.nameParams(child)}}
+}
+fn Types.irTag(u:Types,id:u64)->str {
+    let n=u.get(id)
+    if n.tag=="?" {
+        for v in u.generic.keys_view() {if u.generic.lookup(v)==.Some(u.root(id)) {return v.replace("var:","a")}}
+        return "Untyped"
+    }
+    let parts=Vec.new<str>()
+    for j in n.args {parts.push(u.irTag(j))}
+    if n.tag=="Tuple" {return "<<${std.text.join(parts,", ")}>>"}
+    if n.tag=="Variant" && n.closed {
+        let cases=Vec.new<str>()
+        for i in 0..parts.len() {cases.push("${n.labels[i]}(${parts[i]})")}
+        cases.sort()
+        return std.text.join(cases," | ")
+    }
+    if n.tag=="Record" {
+        let fields=Vec.new<str>()
+        for i in 0..parts.len() {fields.push("${n.labels[i]}: ${parts[i]}")}
+        fields.sort()
+        if !n.closed {
+            if n.tails.is_empty() {return "Untyped"}
+            let row=u.root(n.tails[0].id)
+            fields.push("a${row+u.ts.len()}")
+        }
+        return "{ ${std.text.join(fields,", ")} }"
+    }
+    if n.tag=="Operator" {
+        let last=parts.len()-1
+        let args=std.text.join(parts.slice(0,last),", ")
+        return "(($args) => ${parts[last]})"
+    }
+    if n.tag=="Seq" || n.tag=="Set" {return "${n.tag}(${parts[0]})"}
+    if n.tag=="Fun" {return "(${parts[0]} -> ${parts[1]})"}
+    u.render(id)
+}
+fn exportIR(tree:Tree,source:str,typed:bool,extra:Map<str,str>)->str fails {Problem,NotFound} {
+    let t=tree.clone()
+    let root=t.value(1,"RootModule")
+    let lines=source.lines()
+    let defs=Vec.new<str>()
+    let types=Types {}
+    for module in extra.keys_view() {types.aliasesFrom(cleanComments(extra.get(module)?))}
+    types.aliasesFrom(cleanComments(source))
+    for uid in t.refs.keys_view() {
+        let k=t.refs.get(uid)?
+        if t.nodes[k].tag!="ModuleNode" || t.value(k,"uniquename")!=root {continue}
+        for ref in t.nodes[k].kids {
+            let kind=t.nodes[ref].tag.clone()
+            if kind!="OpDeclNodeRef" && kind!="AssumeNodeRef" && kind!="UserDefinedOpKindRef" {continue}
+            let key=t.refs.get(t.value(ref,"UID"))?
+            let moduleName=t.value(t.child(key,"location"),"filename")
+            let operatorName=t.value(key,"uniquename")
+            let scheme=if moduleName=="TLC" {tlcScheme(operatorName)} else {""}
+            if kind=="UserDefinedOpKindRef" && t.child(key,"local")!=0 {
+                let original=t.child(key,"originalOperator")
+                if original!=0 {
+                    let sourceKey=t.refs.get(t.value(t.first(original),"UID"))?
+                    let origin=t.value(t.child(sourceKey,"location"),"filename")
+                    let builtins:Vec<str>=["Naturals","Integers","Reals","FiniteSets","Sequences"]
+                    if sourceKey!=key && builtins.contains(origin) {continue}
+                }
+            }
+            if moduleName!=root {
+                let standard=operatorName=="SelectSeq" || operatorName=="FunAsSeq" || scheme!="" || (moduleName=="Folds" && operatorName=="MapThenFoldSet") || (moduleName=="Variants" && operatorName=="UNIT")
+                if kind!="UserDefinedOpKindRef" || (!standard && !moduleName.ends_with("_typedefs")) {continue}
+            }
+            if typed && kind=="UserDefinedOpKindRef" {
+                let origin=t.value(t.child(key,"location"),"filename")
+                let line=std.num.parse_u64(t.line(key)) ?? 0
+                if line>1 {
+                    let note=scheme.clone()
+                    if origin==root {
+                        if line<=lines.len() {note=annotationAt(lines,line-1)}
+                    } else {
+                        let file=(extra.lookup(origin) ?? "").lines()
+                        if line<=file.len() {note=annotationAt(file,line-1)}
+                    }
+                    if note=="" && moduleName.ends_with("_typedefs") && t.value(key,"arity")=="0" {
+                        let body=t.first(t.child(key,"body"))
+                        if t.nodes[body].tag=="OpApplNode" && t.value(t.op(body)?,"uniquename")=="TRUE" {note="Bool"}
+                    }
+                    if note!="" && (!t.types.contains("op:$key") || t.value(key,"arity")=="0") {
+                        types.generic=Map.new<str,u64>()
+                        let ty=types.read(note,48)?
+                        let rendered=types.irTag(ty)
+                        let sig=if types.get(ty).tag=="Operator" {rendered} else {"(() => $rendered)"}
+                        t.types.insert("op:$key",sig)
+                    }
+                }
+            }
+            if typed && kind=="OpDeclNodeRef" {
+                let line=std.num.parse_u64(t.line(key)) ?? 0
+                if line>1 && line<=lines.len() {
+                    let tag=annotationAt(lines,line-1)
+                    if tag!="" {
+                        types.generic=Map.new<str,u64>()
+                        let ty=types.read(tag,48)?
+                        let label=t.value(key,"uniquename")
+                        t.types.insert(label,types.irTag(ty))
+                    }
+                }
+            }
+            defs.push(t.irDecl(key,200)?)
+        }
+    }
+    "{\"name\":\"ApalacheIR\",\"version\":\"1.0\",\"modules\":[{\"kind\":\"TlaModule\",\"name\":${std.json.encode(root)},\"declarations\":[${std.text.join(defs,",")}]}]}"
+}

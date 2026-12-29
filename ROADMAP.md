@@ -1,0 +1,56 @@
+# Ridge work queue
+
+Run in order. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
+
+1. **Soundness and differential testing**
+   - [x] Recheck the packaged CLI against all 236 expected successes and replay 24 witnesses. Separate the 18 definitive tutorial cases from the two reference timeouts.
+   - [x] Reproduce Apalache #1798 with the three SMT options, a finite control and a negative control. Keep the exact answer separate from bug compatibility.
+   - [x] Independently check all 357,760 sorted input classes per 8-bit tutorial variant in [Blood](parity/sorted.blood). Keep the original timeouts separate.
+   - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
+2. **Symbolic arena and encodings**
+   - [x] Handle finite symbolic key aliases, record defaults independent of integer indices and guarded construction. Retain the zero-fallback probes in [the algorithm log](ALGORITHMS.md).
+   - [x] Exercise symbolic indices, nested record and sequence values, aliasing updates to constant total maps and finite controls in the 34-case matrix. Use guarded alternatives for structured values.
+   - [x] Add recursive guarded set membership, equality, intersection, flatten and duplicate-aware cardinality tests.
+   - [x] Support lazy Int and Nat functions, captured state, symbolic writes, nested functions, records, scalar quantified equality and large squares. See the function tests.
+   - [x] Compare curried maps extensionally, check nested function-space membership, symbolic guarded collections and nested trace replay in the 260 checks.
+   - [x] Reuse first-active membership for symbolic ApaFoldSet and cardinality. Test aliases and filtered inputs in GuardedFold.
+   - [x] Support finite recursive functions and operators in bounded checking, including FoldInt.
+   - [x] Check symbolic membership, aliasing keys, mutually recursive operators and order-sensitive MapThenFoldSet with two explicit engines, three Ridge encodings and ITF replay.
+   - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
+   - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
+3. **Types and frontend**
+   - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
+   - [x] Check the 71 Snowcat statuses and 14 standalone documentation statuses. Add linked residual row, higher-order function and structural occurs tests.
+   - [x] Export inferred nullary signatures and root body types. Compare the SquareRecord signature and SquareType rejection span with Snowcat.
+   - [x] Compare declaration signatures across 60 modules, typecheck unused definitions and preserve instantiated parameter constraints. Isolate the recursive fold discrepancy.
+   - [x] Resolve the 47 one-sided exports. Preserve the two negative fold controls and document the remaining ReduceSet disagreement.
+   - [ ] Compare inferred types and diagnostic spans, generalization, alias scope and higher-order operators against Snowcat. Complete annotation-aware formatting, highlighting and editor diagnostics.
+4. **Temporal and exploration**
+   - [x] Require a changing successor for finite choice assignments under structured fairness, including a stuttering option.
+   - [x] Extend structured WF and SF to independent assignments and state guards, compare FairRecord with TLC and sTLA+ and retain the two-step lasso.
+   - [x] Test weak versus strong fairness with an intermittently enabled action in direct formulas and TLC configurations.
+   - [x] Check a temporal loop between two extensionally equal square functions with different bodies in SquareLoop.
+   - [x] Compare projected subscripts, dependent primed assignments, existential actions and a lasso with a prefix against TLC and sTLA+. Check structured ENABLED and a deadlock at step 2.
+   - [x] Require a visible change under fairness. Cross-check FairHidden via direct formulas, configuration files and both explicit tools.
+   - [ ] Extend fairness beyond the transition compiler's assignment fragment. Check arbitrary stuttering subscripts, lasso witnesses, deadlocks and temporal bounds. Verify simulation distributions and replay.
+5. **Compatibility and tooling**
+   - [x] Exercise state-level ITF tracee, scalar VMT formulas, nested checker JSON, statistics-off config and Shai temporal checks.
+   - [x] Check the scalar test command for a passing action, failed postcondition and deadlock. Cover space-separated CLI options and RPC dispatch in the launcher.
+   - [x] Test offline restoration of a shared link, clipboard denial and manual selection on the browser build.
+   - [x] Exercise all five Shai RPCs over HTTP/2 with the upstream schemas. Exercise the Explorer lifecycle including branching, disabled transitions, rollback, state assumptions, query, compact, nextModel and applyInOrder.
+   - [ ] Compare full transcripts against upstream, including malformed requests, cancellation, concurrent sessions, exported operators, action labels, structured state assumptions and long-lived contexts.
+   - [x] Replay a square closure with tracee and show it in the browser. Check ten additional WASM runs for five typed models.
+   - [ ] Compare CLI defaults, config precedence, solver tuning, ApalacheIR and ITF, diagnostics and filesystem layout. Finish test, tracee, transpile and config commands.
+   - [x] Check the 11 paired Quint/TLA+ lessons on both browser backends, generated TLA+ tabs, annotations, themes, cancellation, narrow viewports and compressed link round trip.
+   - [ ] Add backward link compatibility tests, additional typed and temporal examples and automated screenshot comparisons. Keep Quint optional. Preserve Ridge naming throughout.
+6. **Performance**
+   - [x] Compare public TLA+ Examples on all four engines and eliminate incompatible read products in APDieHarder. See the study.
+   - [x] Measure optimized four-engine wall time and peak RSS and separate empty-cache startup from reuse. See measurements.
+   - [x] Resolve MC5_8 and MC9_8 PostconditionSorted. Require full encoding confirmation for speculative counterexamples. Compare nine reduced inputs on the two solver paths.
+   - [x] Record optimized timings and validate all 80 processes for five four-engine comparisons.
+   - [ ] Reduce the 110,743 guards generated by FiniteGraphs at depth 1. Keep all 27 states, both invariants and replay of both engines' constant-map witnesses.
+   - [ ] Profile time by stage on larger models, including transition encoding, solving, and trace extraction. Rerun the four-engine suite on each release.
+7. **Release**
+   - [x] Package a single x86-64 ELF, verify frozen dependencies, test isolated launch and reject truncated payloads. Complete the source archive test with the existing host toolchain. Consolidate nine local Blood packages into workspace.blood.
+   - [x] Test missing imports in a clean directory via the apalache symlink with an empty environment and bundled Apalache.tla.
+   - [ ] Rebuild on a clean machine from locked sources, run unit, property, integration, end-to-end and browser tests in CI. Check the standard verify package and compiler tooling. Document all external runtime dependencies, remaining gaps, licenses and rollback procedure before declaring parity.

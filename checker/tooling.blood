@@ -1,0 +1,48 @@
+namespace ridge
+fn escape(s:str)->str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")
+}
+fn annotations(s:str)->Vec<str> {
+    let list=Vec.new<str>()
+    for part in s.split("@") {
+        if part.starts_with("type:") || part.starts_with("typeAlias:") {
+            list.push(part.split(";")[0].replace(" ","").replace("\n",""))
+        }
+    }
+    list
+}
+fn formatChecked(source:str,output:str)->str fails { Problem } {
+    let buf=""
+    for line in output.lines() {
+        let parts=line.split("\\*")
+        if parts.len()==2 && parts[0].trim().ends_with(",") && parts[1].trim().starts_with("@type:") {
+            buf.push("  ${parts[0].trim()}\n    \\*${parts[1]}\n")
+        } else {buf.push("$line\n")}
+    }
+    if annotations(source)!=annotations(buf) {fail Problem {why:"Formatter changed annotations"}}
+    buf
+}
+fn paint(text:str)->str {
+    let out="<!doctype html><meta charset=utf-8><title>Ridge source</title><style>body{background:#102334;color:#d7e4f0}pre{padding:1em;font:15px/1.6 monospace}b{color:#60eccd}em{color:#f9c777}i{color:#94b1c2}strong{color:#d7a4ff}</style><pre>"
+    let block=false
+    for line in text.lines() {
+        let clean=escape(line)
+        let trimmed=line.trim()
+        if trimmed.starts_with("(*") {block=true}
+        if block || trimmed.starts_with("\\*") {
+            if line.contains("@type") {
+                out.push("<em>${clean.replace("@typeAlias:","<b>@typeAlias:</b>").replace("@type:","<b>@type:</b>")}</em>")
+            } else {out.push("<i>$clean</i>")}
+        } else {
+            let tokens=clean.split(" ")
+            for word in tokens {
+                if word=="MODULE" || word=="VARIABLE" || word=="VARIABLES" || word=="EXTENDS" || word=="IF" || word=="THEN" || word=="ELSE" || word=="UNCHANGED" || word=="EXCEPT" || word=="CONSTANT" || word=="LET" || word=="IN" {out.push("<strong>$word</strong> ")}
+                else {out.push("$word ")}
+            }
+        }
+        if line.contains("*)") {block=false}
+        out.push("\n")
+    }
+    out.push("</pre>")
+    out
+}

@@ -1,0 +1,14 @@
+namespace ridge
+extern service Z3 {
+    fn config() -> u64 = "Z3_mk_config"
+    fn new_context(cfg:u64) -> u64 = "Z3_mk_context"
+    fn free_config(cfg:u64) = "Z3_del_config"
+    fn drop_context(ctx:u64) = "Z3_del_context"
+    fn eval(ctx:u64, @ptr s:[u8]) -> std.ffi.CStr = "Z3_eval_smtlib2_string"
+}
+fn query(ctx:u64,s:str) -> str needs { Z3 } fails { std.Malformed } {
+    let buf=std.bytes.Bytes.new()
+    buf.push_str(s)
+    buf.push_byte(0)
+    Z3.eval(ctx,buf.view_of()).to_str()?
+}

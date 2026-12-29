@@ -1,0 +1,59 @@
+namespace ridge
+
+// A quantified index must never leak into a global assertion or a trace.
+// Evaluate in a private arena with inline SMT terms. Nested function values
+// recursively bind a different index while retaining the outer argument.
+fn Pool.infiniteDomain(p:Pool,k:u64)->str {
+    let c=p.cells[k].clone()
+    if c.op=="Total" {return "Int"}
+    if c.op=="Lambda" {return c.text.clone()}
+    ""
+}
+fn Encoder.underIndex(m:Encoder)->Encoder fails {Problem} {
+    if m.level>=16 {fail Problem {why:"Quantified function nesting limit"}}
+    Encoder {pool:m.pool.clone(),level:m.level+1,symbolic:true}
+}
+fn Encoder.indexArgument(mut m:Encoder,dom:str)->u64 {
+    let name="idx${m.level}"
+    m.path=if dom=="Nat" {"(>= $name 0)"} else {"true"}
+    m.pool.put("Sym",name,[])
+}
+fn Encoder.applyAt(mut m:Encoder,f:u64,key:u64)->Vec<Alt> fails {Problem,NotFound} {
+    if m.pool.cells[f].op=="Total" {return m.lookupIndex("FUN_APP",[f,key],m.path.clone())?}
+    m.lambdaIndex("FUN_APP",[f,key],m.path.clone())?
+}
+fn Encoder.forIndices(m:Encoder,body:str)->str fails {Problem} {
+    if m.defs!="" || m.invalid!="false" || m.witnessOnly {fail Problem {why:"Cannot establish totality under quantified index"}}
+    if body.len()>1000000 {fail Problem {why:"Quantified expression budget"}}
+    let pred=if m.path=="true" {body.clone()} else {"(=> ${m.path} $body)"}
+    "(forall ((idx${m.level} Int)) $pred)"
+}
+fn Encoder.sameLambda(m:Encoder,x:u64,y:u64)->str fails {Problem} {
+    let domain=m.pool.infiniteDomain(x)
+    if domain=="" || domain!=m.pool.infiniteDomain(y) {return "false"}
+    let local=m.underIndex()?
+    let key=local.indexArgument(domain)
+    try {
+        let left=local.applyAt(x,key)?
+        let right=local.applyAt(y,key)?
+        let equal=local.equalValues(left,right)?
+        local.forIndices(equal)?
+    } catch {NotFound {..}=>fail Problem {why:"Unbound function argument"},_=>?}
+}
+fn Encoder.infiniteMember(m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let dom=t.nodes[n.xs[0]].clone()
+    if dom.op!="Universe" {fail Problem {why:"Expected Int or Nat function space"}}
+    if m.pool.infiniteDomain(v)!=dom.text {return "false"}
+    let local=m.underIndex()?
+    local.states=m.states.clone()
+    local.next=m.next.clone()
+    let key=local.indexArgument(dom.text)
+    let good="false"
+    for item in local.applyAt(v,key)? {
+        let valid=local.member(t,item.v,n.xs[1],d,env)?
+        let hit=local.gate("and",item.g,valid)
+        good=local.gate("or",good,hit)
+    }
+    local.forIndices(good)?
+}

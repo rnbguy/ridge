@@ -1,0 +1,37 @@
+namespace ridge
+
+fn Pool.substitute(mut ir:Pool,id:u64,local:Map<str,u64>,fuel:u64)->u64 fails {Problem} {
+    if fuel==0 {fail Problem {why:"Expression too deep"}}
+    let n=ir.cells[id].clone()
+    if n.op=="Bound" {return local.lookup(n.text) ?? id}
+    if n.xs.is_empty() {return id}
+    let args=Vec.new<u64>()
+    for y in n.xs {args.push(ir.substitute(y,local,fuel-1)?)}
+    ir.put(n.op,n.text,move args)
+}
+
+fn Pool.flattenTuple(p:Pool,k:u64,mut out:Vec<u64>) {
+    if p.cells[k].op=="TUPLE" {
+        for child in p.cells[k].xs {p.flattenTuple(child,mut out)}
+    } else {out.push(k)}
+}
+
+// Keep the original filter and restrict enumeration only when the conjunction
+// itself entails a finite interval for its bound variable.
+fn Pool.finiteDomain(mut p:Pool,domain:u64,body:u64,key:str)->u64 {
+    let n=p.cells[body].clone()
+    let guards=n.xs.clone()
+    if n.op!="AND" {guards=[body]}
+    let lo:Option<u64> = .None
+    let hi:Option<u64> = .None
+    for guard in guards {
+        let c=p.cells[guard].clone()
+        if c.op!="LE" && c.op!="GE" {continue}
+        let arg=p.cells[c.xs[0]].clone()
+        if arg.op!="Bound" || arg.text!=key || p.cells[c.xs[1]].op!="Int" {continue}
+        if c.op=="LE" {hi=.Some(c.xs[1])} else {lo=.Some(c.xs[1])}
+    }
+    if p.cells[domain].text=="Nat" && lo.is_none() {lo=.Some(p.put("Int","0",[]))}
+    if lo is .Some(a) && hi is .Some(b) {return p.put("INT_RANGE","",[a,b])}
+    domain
+}

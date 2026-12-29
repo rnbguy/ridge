@@ -1,0 +1,414 @@
+namespace ridge
+fn Types.infer(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Problem,NotFound } {
+    let n=t.nodes[k].clone()
+    let op=n.op.clone()
+    let xs=n.xs.clone()
+    if op=="ENABLED" {
+        let action=u.infer(t,xs[0],env)?
+        u.unify(action,1)?
+        return 1
+    }
+    if op=="REAL_DIV" {
+        let real=u.make("Real",[])
+        for child in xs {let arg=u.infer(t,child,env)?;u.unify(real,arg)?}
+        return real
+    }
+    if op=="WeakFair" || op=="StrongFair" {
+        if xs.len()!=2 {fail Problem {why:"Fairness requires two arguments"}}
+        let _=u.infer(t,xs[0],env)?
+        let action=u.infer(t,xs[1],env)?
+        u.unify(action,1)?
+        return 1
+    }
+    if op=="CallSite" {
+        let end=xs.len()-1
+        let result=u.infer(t,xs[end],env)?
+        if u.annotations.lookup(n.text) is .Some(note) {
+            // Instantiate independently for every application.
+            u.generic=Map.new<str,u64>()
+            let id=u.read(note,48)?
+            let sig=u.get(id)
+            if sig.tag!="Operator" || sig.args.len()!=xs.len() {fail Problem {why:"Invalid application at ${n.text}"}}
+            for i in 0..end {
+                let param=u.get(sig.args[i])
+                if t.nodes[xs[i]].op=="Closure" && param.tag=="Operator" {
+                    let last=param.args.len()-1
+                    let value=u.invoke(t,xs[i],param.args.slice(0,last).clone(),env)?
+                    u.unify(value,param.args[last])?
+                } else {
+                    let actual=u.infer(t,xs[i],env)?
+                    u.unify(actual,sig.args[i])?
+                }
+            }
+            u.unify(result,sig.args[end])?
+        }
+        return result
+    }
+    if op=="TypedDecl" {
+        let parts=n.text.split("|")
+        let result=try {u.infer(t,xs[0],env)?} catch {
+            Problem {why}=>fail Problem {why:"$why at ${parts[1]}"},
+            _=>?
+        }
+        u.declarations.insert(parts[0].clone(),result)
+        return result
+    }
+    if op=="History" {
+        let fields=Vec.new<u64>()
+        for v in t.vars {fields.push(u.named.get(v)?)}
+        let state=u.push(Ty {tag:"Record",labels:t.vars.clone(),args:fields,closed:true})
+        return u.make("Seq",[state])
+    }
+    if op=="Gen" {let size=u.infer(t,xs[0],env)?;u.unify(size,0)?;return u.fresh()}
+    if op=="STRING" {return u.make("Set",[2])}
+    if op=="FiniteCases" {return u.infer(t,xs[0],env)?}
+    if op=="MapThenFoldSet" {
+        let domain=u.infer(t,xs[4],env)?
+        let input=u.element(domain,"Set")?
+        let acc=u.infer(t,xs[1],env)?
+        let choice=u.invoke(t,xs[3],[domain],env)?
+        u.unify(choice,input)?
+        let item=u.invoke(t,xs[2],[input],env)?
+        let result=u.invoke(t,xs[0],[item,acc],env)?
+        u.unify(result,acc)?
+        return acc
+    }
+    if op=="Undefined" {return u.fresh()}
+    if op=="Definition" || op=="ApplyClosure" {
+        let local=env.clone()
+        let fnNode=if op=="Definition" {n.clone()} else {t.nodes[xs[xs.len()-1]].clone()}
+        let parts=fnNode.text.split(":")
+        if op=="ApplyClosure" {
+            if parts.len()+1!=xs.len() {fail Problem {why:"Operator arity mismatch"}}
+            for j in 0..parts.len() {local.insert(parts[j].clone(),u.infer(t,xs[j],env)?)}
+            return u.infer(t,fnNode.xs[0],local)?
+        }
+        let annotation=u.annotations.lookup(parts[0]) ?? ""
+        u.generic=Map.new<str,u64>()
+        let args=Vec.new<u64>()
+        if annotation!="" {
+            let ty=u.read(annotation,48)?
+            let sig=u.get(ty)
+            if sig.tag!="Operator" || sig.args.len()!=parts.len() {fail Problem {why:"Invalid operator signature"}}
+            args=sig.args.clone()
+        } else {
+            for _ in parts {args.push(u.fresh())}
+        }
+        for j in 1..parts.len() {local.insert(parts[j].clone(),args[j-1])}
+        let result=u.infer(t,xs[0],local)?
+        try {u.unify(result,args[args.len()-1])?} catch {
+            Problem {why}=>fail Problem {why:"$why in operator declared at line ${parts[0]}"}
+        }
+        if annotation=="" {
+            for arg in args {if u.get(arg).tag=="Record" && !u.get(arg).closed {fail Problem {why:"Ambiguous row type"}}}
+        }
+        return u.make("Operator",move args)
+    }
+    if op=="ParamCall" || op=="RecOp" || op=="SelfCall" || op=="ConstCall" {
+        let ts=Vec.new<u64>()
+        let count=if op=="RecOp" {xs.len()-1} else {xs.len()}
+        for j in 0..count {ts.push(u.infer(t,xs[j],env)?)}
+        let result=u.fresh()
+        ts.push(result)
+        let sig=u.make("Operator",move ts)
+        if op=="RecOp" {
+            let local=env.clone()
+            let labels=n.text.split(":")
+            if labels.len()!=count+1 {fail Problem {why:"Recursive operator arity mismatch"}}
+            local.insert(labels[0].clone(),sig)
+            let args=u.get(sig).args.clone()
+            for i in 0..count {local.insert(labels[i+1].clone(),args[i])}
+            let body=u.infer(t,xs[count],local)?
+            u.unify(result,body)?
+        } else { u.unify(sig,if op=="SelfCall" || op=="ParamCall" {env.get(n.text)?} else {u.named.get(n.text)?})? }
+        return result
+    }
+    if op=="RecursiveFun" || op=="ChooseAny" {
+        let local=env.clone()
+        let arg=u.fresh()
+        local.insert(n.text.clone(),arg)
+        let result=u.infer(t,xs[0],local)?
+        u.unify(result,if op=="RecursiveFun" {arg} else {1})?
+        return arg
+    }
+    if op=="Var" { return u.named.get(n.text)? }
+    if op=="Bound" { return env.get(n.text)? }
+    if op=="Int" { return 0 }
+    if op=="Universe" {return u.make("Set",[0])}
+    if op=="Str" {
+        let mv=n.text.split("_OF_")
+        if mv.len()==2 { return u.make(mv[1],[]) }
+        return 2
+    }
+    if op=="TRUE" || op=="FALSE" { return 1 }
+    if op=="BOOLEAN" { return u.make("Set",[1]) }
+    if op=="Choose" || op=="EXISTS3" || op=="FORALL3" || op=="SET_MAP" || op=="SET_FILTER" || op=="FUN_CTOR" {
+        let dom=u.infer(t,xs[0],env)?
+        let arg=u.element(dom,"Set")?
+        let local=env.clone()
+        let labels=n.text.split(":")
+        if labels.len()==1 {local.insert(n.text.clone(),arg)}
+        else {
+            let parts=Vec.new<u64>()
+            for label in labels {
+                if label.contains("|") {
+                    let inner=Vec.new<u64>()
+                    for key in label.split("|") {let v=u.fresh();inner.push(v);local.insert(key.clone(),v)}
+                    parts.push(u.make("Tuple",move inner))
+                } else {let v=u.fresh();parts.push(v);local.insert(label.clone(),v)}
+            }
+            let tuple=u.make("Tuple",move parts)
+            u.unify(arg,tuple)?
+        }
+        let res=u.infer(t,xs[1],local)?
+        if op=="FUN_CTOR" { return u.make("Fun",[arg,res]) }
+        if op=="SET_MAP" { return u.make("Set",[res]) }
+        u.unify(res,1)?
+        if op=="Choose" {return arg}
+        if op=="SET_FILTER" { return dom }
+        return 1
+    }
+    if op=="MkSeq" || op=="SelectSeq" || op=="ApaFoldSeqLeft" || op=="ApaFoldSet" {
+        let fold=op=="ApaFoldSeqLeft" || op=="ApaFoldSet"
+        let fnNode=t.nodes[xs[if fold {0} else {1}]].clone()
+        if fnNode.op!="Closure" {fail Problem {why:"Expected operator argument"}}
+        let params=fnNode.text.split(":")
+        let local=env.clone()
+        let input=u.infer(t,xs[if fold {2} else {0}],env)?
+        let arg=if op=="MkSeq" {u.unify(input,0)?;0} else {u.element(input,if op=="ApaFoldSet" {"Set"} else {"Seq"})?}
+        local.insert(params[params.len()-1].clone(),arg)
+        let acc=if fold {u.infer(t,xs[1],env)?} else {0}
+        if fold {local.insert(params[0].clone(),acc)}
+        let result=u.infer(t,fnNode.xs[0],local)?
+        if fold {u.unify(result,acc)?;return acc}
+        if op=="SelectSeq" {u.unify(result,1)?;return input}
+        return u.make("Seq",[result])
+    }
+    let ty=Vec.new<u64>()
+    for y in xs { ty.push(u.infer(t,y,env)?) }
+    if op=="CheckDefinitions" {return 1}
+    if op=="Product" {
+        let members=Vec.new<u64>()
+        for arg in ty {members.push(u.element(arg,"Set")?)}
+        let tuple=u.make("Tuple",move members)
+        return u.make("Set",[tuple])
+    }
+    let a=if ty.len()>0 { ty[0] } else { 0 }
+    let b=if ty.len()>1 { ty[1] } else { 0 }
+    if op=="Seq" {let elem=u.element(a,"Set")?;let seq=u.make("Seq",[elem]);return u.make("Set",[seq])}
+    if op=="IsFiniteSet" {let _=u.element(a,"Set")?;return 1}
+    if op=="TLCGet" || op=="TLCSet" {
+        if u.get(a).tag!="Int" && u.get(a).tag!="Str" {fail Problem {why:"Register requires Int or Str"}}
+        if op=="TLCGet" {return u.fresh()}
+        return 1
+    }
+    if op=="FunAsSeq" {
+        let val=u.fresh()
+        let f=u.make("Fun",[0,val])
+        u.unify(a,f)?;u.unify(b,0)?;u.unify(ty[2],0)?
+        return u.make("Seq",[val])
+    }
+    if op=="AND" || op=="OR" || op=="NOT" || op=="IMPLIES" || op=="EQUIV" || op=="GLOBALLY" || op=="EVENTUALLY" {
+        for x in ty { u.unify(x,1)? }
+        return 1
+    }
+    if op=="STUTTER" || op=="NO_STUTTER" { u.unify(a,1)?;return 1 }
+    if op=="UNCHANGED" { return 1 }
+    if op=="PRIME" { return a }
+    if op=="EQ" || op=="NE" { u.unify(a,b)?; return 1 }
+    if op=="IF" { u.unify(a,1)?; u.unify(b,ty[2])?;return b }
+    if op=="SET_ENUM" {
+        let arg=u.fresh()
+        for v in ty { u.unify(arg,v)? }
+        return u.make("Set",[arg])
+    }
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let arg=u.element(b,"Set")?
+        u.unify(a,arg)?
+        return 1
+    }
+    if op=="SET_FLATTEN" { let inner=u.element(a,"Set")?;let _=u.element(inner,"Set")?;return inner }
+    if op=="SET_POWERSET" { let _=u.element(a,"Set")?; return u.make("Set",[a]) }
+    if op=="SET_UNION2" || op=="SET_INTERSECT" || op=="SET_MINUS" || op=="SET_SUBSET_EQ" {
+        let _=u.element(a,"Set")?
+        u.unify(a,b)?
+        if op=="SET_SUBSET_EQ" { return 1 }
+        return a
+    }
+    if op=="Cardinality" { let inner=u.element(a,"Set")?; if u.render(inner).contains("?") && env.is_empty() {fail Problem {why:"Unresolved element type"}};return 0 }
+    if op=="TUPLE" { return u.make("Tuple",move ty) }
+    if op=="RECORD" || op=="RECORD_SET" {
+        let r=Ty {tag:"Record",closed:true}
+        for j in 0..(ty.len()/2) {
+            r.labels.push(t.nodes[xs[2*j]].text.clone())
+            let field=ty[2*j+1]
+            r.args.push(if op=="RECORD_SET" {u.element(field,"Set")?} else {field})
+        }
+        let rec=u.push(move r)
+        if op=="RECORD_SET" { return u.make("Set",[rec]) }
+        return rec
+    }
+    if op=="Variant" {
+        return u.push(Ty {tag:"Variant",labels:[t.nodes[xs[0]].text.clone()],args:[b]})
+    }
+    if op=="VariantTag" { if u.get(a).tag!="Variant" { fail Problem {why:"Expected variant"} };return 2 }
+    if op=="VariantFilter" || op=="VariantGetUnsafe" || op=="VariantGetOrElse" {
+        let v=if op=="VariantFilter" { u.element(b,"Set")? } else { b }
+        let payload=u.field(v,t.nodes[xs[0]].text,"Variant")?
+        if op=="VariantFilter" { return u.make("Set",[payload]) }
+        if op=="VariantGetOrElse" { u.unify(payload,ty[2])? }
+        return payload
+    }
+    if op=="Override" {
+        let key=u.fresh()
+        let val=u.fresh()
+        let fun=u.make("Fun",[key,val])
+        u.unify(a,fun)?
+        u.unify(b,fun)?
+        return fun
+    }
+    if op=="FUN_SET" {
+        let key=u.element(a,"Set")?
+        let val=u.element(b,"Set")?
+        let f=u.make("Fun",[key,val])
+        return u.make("Set",[f])
+    }
+    if op=="FUN_APP" || op=="EXCEPT" {
+        let obj=u.get(a)
+        let key=if op=="EXCEPT" { t.nodes[xs[1]].xs[0] } else { xs[1] }
+        let index=if op=="EXCEPT" { u.get(b).args[0] } else {b}
+        let result=if obj.tag=="Record" || (obj.tag=="?" && t.nodes[key].op=="Str") {
+            if t.nodes[key].op!="Str" {fail Problem {why:"Expected literal record field"}}
+            u.field(a,t.nodes[key].text,"Record")?
+        } else if obj.tag=="Tuple" {
+            u.unify(index,0)?
+            let j=std.num.parse_u64(t.nodes[key].text) ?? 0
+            if j>0 && j<=obj.args.len() { obj.args[j-1] } else { u.element(a,"Seq")? }
+        } else if obj.tag=="Seq" {
+            u.unify(index,0)?
+            obj.args[0]
+        } else {
+            let val=u.fresh()
+            let fnTy=u.make("Fun",[index,val])
+            u.unify(a,fnTy)?
+            val
+        }
+        if op=="EXCEPT" { u.unify(result,ty[2])?;return a }
+        return result
+    }
+    if op=="DOMAIN" {
+        let obj=u.get(a)
+        if obj.tag=="?" {let key=u.fresh();let val=u.fresh();let f=u.make("Fun",[key,val]);u.unify(a,f)?;return u.make("Set",[key])}
+        if obj.tag=="Record" { return u.make("Set",[2]) }
+        if obj.tag=="Fun" { return u.make("Set",[obj.args[0]]) }
+        if obj.tag!="Seq" && obj.tag!="Tuple" { fail Problem {why:"Invalid DOMAIN"} }
+        return u.make("Set",[0])
+    }
+    if op=="Append" || op=="Head" || op=="Tail" || op=="SubSeq" || op=="Len" || op=="Concat" {
+        let elem=u.element(a,"Seq")?
+        if op=="Append" { u.unify(elem,b)? }
+        if op=="Concat" { u.unify(a,b)? }
+        if op=="SubSeq" { u.unify(b,0)?;u.unify(ty[2],0)? }
+        if op=="Head" { return elem }
+        if op=="Len" { return 0 }
+        return a
+    }
+    if op=="Negate" || op=="Power" || op=="Divide" || op=="INT_RANGE" || op=="PLUS" || op=="MULT" || op=="MINUS" || op=="MOD" || op=="LT" || op=="LE" || op=="GT" || op=="GE" {
+        for v in ty { u.unify(v,0)? }
+        if op=="INT_RANGE" { return u.make("Set",[0]) }
+        if op=="LT" || op=="LE" || op=="GT" || op=="GE" { return 1 }
+        return 0
+    }
+    fail Problem {why:"Missing type rule for $op"}
+}
+fn Types.aliasesFrom(mut u:Types,text:str) {
+    let parts=text.split("@typeAlias:")
+    for j in 1..parts.len() {
+        let def=parts[j].split(";")[0].split("=")
+        if def.len()==2 { u.aliases.insert(def[0].trim().clone(),def[1].trim().clone()) }
+    }
+}
+fn checkTypes(t:Task,tree:Tree,source:str,extra:str)->str fails {Problem,NotFound} {
+    let signatures=Map.new<str,str>()
+    inferModule(t,tree,source,extra,mut signatures)?
+}
+fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>)->str fails {Problem,NotFound} {
+    let u=Types {}
+    let _=u.make("Int",[])
+    let _=u.make("Bool",[])
+    let _=u.make("Str",[])
+    u.aliasesFrom(cleanComments(extra))
+    u.aliasesFrom(cleanComments(source))
+    let sourceLines=source.lines()
+    for j in 0..sourceLines.len() {
+        let line=sourceLines[j].trim()
+        if line=="" || line.starts_with("\\*") {continue}
+        let note=annotationAt(sourceLines,j)
+        if note!="" {u.annotations.insert("${j+1}",note)}
+    }
+    for part in source.split("@type:") {
+        let signature=part.split(";")[0].trim()
+        if signature.starts_with("() =>") {u.generic=Map.new<str,u64>();let _=u.read(signature[5..signature.len()].trim(),48)?}
+    }
+    let lines=source.lines()
+    for uid in tree.refs.keys_view() {
+        let k=tree.refs.get(uid)?
+        if tree.nodes[k].tag!="OpDeclNode" || !tree.top(k) {continue}
+        let v=tree.value(k,"uniquename")
+        let n=std.num.parse_u64(tree.line(k)) ?? 0
+        let declared=tree.value(tree.child(k,"location"),"filename")
+        let moduleLines=lines.clone()
+        if declared!=tree.value(1,"RootModule") {
+            for part in extra.split("\n@@module ") {
+                if part.starts_with("$declared\n") {
+                    let body=part.lines()
+                    moduleLines=body.slice(1,body.len()).clone()
+                }
+            }
+        }
+        if n<2 || n>moduleLines.len() { fail Problem {why:"Missing type annotation for $v"} }
+        let annotation=annotationAt(moduleLines,n-1)
+        if annotation=="" {fail Problem {why:"Missing @type for $v at line $n"}}
+        u.generic=Map.new<str,u64>()
+        let ty=try {u.read(annotation,48)?} catch {Problem {why}=>fail Problem {why:"$why at $declared.tla:$n ($v)"}}
+        u.named.insert(v.clone(),ty)
+    }
+    let env=Map.new<str,u64>()
+    for key in t.view {
+        let v=u.infer(t,key,env)?
+        if t.nodes[key].op!="Var" {u.unify(v,1)?}
+    }
+    for id in [t.init,t.step,t.prop] {
+        let ty=u.infer(t,id,env)?
+        u.unify(ty,1)?
+    }
+    for key in u.declarations.keys_view() {
+        let id=u.declarations.get(key)?
+        let sig=u.get(id)
+        let scoped=u.clone()
+        scoped.generic=Map.new<str,u64>()
+        if sig.tag=="Operator" {scoped.nameParams(id)}
+        let result=scoped.irTag(id)
+        if result.contains("Untyped") || result.contains("?") {continue}
+        if sig.tag=="Operator" {
+            signatures.insert("op:$key",result)
+            signatures.insert("body:$key",scoped.irTag(sig.args[sig.args.len()-1]))
+        } else {
+            signatures.insert("op:$key","(() => $result)")
+            signatures.insert("body:$key",result)
+        }
+    }
+    let fields=Vec.new<str>()
+    for v in t.vars { fields.push("\"${v}\":${std.json.encode(u.render(u.named.get(v)?))}") }
+    "{${std.text.join(fields,",")}}"
+}
+
+
+fn Types.invoke(mut u:Types,t:Task,k:u64,args:Vec<u64>,env:Map<str,u64>)->u64 fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let labels=n.text.split(":")
+    if n.op!="Closure" || args.len()!=labels.len() {fail Problem {why:"Expected operator argument"}}
+    let local=env.clone()
+    for j in 0..args.len() {local.insert(labels[j].clone(),args[j])}
+    u.infer(t,n.xs[0],local)?
+}

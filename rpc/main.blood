@@ -1,0 +1,63 @@
+namespace ridge_rpc
+// Unary Shai RPCs use buffered HTTP/2 so model checking can run in the
+// host layer, outside the pure gRPC streaming callbacks.
+fn dispatch(msg:http.H2Message,mut connections:Vec<str>)->http.H2Message needs {std.sys.Fs,std.sys.Process,std.sys.Env} fails {grpc.Status} {
+    let path=""
+    let encoding=grpc.Compression.Identity
+    for field in msg.headers {
+        if field.named(":path") {path=std.text.from_utf8_slice(field.value.view_of()) ?? fail grpc.Status.invalid_argument("Bad path")}
+        if field.named("grpc-encoding") && std.bytes.eq(field.value.view_of(),"gzip") {encoding=.Gzip}
+    }
+    let frames=grpc.Deframer.new(encoding,grpc.EnvelopeLimits.default())
+    let requests=Vec.new<Vec<u8>>()
+    frames.feed(msg.body.view_of(),mut requests)?
+    frames.finish()?
+    if requests.len()!=1 {fail grpc.Status.invalid_argument("Expected a single request")}
+    let response=shai(path,requests[0].view_of(),mut connections)?
+    let body=grpc.frame_message(response.view_of(),.Identity,grpc.EnvelopeLimits.default())?
+    http.H2Message {headers:[http.H2Field.new(":status","200"),http.H2Field.new("content-type","application/grpc")],body,trailers:[http.H2Field.new("grpc-status","0")]}
+}
+layer Server.Local: http.App needs {std.sys.Fs,std.sys.Process,std.sys.Env} {
+    let db:std.sync.Shared<std.sync.Mutex<Sessions>>=std.sync.Shared.new_mutex<Sessions>(Sessions {})
+    fn routes(mut b:http.RouterBuilder) fails {http.RouteConflict} {b.add(.Post,"/rpc",0)?}
+    fn handle(mut req:http.Request)->http.Response {
+        if http.unmatched_response(req) is .Some(answer) {return answer}
+        let data=std.text.from_utf8_slice(req.body_bytes()) ?? return http.Response.text(400,"Invalid text")
+        let reply=std.sync.Shared.with_mutex<Sessions,str>(db,{mut state=>explore(data,mut state)})
+        let response=http.Response.text(200,reply)
+        response.content_type="application/json"
+        response
+    }
+}
+pub fn main() fails {std.sys.IoError,http.RouteConflict} {
+    provide {std.sys.Host,Server.Local} {
+        let args=std.os.args()
+        if args.is_empty() || (args[0]!="server" && args[0]!="explorer") {std.sys.Stdio.eprintln("ridge-rpc server [--server-type=checker|explorer] [--port=8822]");return}
+        let explorer=args[0]=="explorer"
+        let port=8822u16
+        for i in 1..args.len() {
+            if args[i]=="--server-type=explorer" {explorer=true}
+            else if args[i]=="--server-type=checker" {explorer=false}
+            else if args[i].starts_with("--port=") {port=std.num.parse_u16(args[i][7..args[i].len()]) ?? return}
+            else {std.sys.Stdio.eprintln("Unknown server option");return}
+        }
+        if explorer {http.serve(port)?;return}
+        let listener=http.listen(port)?
+        defer {std.sys.Net.close(move listener) ?? ()}
+        let connections=Vec.new<str>()
+        while true {
+            let fd=std.sys.Net.accept(listener) ?? {std.sys.Clock.sleep(std.time.millis(10));continue}
+            let socket=http.H2Socket.accept(move fd,http.H2Config {}) ?? continue
+            defer socket.close()
+            while (socket.next(std.sys.Clock.now()+30000000000) ?? .None) is .Some(event) {
+                if event is .Message {stream,message} {
+                    let reply=try {dispatch(message,mut connections)?} catch {
+                        grpc.Status {message:why,..}=>http.H2Message {headers:[http.H2Field.new(":status","200"),http.H2Field.new("content-type","application/grpc"),http.H2Field.new("grpc-status","3"),http.H2Field.new("grpc-message",grpc.encode_status_message(why))]}
+                    }
+                    socket.respond(stream,move reply) ?? break
+                    socket.flush(std.sys.Clock.now()+5000000000) ?? break
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,141 @@
+namespace ridge
+
+fn Tree.bindConstants(t:Tree,k:u64,mut ir:Pool,mut scope:Map<u64,u64>) fails {Problem,NotFound} {
+    let args=t.nodes[t.child(k,"operands")].kids.clone()
+    let op=code(t.name(k)?)
+    if op=="AND" {
+        for a in args {t.bindConstants(a,mut ir,mut scope)?}
+        return
+    }
+    if op!="EQ" || args.len()!=2 {fail Problem {why:"Expected constant definition"}}
+    let lhs=args[0]
+    if t.name(lhs)?=="'" {lhs=t.first(t.child(lhs,"operands"))}
+    let key=t.op(lhs)?
+    if t.nodes[key].tag!="OpDeclNode" || t.value(key,"kind")=="3" || scope.contains(key) {
+        fail Problem {why:"Expected a single assignment per constant"}
+    }
+    let val=t.lower(mut ir,args[1],scope,150)?
+    if ir.cells[val].op=="Gen" {fail Problem {why:"Expected constant definition"}}
+    scope.insert(key,val)
+}
+
+fn Pool.literal(mut p:Pool,s:str,fuel:u64)->u64 fails {Problem} {
+    if fuel==0 || s=="" {fail Problem {why:"Malformed config value"}}
+    if s.starts_with("{") && s.ends_with("}") {
+        let vs=Vec.new<u64>()
+        let body=s[1..s.len()-1].trim().clone()
+        if body!="" {
+            for item in splitType(body,",") {vs.push(p.literal(item,fuel-1)?)}
+        }
+        return p.put("SET_ENUM","",move vs)
+    }
+    if s.starts_with("\"") {
+        if s.len()<2 || !s.ends_with("\"") || s.contains("\\") {fail Problem {why:"Unsupported config string"}}
+        return p.put("Str",s[1..s.len()-1].clone(),[])
+    }
+    if s=="TRUE" || s=="FALSE" {return p.put(s,"",[])}
+    if (s.byte(0)>=48 && s.byte(0)<=57) || s.starts_with("-") {let _=std.num.parse_i64(s) ?? fail Problem {why:"Invalid integer"};return p.put("Int",s,[])}
+    if s.contains(" ") || s.contains(",") || s.contains("{") {fail Problem {why:"Unsupported config literal $s"}}
+    p.put("Str",s,[])
+}
+
+fn Tree.configSpec(t:Tree,k:u64,mut o:Options,fuel:u64) fails {Problem,NotFound} {
+    if fuel==0 {fail Problem {why:"Invalid SPECIFICATION"}}
+    if t.nodes[k].tag=="SubstInNode" {
+        t.configSpec(t.first(t.child(k,"body")),mut o,fuel-1)?
+        return
+    }
+    let name=t.name(k)?
+    let args=t.nodes[t.child(k,"operands")].kids.clone()
+    if code(name)=="AND" {
+        for a in args {t.configSpec(a,mut o,fuel-1)?}
+    } else if name=="[]" && args.len()==1 && code(t.name(args[0])?)=="STUTTER" {
+        let step=t.first(t.child(args[0],"operands"))
+        if !o.explicitNext {o.step=t.name(step)?;o.subscript=t.nodes[t.child(args[0],"operands")].kids[1]}
+    } else if code(name)=="WeakFair" || code(name)=="StrongFair" {
+        o.fairness.push(k)
+    } else if args.is_empty() && t.nodes[t.op(k)?].tag=="UserDefinedOpKind" {
+        if !o.explicitInit {o.init=name}
+    } else {fail Problem {why:"Unsupported SPECIFICATION clause $name"}}
+}
+
+fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
+    let pending=""
+    let constants=false
+    let spec=""
+    let inv=Vec.new<str>()
+    for line in src.lines() {
+        let text=line.split("\\*")[0].trim().clone()
+        if text=="" {continue}
+        let parts=[p.clone() for p in text.replace("\t"," ").split(" ") if p!=""]
+        if parts.is_empty() {continue}
+        let key=parts[0].clone()
+        let value=std.text.join(parts.slice(1,parts.len())," ")
+        if pending!="" {key=pending.clone();value=text.clone();pending=""}
+        if key=="CONSTANT" || key=="CONSTANTS" {
+            constants=true
+            if value!="" {o.configValues.push(value.clone())}
+            continue
+        }
+        let keys:Vec<str>=["INIT","NEXT","SPECIFICATION","INVARIANT","INVARIANTS","PROPERTY","CHECK_DEADLOCK"]
+        if !keys.contains(key) {
+            if constants && (text.contains("=") || text.contains("<-")) {o.configValues.push(text.clone());continue}
+            fail Problem {why:"Unsupported config clause $key"}
+        }
+        constants=false
+        if value=="" {pending=key;continue}
+        match key {
+            "INIT"=>{if !o.explicitInit {o.init=value}},
+            "NEXT"=>{if !o.explicitNext {o.step=value}},
+            "SPECIFICATION"=>spec=value,
+            "INVARIANT"|"INVARIANTS"=>{for v in value.split(" ") {if v!="" {inv.push(v.clone())}}},
+            "PROPERTY"=>{if o.live!="" {fail Problem {why:"Multiple temporal config properties"}};o.live=value},
+            "CHECK_DEADLOCK"=>{if value!="TRUE" && value!="FALSE" {fail Problem {why:"Invalid CHECK_DEADLOCK"}};o.exact=value=="TRUE";o.skipDeadlock=value=="FALSE"},
+            _=>fail Problem {why:"Invalid config"}
+        }
+    }
+    if pending!="" {fail Problem {why:"Missing config value"}}
+    if spec!="" {t.configSpec(t.first(t.child(t.defn(spec)?,"body")),mut o,48)?}
+    if o.prop=="" {o.prop=std.text.join(inv,",")}
+    if o.live!="" {let _=t.defn(o.live)?}
+}
+
+fn Tree.configBindings(t:Tree,mut ir:Pool,mut scope:Map<u64,u64>,rows:Vec<str>) fails {Problem,NotFound} {
+    for row in rows {
+        if row.contains("<-") {
+            let pair=row.split("<-")
+            if pair.len()!=2 {fail Problem {why:"Configuration error: malformed override"}}
+            let key=0u64
+            for uid in t.refs.keys_view() {
+                let k=t.refs.get(uid)?
+                if t.nodes[k].tag=="OpDeclNode" && t.top(k) && t.value(k,"kind")!="3" && t.value(k,"uniquename")==pair[0].trim() {key=k}
+            }
+            if key==0 {key=t.defn(pair[0].trim())?}
+            if scope.contains(key) {fail Problem {why:"Configuration error: duplicate override"}}
+            let target=t.defn(pair[1].trim())?
+            if t.value(key,"arity")!="0" || t.value(target,"arity")!="0" {fail Problem {why:"Only nullary replacements supported"}}
+            scope.insert(key,t.lower(mut ir,t.first(t.child(target,"body")),scope,180)?)
+        } else {
+            let pair=row.split("=")
+            if pair.len()!=2 {fail Problem {why:"Expected constant assignment"}}
+            let found=false
+            for uid in t.refs.keys_view() {
+                let key=t.refs.get(uid)?
+                if t.nodes[key].tag=="OpDeclNode" && t.top(key) && t.value(key,"kind")!="3" && t.value(key,"uniquename")==pair[0].trim() {
+                    if scope.contains(key) {fail Problem {why:"Duplicate constant"}}
+                    scope.insert(key,ir.literal(pair[1].trim(),32)?)
+                    found=true
+                }
+            }
+            if !found {fail Problem {why:"Unknown config constant"}}
+        }
+    }
+}
+test "CHECK_DEADLOCK FALSE suppresses both exact and guarded queries" {
+    let t=Tree {nodes:[],refs:Map.new<str,u64>()}
+    let o=Options {}
+    configure(t,mut o,"CHECK_DEADLOCK FALSE")?
+    assert o.skipDeadlock && !o.exact
+    configure(t,mut o,"CHECK_DEADLOCK TRUE")?
+    assert !o.skipDeadlock && o.exact
+}

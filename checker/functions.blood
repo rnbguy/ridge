@@ -1,0 +1,101 @@
+namespace ridge
+
+// A symbolic index chooses an existing cell under a guard. Keep structured
+// results in the arena, including functions returned by other functions.
+fn Encoder.lookupIndex(mut m:Encoder,op:str,args:Vec<u64>,active:str)->Vec<Alt> fails {Problem} {
+    let update=op=="EXCEPT"
+    let key=if update {m.pool.cells[args[1]].xs[0]} else {args[1]}
+    let obj=m.pool.cells[args[0]].clone()
+    let seq=obj.op=="Seq" || obj.op=="TUPLE"
+    let total=obj.op=="Total"
+    if !seq && !total && obj.op!="Map" && obj.op!="Record" {fail Problem {why:"Expected an indexable function"}}
+    let fields=if total {m.pool.cells[obj.xs[1]].xs.clone()} else {obj.xs.clone()}
+    let count=if seq {fields.len()} else {fields.len()/2}
+    let miss="true"
+    let out=Vec.new<Alt>()
+    for i in 0..count {
+        let k=if seq {m.pool.num(i.to_i64()+1)} else {fields[2*i]}
+        let eq=m.same(k,key)?
+        if eq=="false" {continue}
+        let yes=m.gate("and",miss,eq)
+        miss=m.gate("and",miss,neg(eq))
+        let pos=if seq {i} else {2*i+1}
+        if update {
+            let copy=fields.clone()
+            copy[pos]=args[2]
+            let result=if total {
+                let changes=m.pool.obj("Map",copy)?
+                m.pool.put("Total","",[obj.xs[0],changes])
+            } else {m.pool.put(obj.op,"",move copy)}
+            m.add(mut out,result,yes)
+        } else {
+            let v=fields[pos]
+            if m.pool.cells[v].op=="Choice" {
+                for a in m.pool.items(v) {
+                    let g=m.gate("and",yes,a.g)
+                    m.add(mut out,a.v,g)
+                }
+            } else {m.add(mut out,v,yes)}
+        }
+        if miss=="false" {break}
+    }
+    if miss!="false" {
+        if total && update {
+            let copy=fields.clone()
+            copy.push(key);copy.push(args[2])
+            let changes=m.pool.obj("Map",copy)?
+            let result=m.pool.put("Total","",[obj.xs[0],changes])
+            m.add(mut out,result,miss)
+        } else if total {m.add(mut out,obj.xs[0],miss)}
+        else if update {m.add(mut out,args[0],miss)}
+        else {
+            let bad=m.gate("and",active,miss)
+            m.invalid=m.gate("or",m.invalid,bad)
+        }
+    }
+    out
+}
+
+fn Pool.symbolicKeys(p:Pool,k:u64)->bool {
+    let f=p.cells[k].clone()
+    if f.op=="Total" {return p.symbolicKeys(f.xs[1])}
+    if f.op!="Map" {return false}
+    for i in 0..f.xs.len()/2 {if p.hasTerm(f.xs[2*i]) {return true}}
+    false
+}
+
+// A total map has an infinite common domain. Its defaults must agree and
+// every override in either finite support must agree at the same key.
+fn Encoder.sameTotal(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
+    let left=m.pool.cells[x].xs.clone()
+    let right=m.pool.cells[y].xs.clone()
+    let result=m.same(left[0],right[0])?
+    for src in [x,y] {
+        let dst=if src==x {y} else {x}
+        let fields=m.pool.cells[m.pool.cells[src].xs[1]].xs.clone()
+        for i in 0..fields.len()/2 {
+            let matches="false"
+            for item in m.lookupIndex("FUN_APP",[dst,fields[2*i]],"true")? {
+                let eq=m.same(fields[2*i+1],item.v)?
+                let valid=m.gate("and",item.g,eq)
+                matches=m.gate("or",matches,valid)
+            }
+            result=m.gate("and",result,matches)
+        }
+    }
+    result
+}
+
+test "index selection preserves nested records and off-domain updates" {
+    let m=initEncoder()
+    let x=m.integerTerm("")
+    let one=m.pool.num(1)
+    let k=m.pool.put("Str","value",[])
+    let v=m.pool.obj("Record",[k,one])?
+    let f=m.pool.obj("Map",[one,v])?
+    let path=m.pool.put("TUPLE","",[x])
+    let updates=m.lookupIndex("EXCEPT",[f,path,one],"true")?
+    assert updates.len()==2 && m.invalid=="false"
+    let reads=m.lookupIndex("FUN_APP",[f,x],"true")?
+    assert reads.len()==1 && reads[0].v==v && m.invalid!="false"
+}

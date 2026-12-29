@@ -1,0 +1,105 @@
+namespace parity
+struct Case { id:str, expected:u64, argv:Vec<str> }
+fn readCase(row:str,kind:str)->Case fails {std.Malformed,std.Overflow} {
+    let parts=row.split("\t")
+    if kind=="docs" {return Case {id:parts[0].clone(),expected:std.num.parse_u64(parts[1])?,argv:["typecheck",parts[0].clone()]}}
+    if kind=="tutorial" {return Case {id:parts[0].clone(),expected:std.num.parse_u64(parts[1])?,argv:[v.clone() for v in parts[2].split(" ") if v!=""]}}
+    if kind=="snowcat" {
+        let name=parts[0].split("/")[1].clone()
+        return Case {id:name.clone(),expected:std.num.parse_u64(parts[1])?,argv:["typecheck",name]}
+    }
+    let status=if parts[1]=="EXITCODE: OK" {0u64} else {std.num.parse_u64(parts[1].split("(")[1].split(")")[0])?}
+    Case {id:parts[0].clone(),expected:status,argv:[v.clone() for v in parts[3].split(" ") if v!=""]}
+}
+
+fn fixture(dir:str,id:str) needs {std.sys.Fs} fails {std.sys.IoError} {
+    let cfg="{\"run-dir\":\"./configured-run-dir\"}"
+    if id=="4107" {std.sys.write_text("$dir/.apalache.json","{\"features\":[\"invalid-feature\"]}")?}
+    if id=="4118" {std.sys.write_text("$dir/.apalache.json","{\"invalid\":{\"key\":\"foo\"}}")?}
+    if id=="4055" {std.sys.write_text("$dir/.apalache.cfg",cfg)?}
+    if id=="4041" || id=="4066" {std.sys.write_text("$dir/.apalache.json",cfg)?}
+    if id=="4066" || id=="4078" {std.sys.write_text("$dir/cli-config.json",cfg)?}
+}
+
+struct Suite { bin:str, base:str, root:str, limit:str }
+priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let root=suite.root.clone()
+    let id=c.id.clone()
+    let dir="$root/$id"
+    let base=suite.base.clone()
+    std.sys.Fs.make_dir_all(dir)?
+    fixture(dir,c.id)?
+    if c.id=="219" {std.sys.write_text("$dir/blank.tla","")?}
+    if c.id=="391" {std.sys.write_text("$dir/foo.itf.json","")?}
+    if c.id=="409" && std.sys.Fs.exists("$dir/../406/megaspec1.json")? {
+        std.sys.write_text("$dir/megaspec1.json",std.sys.Fs.read_text("$dir/../406/megaspec1.json")?)?
+    }
+    let cmd=std.sys.command("timeout")
+    std.sys.in_dir(mut cmd,dir)
+    for arg in ["-k","2",suite.limit.clone(),suite.bin.clone()] {std.sys.arg(mut cmd,arg)}
+    for arg in c.argv {
+        if arg.starts_with("--tuning-options-file=") {
+            let path=arg.split("=")[1].clone()
+            std.sys.arg(mut cmd,"--tuning-options-file=$base/$path")
+        } else if arg.ends_with(".tla") && !arg.starts_with("-") && c.id!="219" {std.sys.arg(mut cmd,"$base/$arg")}
+        else if arg.starts_with("--config=") {
+            let path=arg.split("=")[1].clone()
+            std.sys.arg(mut cmd,"--config=$base/$path")
+        } else {std.sys.arg(mut cmd,arg)}
+    }
+    let result=std.sys.Process.run_status(cmd)?
+    let code=match result.status {
+        .Code {code}=>code.to_u64(),
+        .Signal {number}=>128+number.to_u64(),
+        .Unknown=>256
+    }
+    std.sys.write_text("$dir/stdout",result.stdout)?
+    std.sys.write_text("$dir/stderr",result.stderr)?
+    let detail=if result.stderr!="" {result.stderr.clone()} else {result.stdout.clone()}
+    let first=detail.split("\n")[0].replace("\t"," ")
+    let excerpt=if first.len()>180 {"[see log]"} else {first.clone()}
+    let expected=c.expected
+    let args=std.text.join(c.argv," ")
+    std.sys.Stdio.write_out("$id\t$expected\t$code\t$args\t$excerpt\n")?
+    code
+}
+
+pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
+    provide {std.sys.Host} {
+        let args=std.os.args()
+        if args.len()==2 && args[0]=="signatures" {return signatures(args[1])?}
+        if args.len()==1 && args[0]=="sorted" {return sortedOracle()?}
+        if args.len()==3 && args[0]=="gate" {return gate(args[1],args[2])?}
+        if args.len()==4 && args[0]=="matrix" {return matrix(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="regress" {return regress(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="explicit" {return explicitSuite(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="bench" {return benchmark(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="e2e" {return endToEnd(args[1],args[2],args[3])?}
+        if args.len()!=6 {
+            std.sys.Stdio.eprintln("parity cli|snowcat|docs|tutorial manifest binary fixture-dir fresh-output timeout-seconds")
+            return 2
+        }
+        let kind=args[0].clone()
+        if (kind!="cli" && kind!="snowcat" && kind!="docs" && kind!="tutorial") || !args[2].starts_with("/") || !args[3].starts_with("/") || std.sys.Fs.exists(args[4])? {return 2}
+        let total=0u64
+        let matches=0u64
+        let lines=std.sys.Fs.read_text(args[1])?.lines()
+        let suite=Suite {bin:args[2].clone(),base:args[3].clone(),root:args[4].clone(),limit:args[5].clone()}
+        for j in 1..lines.len() {
+            if lines[j].trim()=="" {continue}
+            let c=readCase(lines[j],kind)?
+            let status=runCase(c,suite)?
+            if status==c.expected {matches+=1}
+            total+=1
+        }
+        std.sys.Stdio.eprintln("$matches of $total exit codes match")
+        let planned=match kind {"cli"=>344u64,"tutorial"=>20u64,"docs"=>14u64,_=>71u64}
+        if total!=planned {return 2}
+        if total==matches {0} else {1}
+    }
+}
+test "documented violations remain distinct from input failures" {
+    let c=readCase("7\tEXITCODE: ERROR (12)\t1\tcheck  --inv=Inv Counter.tla","cli")?
+    assert c.expected==12
+    assert c.argv.len()==3
+}

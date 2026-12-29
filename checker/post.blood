@@ -1,0 +1,31 @@
+namespace ridge
+
+// Test is a single transition. Restrict only the postcondition to depth one.
+// The initial state still participates in the deadlock query.
+fn testOptions(argv:Vec<str>)->Options fails {Problem} {
+    let positional=Vec.new<str>()
+    let opts:Vec<str>=["check"]
+    for i in 1..argv.len() {
+        let v=argv[i].clone()
+        if !v.starts_with("-") {positional.push(v);continue}
+        if v=="--debug" || v.starts_with("--cinit=") || v.starts_with("--out-dir=") || v.starts_with("--run-dir=") || v.starts_with("--config-file=") {
+            opts.push(v)
+        } else {fail Problem {why:"Input error: unsupported test option $v"}}
+    }
+    if positional.len()!=4 {fail Problem {why:"Input error: test Module.tla Before Action Assertion"}}
+    opts.push(positional[0].clone())
+    opts.push("--init=${positional[1]}")
+    opts.push("--next=${positional[2]}")
+    opts.push("--inv=${positional[3]}")
+    opts.push("--length=1")
+    opts.push("--exact-deadlock")
+    let o=arguments(opts)?
+    o.postOnly=true
+    o
+}
+
+test "test command checks only the post-state and retains deadlock checks" {
+    let o=arguments(["test","--cinit=ConstInit","Spec.tla","Before","Act","After"])?
+    assert o.bound==1 && o.postOnly && o.exact && o.prop=="After"
+    assert o.init=="Before" && o.step=="Act" && o.cinit=="ConstInit"
+}

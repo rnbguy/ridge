@@ -1,0 +1,15 @@
+namespace qcheck
+
+priv fn work(req: std.json.Value) -> str fails { qir.Error } {
+    let mode = (req.get("mode") ?? std.json.Value.Null).as_str() ?? ""
+    if mode == "report" { return qtrace.report(req) }
+    if mode != "compile" { fail qir.Error { msg: "Missing operation" } }
+    let inv = (req.get("inv") ?? std.json.Value.Null).as_str() ?? ""
+    let dead = (req.get("dead") ?? std.json.Value.Null).as_bool() ?? false
+    let m = qir.decode(req)?
+    std.json.encode(qtla.compile(m,inv,dead)?)
+}
+pub fn handle(data: [u8]) -> str {
+    let v = std.json.Value.parse_bytes(data) ?? std.json.Value.Null
+    work(v) catch { qir.Error { msg } => "{\"error\":${std.json.encode(msg)}}" }
+}

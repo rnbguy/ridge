@@ -1,0 +1,519 @@
+namespace ridge
+@derive(Eq) struct Alt { v:u64, g:str="true" }
+struct Row { args:Vec<u64> = [], g:str="true" }
+struct Encoder {
+    tables:Vec<RecTable> = [], choices:Map<u64,str> = Map.new<u64,str>(),
+    searching:bool=false,families:bool=false,level:u64=0,encoding:str="auto",
+    caching:bool=false,cached:Map<str,Vec<Alt>>=Map.new<str,Vec<Alt>>(),dependencies:Map<u64,Vec<str>>=Map.new<u64,Vec<str>>(),
+    certificate:bool=false,pinOnly:bool=false,packed:bool=false,probe:bool=false,symbolic:bool=false,symbols:Vec<str>=[],
+    path:str="true", invalid:str="false",
+    witnessOnly:bool=false, typeInfo:str="",
+    pool:Pool=Pool {}, defs:str="", count:u64=0,
+    states:Vec<Map<str,Vec<Alt>>> = [],
+    next:Map<str,Vec<Alt>> = Map.new<str,Vec<Alt>>(),
+    memo:Map<str,str> = Map.new<str,str>()
+}
+fn Encoder.gate(mut m:Encoder,op:str,a:str,b:str)->str {
+    let identity=if op=="and" { "true" } else { "false" }
+    let absorb=if op=="and" { "false" } else { "true" }
+    if a==identity || b==absorb || a==b { return b.clone() }
+    if b==identity || a==absorb { return a.clone() }
+    let term="($op $a $b)"
+    if m.level>0 {return term}
+    if m.memo.lookup(term) is .Some(s) { return s }
+    let sym="g${m.count}"
+    m.count+=1
+    m.defs.push("(declare-const $sym Bool)\n(assert (= $sym $term))\n")
+    m.memo.insert(term,sym.clone())
+    sym
+}
+fn neg(s:str)->str {
+    if s=="true" { return "false" }
+    if s=="false" { return "true" }
+    "(not $s)"
+}
+fn Encoder.add(mut m:Encoder,mut alts:Vec<Alt>,v:u64,g:str) {
+    if g=="false" { return }
+    for a in mut alts {
+        if a.v==v { a.g=m.gate("or",a.g,g); return }
+    }
+    alts.push(Alt {v,g:g.clone()})
+}
+fn truth(alts:Vec<Alt>)->str fails { Problem } {
+    for a in alts {
+        if a.v==1 { return a.g.clone() }
+        if a.v>1 { fail Problem { why:"Non-Boolean predicate" } }
+    }
+    "false"
+}
+fn bools(s:str)->Vec<Alt> {
+    if s=="false" { return [Alt {v:0}] }
+    if s=="true" { return [Alt {v:1}] }
+    [Alt {v:1,g:s.clone()},Alt {v:0,g:neg(s)}]
+}
+fn Encoder.values(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails { Problem, NotFound } {
+    if !m.tables.is_empty() || !m.caching || t.nodes[k].xs.is_empty() {return m.evaluate(t,k,d,env)?}
+    let key="$d:$k"
+    for label in m.freeVars(t,k) {
+        if env.lookup(label) is .Some(v) {key.push(":$label=$v")}
+    }
+    if m.cached.lookup(key) is .Some(items) {return items}
+    let result=m.evaluate(t,k,d,env)?
+    if m.invalid=="false" {m.cached.insert(key,result.clone())}
+    result
+}
+fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails { Problem, NotFound } {
+    let e=t.nodes[k].clone()
+    let op=e.op.clone()
+    let xs=e.xs.clone()
+    if op=="FiniteCases" {
+        let cases=Vec.new<Alt>()
+        for domain in m.values(t,xs[0],d,env)? {
+            for v in m.finiteCases(domain)? {cases.push(v.clone())}
+        }
+        return cases
+    }
+    if op=="RecOp" || op=="SelfCall" {return m.recCall(t,k,d,env)?}
+    if op=="RecursiveFun" {return m.recFunction(t,k,d,env)?}
+    if op=="FUN_APP" && !m.tables.is_empty() && t.nodes[xs[0]].op=="Bound" {
+        let name=t.nodes[xs[0]].text.clone()
+        if env.lookup("self:$name") is .Some(frame) {
+            let answers=Vec.new<Alt>()
+            for arg in m.values(t,xs[1],d,env)? {
+                for value in m.recRead(t,frame,arg,d)? {
+                    let gate=m.gate("and",arg.g,value.g)
+                    m.add(mut answers,value.v,gate)
+                }
+            }
+            return answers
+        }
+    }
+    if op=="Len" && t.nodes[xs[0]].op=="History" {
+        return [Alt {v:m.pool.num(d.to_i64()+1)}]
+    }
+    if op=="FUN_APP" && t.nodes[xs[0]].op=="FUN_APP" {
+        let inner=t.nodes[xs[0]].xs.clone()
+        if t.nodes[inner[0]].op=="History" && t.nodes[xs[1]].op=="Str" {
+            let at=m.values(t,inner[1],d,env)?
+            let field=t.nodes[xs[1]].text.clone()
+            let result=Vec.new<Alt>()
+            for index in at {
+                let j=m.pool.int(index.v)?
+                if j<1 || j>d.to_i64()+1 {fail Problem {why:"Trace index outside prefix"}}
+                let values=m.states[j.to_u64()-1].get(field)?
+                for v in values {
+                    let g=m.gate("and",index.g,v.g)
+                    m.add(mut result,v.v,g)
+                }
+            }
+            return result
+        }
+    }
+    if op=="OR" && xs.len()==2 {
+        let a=t.nodes[xs[0]].clone()
+        let b=t.nodes[xs[1]].clone()
+        if a.xs==b.xs && ((a.op=="LE" && b.op=="GT") || (a.op=="LT" && b.op=="GE")) {return bools("true")}
+    }
+    if ((op=="SET_IN" || op=="SET_NOT_IN") && t.nodes[xs[1]].op=="DOMAIN") ||
+        ((op=="EQ" || op=="NE") && ((t.nodes[xs[0]].op=="DOMAIN" && t.nodes[xs[1]].op=="Universe") || (t.nodes[xs[1]].op=="DOMAIN" && t.nodes[xs[0]].op=="Universe"))) {
+        return m.domainTest(t,k,d,env)?
+    }
+    if op=="SET_IN" || op=="SET_NOT_IN" {
+        let rhs=t.nodes[xs[1]].op.clone()
+        if rhs=="SET_FILTER" || rhs=="FUN_SET" || rhs=="RECORD_SET" || rhs=="SET_POWERSET" {
+            let acc="false"
+            for item in m.values(t,xs[0],d,env)? {
+                let yes=m.member(t,item.v,xs[1],d,env)?
+                let g=m.gate("and",item.g,yes)
+                acc=m.gate("or",acc,g)
+            }
+            return bools(if op=="SET_IN" {acc} else {neg(acc)})
+        }
+    }
+    if op=="FUN_CTOR" && t.nodes[xs[0]].op=="Universe" && t.nodes[xs[0]].text=="Int" && !usesBinder(t,xs[1],e.text) {
+        let defaults=m.values(t,xs[1],d,env)?
+        let empty=m.pool.obj("Map",[])?
+        let totals=Vec.new<Alt>()
+        for base in defaults {
+            let f=m.pool.put("Total","",[base.v,empty])
+            totals.push(Alt {v:f,g:base.g.clone()})
+        }
+        return totals
+    }
+    if op=="FUN_CTOR" && t.nodes[xs[0]].op=="Universe" {
+        let domain=t.nodes[xs[0]].text.clone()
+        if domain!="Int" && domain!="Nat" {fail Problem {why:"Unsupported function domain"}}
+        let param=m.pool.put("Str",e.text,[])
+        let result=Vec.new<Alt>()
+        for body in m.closeExpr(t,xs[1],d,env,[e.text.clone()])? {
+            let f=m.pool.put("Lambda",domain,[body.v,param])
+            m.add(mut result,f,body.g)
+        }
+        return result
+    }
+    if op=="Universe" {fail Problem {why:"Infinite domain cannot be enumerated"}}
+    if (op=="SET_IN" || op=="SET_NOT_IN") && t.nodes[xs[1]].op=="Universe" {
+        let vals=m.values(t,xs[0],d,env)?
+        let pred="false"
+        for v in vals {
+            let g=v.g.clone()
+            if t.nodes[xs[1]].text!="Int" {
+                if m.pool.cells[v.v].op=="Sym" {g=m.gate("and",g,"(>= ${m.pool.term(v.v)?} 0)")}
+                else if m.pool.int(v.v)?<0 {continue}
+            }
+            pred=m.gate("or",pred,g)
+        }
+        return bools(if op=="SET_IN" {pred} else {neg(pred)})
+    }
+    if op=="ENABLED" {return bools(m.enabledAt(t,xs[0],d,.None,env)?)}
+    if op=="UNCHANGED" {
+        let old=m.values(t,xs[0],d,env)?
+        let newValues=m.values(t,xs[0],d+1,env)?
+        let same="false"
+        for a in old {for b in newValues {
+            let eq=m.same(a.v,b.v)?
+            let g=m.gate("and",a.g,b.g)
+            let both=m.gate("and",g,eq)
+            same=m.gate("or",same,both)
+        }}
+        return bools(same)
+    }
+    if op=="Var" { if d==m.states.len() && m.next.lookup(e.text) is .Some(vs) {return vs};if d>=m.states.len() {fail Problem {why:"Unbound state in relation"}};return m.states[d].get(e.text)? }
+    if op=="Bound" { return [Alt {v:env.get(e.text)?}] }
+    if op=="Int" || op=="Str" { return [Alt {v:m.pool.put(op,e.text,[])}] }
+    if op=="TRUE" || op=="FALSE" { return bools(if op=="TRUE" { "true" } else { "false" }) }
+    if op=="BOOLEAN" { return [Alt {v:m.pool.set([0,1])}] }
+    if op=="PRIME" { return m.values(t,xs[0],d+1,env)? }
+    let out=Vec.new<Alt>()
+    if op=="NE" && t.nodes[xs[0]].op=="SET_ENUM" && t.nodes[xs[1]].op=="SET_ENUM" && (t.nodes[xs[0]].xs.is_empty()!=t.nodes[xs[1]].xs.is_empty()) {return bools("true")}
+    if op=="IMPLIES" {
+        let ante=truth(m.values(t,xs[0],d,env)?)?
+        if ante=="false" {return bools("true")}
+        let cons=truth(m.values(t,xs[1],d,env)?)?
+        return bools(m.gate("or",neg(ante),cons))
+    }
+    if op=="MkSeq" || op=="ApaFoldSeqLeft" || op=="ApaFoldSet" || op=="SelectSeq" {
+        let fold=op=="ApaFoldSeqLeft" || op=="ApaFoldSet"
+        let fnNode=t.nodes[xs[if fold {0} else {1}]].clone()
+        let params=fnNode.text.split(":")
+        let inputs=m.values(t,xs[if fold {2} else {0}],d,env)?
+        for input in inputs {
+            if op=="ApaFoldSet" && (m.pool.guarded(input.v) || m.pool.hasTerm(input.v)) {
+                let prior=m.path.clone()
+                let active=m.gate("and",prior,input.g)
+                m.path=active.clone()
+                let acc=m.values(t,xs[1],d,env)?
+                for item in m.representatives(input.v)? {
+                    let next=Vec.new<Alt>()
+                    for current in acc {
+                        let skip=m.gate("and",current.g,neg(item.g))
+                        m.add(mut next,current.v,skip)
+                        let take=m.gate("and",current.g,item.g)
+                        if take=="false" {continue}
+                        m.path=m.gate("and",active,take)
+                        let local=env.clone()
+                        local.insert(params[0].clone(),current.v)
+                        local.insert(params[1].clone(),item.v)
+                        for v in m.values(t,fnNode.xs[0],d,local)? {
+                            let g=m.gate("and",take,v.g)
+                            m.add(mut next,v.v,g)
+                        }
+                    }
+                    if next.len()>4096 {fail Problem {why:"Set fold alternative budget"}}
+                    acc=move next
+                }
+                m.path=prior
+                for v in acc {let g=m.gate("and",input.g,v.g);m.add(mut out,v.v,g)}
+                continue
+            }
+            let elems=m.pool.cells[input.v].xs.clone()
+            if op=="MkSeq" {
+                let size=m.pool.int(input.v)?
+                if size<0 || size>50000 {fail Problem {why:"Invalid MkSeq bound"}}
+                for j in 1..=size {elems.push(m.pool.num(j))}
+            }
+            let results=Vec.new<u64>()
+            let acc=if fold {m.values(t,xs[1],d,env)?} else {bools("true")}
+            for item in elems {
+                let more=Vec.new<Alt>()
+                for current in acc {
+                    let local=env.clone()
+                    local.insert(params[params.len()-1].clone(),item)
+                    if fold {local.insert(params[0].clone(),current.v)}
+                    let vals=m.values(t,fnNode.xs[0],d,local)?
+                    if fold {
+                        for v in vals {let g=m.gate("and",current.g,v.g);m.add(mut more,v.v,g)}
+                    } else {
+                        if vals.len()!=1 || vals[0].g!="true" {fail Problem {why:"Symbolic sequence constructor"}}
+                        if op=="MkSeq" {results.push(vals[0].v)} else if vals[0].v==1 {results.push(item)}
+                    }
+                }
+                if fold {acc=move more}
+            }
+            if fold {
+                for v in acc {let g=m.gate("and",input.g,v.g);m.add(mut out,v.v,g)}
+            } else {
+                let seq=m.pool.put("TUPLE","",move results)
+                m.add(mut out,seq,input.g)
+            }
+        }
+        return out
+    }
+    if op=="Choose" {
+        let domains=m.values(t,xs[0],d,env)?
+        for domain in domains {
+            if m.pool.cells[domain.v].op!="Set" || m.pool.guarded(domain.v) || m.pool.hasTerm(domain.v) {fail Problem {why:"Unsupported expression: symbolic CHOOSE domain"}}
+            let elems=m.pool.cells[domain.v].xs.clone()
+            let witnesses=Vec.new<u64>()
+            for item in elems {
+                let local=env.clone()
+                m.pool.bindValue(mut local,e.text,item)?
+                let ok=truth(m.values(t,xs[1],d,local)?)?
+                if ok=="true" {witnesses.push(item)}
+                else if ok!="false" {fail Problem {why:"Symbolic CHOOSE predicate"}}
+            }
+            if witnesses.is_empty() {fail Problem {why:"Input error: CHOOSE has no witness"}}
+            if witnesses.len()==1 {m.add(mut out,witnesses[0],domain.g);continue}
+            // CHOOSE is a function of its witness set, including across
+            // occurrences introduced by expansion of a LET binding.
+            let set=m.pool.set(witnesses.clone())
+            let choice=if m.choices.lookup(set) is .Some(name) {name} else {
+                let name="choice_${m.count}"
+                m.count+=1
+                m.defs.push("(declare-const $name (_ BitVec 32))\n")
+                m.choices.insert(set,name.clone())
+                name
+            }
+            let any="false"
+            for item in witnesses {
+                let selected="(= $choice (_ bv$item 32))"
+                any=m.gate("or",any,selected)
+                let active=m.gate("and",selected,domain.g)
+                m.add(mut out,item,active)
+            }
+            m.defs.push("(assert $any)\n")
+        }
+        return out
+    }
+    if op=="Undefined" {fail Problem {why:"CASE requires an applicable branch"}}
+    if op=="IF" {
+        let c=truth(m.values(t,xs[0],d,env)?)?
+        for j in 1..=2 {
+            let when=if j==1 { c } else { neg(c) }
+            if when!="false" {
+                let previous=m.path.clone()
+                m.path=m.gate("and",previous,when)
+                let vs=m.values(t,xs[j],d,env)?
+                m.path=previous
+                for v in vs { let g=m.gate("and",when,v.g); m.add(mut out,v.v,g) }
+            }
+        }
+        return out
+    }
+    if op=="AND" || op=="OR" {
+        let acc=if op=="AND" { "true" } else { "false" }
+        for y in xs {
+            if (op=="AND" && acc=="false") || (op=="OR" && acc=="true") { break }
+            let s=truth(m.values(t,y,d,env)?)?
+            acc=m.gate(if op=="AND" { "and" } else { "or" },acc,s)
+        }
+        return bools(acc)
+    }
+    if op=="EXISTS3" || op=="FORALL3" || op=="FUN_CTOR" || op=="SET_MAP" || op=="SET_FILTER" {
+        let domains=m.values(t,xs[0],d,env)?
+        for domain in domains {
+            if op=="FUN_CTOR" && (m.pool.cells[domain.v].op=="Family" || m.pool.hasTerm(domain.v)) {
+                for f in m.guardedMap(t,k,d,env,domain)? {m.add(mut out,f.v,f.g)}
+                continue
+            }
+            if ((m.packed || m.symbolic || m.pool.guarded(domain.v)) && (op=="SET_FILTER" || op=="SET_MAP")) || (m.packed && op=="FUN_CTOR") {
+                let items=Vec.new<Alt>()
+                let fields=Vec.new<u64>()
+                let dynamic=false
+                for a in m.pool.items(domain.v) {
+                    let local=env.clone()
+                    m.pool.bindValue(mut local,e.text,a.v)?
+                    let saved=m.path.clone()
+                    let present=m.gate("and",domain.g,a.g)
+                    m.path=m.gate("and",saved,present)
+                    let vs=m.values(t,xs[1],d,local)?
+                    m.path=saved
+                    if op=="FUN_CTOR" {
+                        if a.g!="true" || vs.is_empty() {fail Problem {why:"Partial function constructor"}}
+                        fields.push(a.v)
+                        fields.push(m.combine(vs)?)
+                    } else if op=="SET_FILTER" {
+                        let g=m.gate("and",a.g,truth(vs)?)
+                        m.add(mut items,a.v,g)
+                    } else {
+                        for v in vs {
+                            let g=m.gate("and",a.g,v.g)
+                            m.add(mut items,v.v,g)
+                        }
+                    }
+                }
+                if op=="FUN_CTOR" {
+                    let v=m.pool.obj("Map",fields)?
+                    m.add(mut out,v,domain.g)
+                } else {
+                    for a in items {if a.g!="true" {dynamic=true}}
+                    let v=if dynamic {m.pack("Family",items)} else {m.pool.set([a.v for a in items])}
+                    m.add(mut out,v,domain.g)
+                }
+                continue
+            }
+            if m.pool.cells[domain.v].op=="Family" {
+                if op!="FORALL3" && op!="EXISTS3" {fail Problem {why:"Guarded constructor domain"}}
+                let all=op=="FORALL3"
+                let acc=if all {"true"} else {"false"}
+                for a in m.pool.items(domain.v) {
+                    let local=env.clone()
+                    m.pool.bindValue(mut local,e.text,a.v)?
+                    let saved=m.path.clone()
+                    let present=m.gate("and",domain.g,a.g)
+                    m.path=m.gate("and",saved,present)
+                    let pred=truth(m.values(t,xs[1],d,local)?)?
+                    m.path=saved
+                    let holds=if all {m.gate("or",neg(a.g),pred)} else {m.gate("and",a.g,pred)}
+                    acc=m.gate(if all {"and"} else {"or"},acc,holds)
+                }
+                let yes=m.gate("and",domain.g,acc)
+                let no=m.gate("and",domain.g,neg(acc))
+                m.add(mut out,1,yes);m.add(mut out,0,no)
+                continue
+            }
+            let elems=m.pool.cells[domain.v].xs.clone()
+            let acc=if op=="FORALL3" { "true" } else { "false" }
+            let rows:Vec<Row> = [Row {g:domain.g.clone()}]
+            for z in elems {
+                let local=env.clone()
+                m.pool.bindValue(mut local,e.text,z)?
+                let previous=m.path.clone()
+                m.path=m.gate("and",previous,domain.g)
+                let vs=m.values(t,xs[1],d,local)?
+                m.path=previous
+                if op=="EXISTS3" || op=="FORALL3" {
+                    acc=m.gate(if op=="EXISTS3" { "or" } else { "and" },acc,truth(vs)?)
+                    if (op=="EXISTS3" && acc=="true") || (op=="FORALL3" && acc=="false") { break }
+                } else {
+                    if vs.len()==1 && vs[0].g=="true" {
+                        for row in mut rows {
+                            if op=="FUN_CTOR" { row.args.push(z) }
+                            if op=="SET_FILTER" { if vs[0].v==1 { row.args.push(z) } }
+                            else { row.args.push(vs[0].v) }
+                        }
+                    } else {
+                        let more=Vec.new<Row>()
+                        for r in rows { for v in vs {
+                            let parts=r.args.clone()
+                            if op=="FUN_CTOR" { parts.push(z) }
+                            if op=="SET_FILTER" { if v.v==1 { parts.push(z) } }
+                            else { parts.push(v.v) }
+                            more.push(Row {args:parts,g:m.gate("and",r.g,v.g)})
+                            if more.len()>50000 { fail Problem {why:"Constructor budget"} }
+                        } }
+                        rows=move more
+                    }
+                }
+            }
+            if op=="EXISTS3" || op=="FORALL3" {
+                let pos=m.gate("and",domain.g,acc)
+                let minus=m.gate("and",domain.g,neg(acc))
+                m.add(mut out,1,pos);m.add(mut out,0,minus)
+            } else {
+                for r in rows {
+                    let v=if op=="FUN_CTOR" { m.pool.obj("Map",r.args)? } else { m.pool.set(r.args.clone()) }
+                    m.add(mut out,v,r.g)
+                }
+            }
+        }
+        return out
+    }
+    let rows:Vec<Row> = [Row {}]
+    for sub in xs {
+        let vs=m.values(t,sub,d,env)?
+        let more=Vec.new<Row>()
+        for r in rows { for v in vs {
+            let args=r.args.clone()
+            args.push(v.v)
+            more.push(Row {args,g:m.gate("and",r.g,v.g)})
+            if more.len()>50000 { fail Problem {why:"Value product budget"} }
+        } }
+        rows=move more
+    }
+    for r in rows {
+        if m.wideArithmetic(op,r.args)? is .Some(v) {
+            m.add(mut out,v,r.g)
+            continue
+        }
+        if (op=="FUN_APP" || op=="EXCEPT") && m.pool.cells[r.args[0]].op=="Lambda" {
+            let active=m.gate("and",m.path,r.g)
+            for item in m.lambdaIndex(op,r.args,active)? {
+                let g=m.gate("and",r.g,item.g)
+                m.add(mut out,item.v,g)
+            }
+            continue
+        }
+        if (op=="EQ" || op=="NE") && (m.pool.cells[r.args[0]].op=="Lambda" || m.pool.cells[r.args[1]].op=="Lambda") {
+            let eq=m.same(r.args[0],r.args[1])?
+            for item in bools(if op=="EQ" {eq} else {neg(eq)}) {
+                let g=m.gate("and",r.g,item.g)
+                m.add(mut out,item.v,g)
+            }
+            continue
+        }
+        if m.packed || m.families || m.symbolic {
+            let guarded=false
+            if op=="SET_MINUS" || op=="SET_INTERSECT" || op=="Cardinality" {
+                for arg in r.args {if m.pool.semanticLoop(arg) {guarded=true}}
+            }
+            for arg in r.args {if m.pool.guarded(arg) {guarded=true}}
+            if guarded && m.collection(op,r.args)? is .Some(items) {
+                for item in items {
+                    let g=m.gate("and",r.g,item.g)
+                    m.add(mut out,item.v,g)
+                }
+                continue
+            }
+        }
+        if m.symbolic || !m.symbols.is_empty() {
+            if op=="FUN_APP" && (m.encoding=="arrays" || m.encoding=="funArrays") && (m.pool.cells[r.args[0]].op=="Total" || m.pool.hasTerm(r.args[0]) || m.pool.hasTerm(r.args[1])) {
+                let path=m.gate("and",m.path,r.g)
+                if m.arrayRead(r.args[0],r.args[1],path)? is .Some(value) {
+                    m.add(mut out,value,r.g)
+                    continue
+                }
+            }
+            if (op=="FUN_APP" || op=="EXCEPT") && (m.pool.hasTerm(r.args[1]) || m.pool.symbolicKeys(r.args[0])) {
+                let active=m.gate("and",m.path,r.g)
+                for item in m.lookupIndex(op,r.args,active)? {
+                    let g=m.gate("and",r.g,item.g)
+                    m.add(mut out,item.v,g)
+                }
+                continue
+            }
+            if m.terms(op,r.args)? is .Some(values) {
+                for value in values {
+                    let g=m.gate("and",r.g,value.g)
+                    m.add(mut out,value.v,g)
+                }
+                continue
+            }
+        }
+        let val=try {m.pool.apply(op,r.args)?} catch {
+            Problem {why}=>{
+                if why!="Application outside domain" && !(op=="Head" && m.pool.cells[r.args[0]].xs.is_empty()) {fail Problem {why}}
+                let active=m.gate("and",m.path,r.g)
+                m.invalid=m.gate("or",m.invalid,active)
+                continue
+            }
+        }
+        if m.packed && m.pool.cells[val].op=="Choice" {
+            for a in m.pool.items(val) {
+                let g=m.gate("and",r.g,a.g)
+                m.add(mut out,a.v,g)
+            }
+        } else {m.add(mut out,val,r.g)}
+    }
+    out
+}

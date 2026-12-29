@@ -1,0 +1,376 @@
+namespace ridge
+fn Encoder.assign(mut m:Encoder,name:str,d:u64,vals:Vec<Alt>)->str {
+    let dst=m.next.lookup(name) ?? Vec.new<Alt>()
+    let acc="false"
+    for v in vals {
+        let condition="(= v_${name}_$d (_ bv${v.v} 32))"
+        let active=m.gate("and",condition,v.g)
+        acc=m.gate("or",acc,active)
+        if !dst.contains(Alt {v:v.v,g:condition.clone()}) { dst.push(Alt {v:v.v,g:condition.clone()}) }
+    }
+    m.next.insert(name.clone(),move dst)
+    acc
+}
+fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { Problem, NotFound } {
+    let e=t.nodes[k].clone()
+    let op=e.op.clone()
+    let xs=e.xs.clone()
+    let prev=if d>0 { d-1 } else { 0 }
+    if op=="AND" || op=="OR" {
+        let result=if op=="AND" { "true" } else { "false" }
+        for y in xs {
+            let previous=m.path.clone()
+            if op=="AND" {m.path=m.gate("and",previous,result)}
+            let g=m.rel(t,y,d,env)?
+            m.path=previous
+            result=m.gate(if op=="AND" { "and" } else { "or" },result,g)
+            if op=="AND" && result=="false" {break}
+            if d>0 && m.certificate && op=="OR" && result!="false" {break}
+        }
+        return result
+    }
+    if op=="IF" {
+        let pred=truth(m.values(t,xs[0],prev,env)?)?
+        if pred=="true" {return m.rel(t,xs[1],d,env)?}
+        if pred=="false" {return m.rel(t,xs[2],d,env)?}
+        let previous=m.path.clone()
+        m.path=m.gate("and",previous,pred)
+        let a=m.rel(t,xs[1],d,env)?
+        m.path=m.gate("and",previous,neg(pred))
+        let b=m.rel(t,xs[2],d,env)?
+        m.path=previous
+        let left=m.gate("and",pred,a)
+        let right=m.gate("and",neg(pred),b)
+        return m.gate("or",left,right)
+    }
+    if op=="EXISTS3" {
+        let domain=t.nodes[xs[0]].clone()
+        let domains=if (m.symbolic || m.packed || m.certificate) && (domain.op=="Universe" || (domain.op=="SET_MINUS" && t.nodes[domain.xs[0]].op=="Universe")) {
+            m.termDomain(t,xs[0],prev,env)?
+        } else if domain.op=="Universe" {m.integerWitnesses(domain.text)} else {m.values(t,xs[0],prev,env)?}
+        let result="false"
+        for dom in domains {
+            if m.pool.cells[dom.v].op=="Family" {
+                for a in m.pool.items(dom.v) {
+                    let local=env.clone()
+                    m.pool.bindValue(mut local,e.text,a.v)?
+                    let g=m.rel(t,xs[1],d,local)?
+                    let active=m.gate("and",a.g,g)
+                    let pair=m.gate("and",dom.g,active)
+                    result=m.gate("or",result,pair)
+                }
+                continue
+            }
+            let el=m.pool.cells[dom.v].xs.clone()
+            if m.probe && !m.pinOnly && el.len()>1 && (t.nodes[xs[0]].op=="SET_ENUM" || t.nodes[xs[0]].op=="INT_RANGE") {el=[el[0]]}
+            for v in el {
+                let local=env.clone()
+                m.pool.bindValue(mut local,e.text,v)?
+                let g=m.rel(t,xs[1],d,local)?
+                let pair=m.gate("and",dom.g,g)
+                result=m.gate("or",result,pair)
+            }
+        }
+        return result
+    }
+    if op=="UNCHANGED" && d>0 {
+        let v=t.nodes[xs[0]].clone()
+        let vars=if v.op=="TUPLE" { v.xs.clone() } else { xs.clone() }
+        let result="true"
+        for j in vars {
+            let vals=m.values(t,j,prev,env)?
+            let s=m.assign(t.nodes[j].text,d,vals)
+            result=m.gate("and",result,s)
+        }
+        return result
+    }
+    if op=="EQ" || op=="SET_IN" {
+        let lhs=t.nodes[xs[0]].clone()
+        if (d==0 && lhs.op=="Var") || (lhs.op=="PRIME" && t.nodes[lhs.xs[0]].op=="Var") {
+            let name=if lhs.op=="Var" { lhs.text.clone() } else { t.nodes[lhs.xs[0]].text.clone() }
+            if op=="EQ" && t.nodes[xs[1]].op=="Gen" && m.typeInfo.contains("\"$name\":\"(") {
+                let size=t.nodes[t.nodes[xs[1]].xs[0]].clone()
+                if size.op=="Int" && m.typeInfo.split("\"$name\":\"")[1].split("\"")[0].contains(" -> ") {
+                    m.witnessOnly=true
+                    let empty=m.pool.obj("Map",[])?
+                    return m.assign(name,d,[Alt {v:empty}])
+                }
+            }
+            if m.symbolic && op=="SET_IN" && t.nodes[xs[1]].op=="FUN_SET" {
+                let set=t.nodes[xs[1]].clone()
+                let range=t.nodes[set.xs[1]].clone()
+                if range.op=="FUN_SET" {
+                    let value=m.functionTerm(t,xs[1],prev,env,16)?
+                    return m.assign(name,d,[value])
+                }
+                if range.op=="Universe" {
+                    let keys=m.values(t,set.xs[0],prev,env)?
+                    let functions=Vec.new<Alt>()
+                    for dom in keys {
+                        if m.pool.hasTerm(dom.v) {fail Problem {why:"Symbolic function domain"}}
+                        let ids=m.pool.cells[dom.v].xs.clone()
+                        let pairs=Vec.new<u64>()
+                        let guard=dom.g.clone()
+                        for id in ids {
+                            let term=m.integerTerm("")
+                            pairs.push(id);pairs.push(term)
+                            if range.text=="Nat" {guard="(and $guard (>= ${m.pool.term(term)?} 0))"}
+                        }
+                        functions.push(Alt {v:m.pool.obj("Map",pairs)?,g:guard})
+                    }
+                    return m.assign(name,d,functions)
+                }
+            }
+            if d==0 && k==t.init && op=="SET_IN" && t.resetInvariant() {
+                let set=t.nodes[xs[1]].clone()
+                if set.op=="FUN_SET" && t.nodes[set.xs[1]].op=="SET_POWERSET" {
+                    let keys=m.values(t,set.xs[0],prev,env)?
+                    let empty=m.pool.set([])
+                    let representatives=Vec.new<Alt>()
+                    for dom in keys {
+                        let pairs=Vec.new<u64>()
+                        for id in m.pool.cells[dom.v].xs {pairs.push(id);pairs.push(empty)}
+                        representatives.push(Alt {v:m.pool.obj("Map",pairs)?,g:dom.g.clone()})
+                    }
+                    return m.assign(name,d,representatives)
+                }
+            }
+            if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="FUN_SET" {
+                let set=t.nodes[xs[1]].clone()
+                if t.nodes[set.xs[1]].op=="INT_RANGE" && t.vars.len()>2 {
+                    let keys=m.values(t,set.xs[0],prev,env)?
+                    let bounds=m.values(t,set.xs[1],prev,env)?
+                    if keys.len()!=1 || bounds.len()!=1 || keys[0].g!="true" || bounds[0].g!="true" {fail Problem {why:"Dynamic range"}}
+                    let ids=m.pool.cells[keys[0].v].xs.clone()
+                    let vs=m.pool.cells[bounds[0].v].xs.clone()
+                    let lo=9223372036854775807i64
+                    let hi= -9223372036854775807i64
+                    for v in vs {let n=m.pool.int(v)?;if n<lo {lo=n};if n>hi {hi=n}}
+                    let low=m.pool.num(lo)
+                    let high=m.pool.num(hi)
+                    let fields=Vec.new<u64>()
+                    let guard="true"
+                    for key in ids {
+                        if vs.is_empty() {return "false"}
+                        let x=m.integerTerm("")
+                        let term=m.pool.term(x)?
+                        let interval="(and (<= ${m.pool.term(low)?} $term) (<= $term ${m.pool.term(high)?}))"
+                        guard=m.gate("and",guard,interval)
+                        fields.push(key);fields.push(x)
+                    }
+                    let value=m.pool.obj("Map",fields)?
+                    return m.assign(name,d,[Alt {v:value,g:guard}])
+                }
+            }
+            if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="SET_POWERSET" {
+                let domain=m.values(t,t.nodes[xs[1]].xs[0],prev,env)?
+                if domain.len()!=1 || domain[0].g!="true" || m.pool.guarded(domain[0].v) {fail Problem {why:"Dynamic powerset domain"}}
+                let choices=Vec.new<Alt>()
+                let items=m.pool.cells[domain[0].v].xs.clone()
+                for v in items {
+                    let g="g${m.count}"
+                    m.count+=1
+                    m.defs.push("(declare-const $g Bool)\n")
+                    choices.push(Alt {v,g})
+                }
+                let value=m.pack("Family",choices)
+                return m.assign(name,d,[Alt {v:value}])
+            }
+            if m.probe && op=="SET_IN" {
+                let set=t.nodes[xs[1]].clone()
+                if set.op=="SET_POWERSET" {
+                    let domains=m.values(t,set.xs[0],prev,env)?
+                    let few=Vec.new<Alt>()
+                    let empty=m.pool.set([])
+                    for domain in domains {few.push(Alt {v:empty,g:domain.g.clone()});if m.pool.cells[domain.v].xs.len()<=12 {few.push(domain.clone())}}
+                    return m.assign(name,d,few)
+                }
+                if set.op=="FUN_SET" && t.nodes[set.xs[1]].op=="INT_RANGE" {
+                    let range=m.values(t,set.xs[1],prev,env)?
+                    let keys=m.values(t,set.xs[0],prev,env)?
+                    let few=Vec.new<Alt>()
+                    for dom in keys {
+                        let ids=m.pool.cells[dom.v].xs.clone()
+                        for values in range {
+                            if m.pool.cells[values.v].xs.is_empty() {continue}
+                            let value=m.pool.cells[values.v].xs[0]
+                            let pairs=Vec.new<u64>()
+                            for key in ids {pairs.push(key);pairs.push(value)}
+                            let fnval=m.pool.obj("Map",pairs)?
+                            few.push(Alt {v:fnval,g:m.gate("and",dom.g,values.g)})
+                        }
+                    }
+                    return m.assign(name,d,few)
+                }
+            }
+            let vals=if op=="EQ" && d>0 && !m.caching && !m.packed && t.vars.len()==1 && t.nodes[xs[1]].op=="EXCEPT" && !actionProperty(t,xs[1]) {
+                m.mapRhs(t,xs[1],prev,env,name)?
+            } else {m.values(t,xs[1],prev,env)?}
+            if op=="EQ" { return m.assign(name,d,vals) }
+            let elements=Vec.new<Alt>()
+            for set in vals {
+                for v in m.pool.items(set.v) {
+                    let g=m.gate("and",set.g,v.g)
+                    m.add(mut elements,v.v,g)
+                }
+            }
+            return m.assign(name,d,elements)
+        }
+    }
+    truth(m.values(t,k,prev,env)?)?
+}
+fn Encoder.ltl(mut m:Encoder,t:Task,k:u64,pos:u64,start:u64,end:u64)->str fails { Problem, NotFound } {
+    let e=t.nodes[k].clone()
+    let xs=e.xs.clone()
+    let env=Map.new<str,u64>()
+    if e.op=="WeakFair" || e.op=="StrongFair" {
+        let weak=e.op=="WeakFair"
+        let disabled=if weak {"false"} else {"true"}
+        let taken="false"
+        for j in start..end {
+            let enabled=m.enabledAt(t,xs[1],j,.Some(xs[0]),env)?
+            disabled=m.gate(if weak {"or"} else {"and"},disabled,neg(enabled))
+            let action=truth(m.values(t,xs[1],j,env)?)?
+            let a=m.values(t,xs[0],j,env)?
+            let b=m.values(t,xs[0],j+1,env)?
+            let same=m.equalValues(a,b)?
+            let edge=m.gate("and",action,neg(same))
+            taken=m.gate("or",taken,edge)
+        }
+        return m.gate("or",disabled,taken)
+    }
+    if e.op=="GLOBALLY" || e.op=="EVENTUALLY" {
+        let always=e.op=="GLOBALLY"
+        let result=if always { "true" } else { "false" }
+        let begin=if pos<start { pos } else { start }
+        for j in begin..end {
+            let s=m.ltl(t,xs[0],j,start,end)?
+            result=m.gate(if always { "and" } else { "or" },result,s)
+        }
+        return result
+    }
+    if e.op=="NOT" { return neg(m.ltl(t,xs[0],pos,start,end)?) }
+    if e.op=="AND" || e.op=="OR" || e.op=="IMPLIES" {
+        let result=if e.op=="AND" { "true" } else { "false" }
+        for i in 0..xs.len() {
+            let part=m.ltl(t,xs[i],pos,start,end)?
+            if i==0 && e.op=="IMPLIES" { part=neg(part) }
+            result=m.gate(if e.op=="AND" { "and" } else { "or" },result,part)
+        }
+        return result
+    }
+    if e.op=="STUTTER" || e.op=="NO_STUTTER" {
+        let action=truth(m.values(t,xs[0],pos,env)?)?
+        let a=m.values(t,xs[1],pos,env)?
+        let b=m.values(t,xs[1],pos+1,env)?
+        let same=m.equalValues(a,b)?
+        if e.op=="STUTTER" { return m.gate("or",action,same) }
+        return m.gate("and",action,neg(same))
+    }
+    truth(m.values(t,k,pos,env)?)?
+}
+@derive(std.Json)
+struct Frame { before:str="false", extend:str, bad:str, read:str }
+fn Encoder.frame(mut m:Encoder,t:Task,d:u64)->Frame fails { Problem,NotFound } {
+    let env=Map.new<str,u64>()
+    m.defs=""
+    m.invalid="false"
+    m.next=Map.new<str,Vec<Alt>>()
+    let read="(get-value ("
+    for j in 0..=d {
+        for v in t.vars {
+            if j==d { m.defs.push("(declare-const v_${v}_$d (_ BitVec 32))\n") }
+            read.push(" v_${v}_$j")
+        }
+    }
+    if t.vars.is_empty() { read="(get-value ( true" }
+    read.push("))")
+    let rel=if d==0 { m.initial(t,env)? } else { m.rel(t,t.step,d,env)? }
+    let before=m.invalid.clone()
+    m.invalid="false"
+    m.defs.push(";ridge-transition\n(assert $rel)\n")
+    if rel=="false" && d>0 {return Frame {before,extend:m.defs.clone(),bad:"(assert false)",read}}
+    for v in t.vars {
+        if !m.next.contains(v) && m.witnessOnly {fail Problem {why:"Inconclusive: sampled actions produced no successor"}}
+        if !m.next.contains(v) { fail Problem {why:"No assignment to $v at depth $d"} }
+    }
+    if d>0 {m.states.push(m.next.clone())}
+    if m.packed {m.factor(t,d)?}
+    if m.packed {m.caching=true;m.cached=Map.new<str,Vec<Alt>>()}
+    let bad="false"
+    if t.temporal {
+        let start="(- 1)"
+        for j in 0..d {
+            let looped="true"
+            for v in t.vars {
+                let left=m.states[j].get(v)?
+                let right=m.states[d].get(v)?
+                let semantic=false
+                for a in left {if m.pool.semanticLoop(a.v) {semantic=true}}
+                for b in right {if m.pool.semanticLoop(b.v) {semantic=true}}
+                let eq=if semantic {m.equalValues(left,right)?} else {"(= v_${v}_$j v_${v}_$d)"}
+                looped=m.gate("and",looped,eq)
+            }
+            let prop=m.ltl(t,t.prop,0,j,d)?
+            let witness=m.gate("and",looped,neg(prop))
+            bad=m.gate("or",bad,witness)
+            start="(ite $witness $j $start)"
+        }
+        m.defs.push("(define-fun ridge_loop_$d () Int $start)\n")
+    } else {
+        let isAction=actionProperty(t,t.prop)
+        if !isAction || d>0 {bad=neg(truth(m.values(t,t.prop,if isAction {d-1} else {d},env)?)?)}
+    }
+    m.caching=false
+    Frame {before,extend:m.defs.clone(),bad:"(assert $bad)",read}
+}
+
+// Separate state constraints from generators at the outermost conjunction.
+// A constraint may read initial values even when written before a generator.
+// Only defer a read if every state variable has an independent generator.
+fn initParts(t:Task,k:u64,mut parts:Vec<u64>) {
+    if t.nodes[k].op=="AND" {
+        for y in t.nodes[k].xs { initParts(t,y,mut parts) }
+    } else {parts.push(k)}
+}
+fn Encoder.initial(mut m:Encoder,t:Task,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    let parts=Vec.new<u64>()
+    initParts(t,t.init,mut parts)
+    let generators=Vec.new<u64>()
+    let filters=Vec.new<u64>()
+    for k in parts {
+        let generates=false
+        for v in t.vars {if assigns(t,k,v,true) {generates=true}}
+        if generates || t.vars.is_empty() {generators.push(k)} else {filters.push(k)}
+    }
+    let g="true"
+    for k in generators {
+        let part=m.rel(t,k,0,env)?
+        g=m.gate("and",g,part)
+    }
+    for v in t.vars {if !m.next.contains(v) {fail Problem {why:"Missing initial generator for $v"}}}
+    m.states.push(m.next.clone())
+    for k in filters {
+        let part=truth(m.values(t,k,0,env)?)?
+        g=m.gate("and",g,part)
+    }
+    g
+}
+
+// A concrete choice in a positive existential transition is a sound
+// witness candidate. Failure to find a violation proves nothing. Never
+// use these samples for universal quantifiers, negation or deadlocks.
+fn Encoder.integerWitnesses(mut m:Encoder,domain:str)->Vec<Alt> {
+    m.witnessOnly=true
+    let ids:Vec<u64> = [m.pool.num(0),m.pool.num(1)]
+    if domain=="Int" {ids.push(m.pool.num(-1))}
+    [Alt {v:m.pool.set(ids)}]
+}
+test "witness search distinguishes Nat from Int and marks incomplete runs" {
+    let m=initEncoder()
+    let nat=m.integerWitnesses("Nat")
+    assert m.witnessOnly
+    let ints=m.integerWitnesses("Int")
+    assert m.pool.cells[nat[0].v].xs.len()==2
+    assert m.pool.cells[ints[0].v].xs.len()==3
+}

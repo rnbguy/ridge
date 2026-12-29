@@ -1,0 +1,82 @@
+namespace ridge
+
+// SANY references are UIDs, not positions. Node zero denotes a missing child.
+struct Node { tag: str, data: str = "", kids: Vec<u64> = [] }
+struct Tree { nodes: Vec<Node>, refs: Map<str,u64>, types: Map<str,str> = Map.new<str,str>(), width: u64 = 0, constant: str = "" }
+fn Tree.child(t: Tree, id: u64, tag: str) -> u64 {
+    for k in t.nodes[id].kids {
+        if t.nodes[k].tag == tag { return k }
+    }
+    0
+}
+fn Tree.value(t: Tree, id: u64, tag: str) -> str {
+    t.nodes[t.child(id, tag)].data.clone()
+}
+fn Tree.first(t: Tree, id: u64) -> u64 {
+    if t.nodes[id].kids.is_empty() { return 0 }
+    t.nodes[id].kids[0]
+}
+fn parse(src: [u8]) -> Tree fails { xml.Error, std.Malformed, NotFound } {
+    let scan = xml.Scanner.new()
+    scan.push(src)
+    scan.finish()
+    let ns = Vec.new<Node>()
+    ns.push(Node { tag: "" })
+    let ids = Vec.new<u64>()
+    let refs = Map.new<str,u64>()
+    loop {
+        let .Token(tok) = scan.next()? else { break }
+        let buf = scan.buffer()
+        if tok.kind == .StartTag || tok.kind == .EmptyTag {
+            let name = std.text.from_utf8_slice(tok.local(buf))?
+            let n = ns.len()
+            if !ids.is_empty() {
+                let p = ids[ids.len()-1]
+                ns[p].kids.push(n)
+            }
+            ns.push(Node { tag: name })
+            if tok.kind == .StartTag { ids.push(n) }
+        } else if tok.kind == .Text && !ids.is_empty() {
+            let p = ids[ids.len()-1]
+            ns[p].data.push(xml.decode(tok.content(buf)).trim())
+        } else if tok.kind == .EndTag {
+            let p = ids.pop()?
+            if ns[p].tag == "entry" && ns[p].kids.len() == 2 {
+                refs.insert(ns[ns[p].kids[0]].data.clone(),ns[p].kids[1])
+            }
+        }
+    }
+    Tree { nodes: ns, refs }
+}
+
+
+fn Tree.op(t: Tree, id: u64) -> u64 fails { NotFound } {
+    t.refs.get(t.value(t.first(t.child(id,"operator")),"UID"))?
+}
+
+// SANY also accepts proof selectors and shadowed module names that cannot
+// be represented by the Apalache input language.
+fn validateModule(t:Tree) fails {Problem,NotFound} {
+    let names=Vec.new<str>()
+    for uid in t.refs.keys_view() {
+        let k=t.refs.get(uid)?
+        let name=t.value(k,"uniquename")
+        if t.nodes[k].tag=="BuiltInKind" && name=="$$Nop" {fail Problem {why:"Unsupported TLAPS subformula reference"}}
+        if t.nodes[k].tag=="OpDeclNode" && t.value(k,"kind")=="3" {names.push(name)}
+    }
+    for uid in t.refs.keys_view() {
+        let k=t.refs.get(uid)?
+        if t.nodes[k].tag=="UserDefinedOpKind" && names.contains(t.value(k,"uniquename")) {fail Problem {why:"Operator shadows state variable"}}
+    }
+}
+
+fn Tree.top(t:Tree,k:u64)->bool {
+    for uid in t.refs.keys_view() {
+        let modId=t.refs.lookup(uid) ?? 0
+        if t.nodes[modId].tag!="ModuleNode" || t.value(modId,"uniquename")!=t.value(1,"RootModule") {continue}
+        for r in t.nodes[modId].kids {
+            if (t.nodes[r].tag=="OpDeclNodeRef" || t.nodes[r].tag=="AssumeNodeRef") && t.refs.lookup(t.value(r,"UID"))==.Some(k) {return true}
+        }
+    }
+    false
+}

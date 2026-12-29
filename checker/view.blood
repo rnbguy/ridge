@@ -1,0 +1,46 @@
+namespace ridge
+
+// Define one Boolean per predicate and frame. Once a violating trace is
+// emitted, exclude the entire observed view prefix from later queries.
+fn addView(t:Task,d:u64,scalar:bool,mut names:Vec<str>)->str fails {Problem} {
+    let declarations=""
+    for j in 0..t.view.len() {
+        let key=t.view[j]
+        if t.nodes[key].op=="Var" {
+            let v=t.nodes[key].text.clone()
+            names.push("v_${v}_$d")
+        } else {
+            if !scalar {fail Problem {why:"Structured predicate view unsupported"}}
+            let term=try {t.smt(key,d,160)?} catch {Unsupported {why}=>fail Problem {why}}
+            let name="view_${j}_$d"
+            declarations.push("(define-fun $name () Bool $term)\n")
+            names.push(name.clone())
+        }
+    }
+    declarations
+}
+
+fn blockView(ctx:u64,names:Vec<str>)->str needs {Z3} fails {Problem,std.Malformed} {
+    let body=projectModel(ctx,names)?
+    "(assert (not $body))"
+}
+fn projectModel(ctx:u64,names:Vec<str>)->str needs {Z3} fails {Problem,std.Malformed} {
+    let list=std.text.join(names," ")
+    let raw=query(ctx,"(get-value ($list))")?
+    let words=raw.replace("(- ","-").replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let tokens=[v.clone() for v in words if v!=""]
+    if tokens.len()!=names.len()*2 {fail Problem {why:"Invalid projection"}}
+    let conditions=Vec.new<str>()
+    for j in 0..names.len() {
+        let key=names[j].clone()
+        let value=tokens[2*j+1].clone()
+        if tokens[2*j]!=key {fail Problem {why:"Unexpected projection order"}}
+        if value.starts_with("-") {
+            let magnitude=value[1..value.len()].clone()
+            value="(- $magnitude)"
+        }
+        conditions.push("(= $key $value)")
+    }
+    let body=std.text.join(conditions," ")
+    "(and $body)"
+}

@@ -1,0 +1,22 @@
+namespace ridge
+
+// UNION over a function-space image forces enumeration of every function
+// in every domain. Preserve direct membership and ordinary finite UNION.
+fn Task.checkExpansion(t:Task,k:u64) fails {Problem} {
+    let image=t.nodes[k].clone()
+    if image.op=="SET_MAP" && image.xs.len()==2 && t.nodes[image.xs[1]].op=="FUN_SET" {
+        fail Problem {why:"Input error: Trying to expand a set of functions. Use existential membership instead."}
+    }
+}
+test "function space image requires expansion only under UNION" {
+    let p=Pool {}
+    let d=p.put("Var","domain",[])
+    let f=p.put("FUN_SET","",[d,d])
+    let image=p.put("SET_MAP","x",[d,f])
+    let sets=p.put("SET_MAP","x",[d,d])
+    let task=Task {nodes:p.cells,vars:[],init:0,step:0,prop:0,bound:1,temporal:false}
+    task.checkExpansion(f)?
+    task.checkExpansion(sets)?
+    let failed=try {task.checkExpansion(image)?;false} catch {Problem {..}=>true}
+    assert failed
+}

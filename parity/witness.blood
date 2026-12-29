@@ -1,0 +1,74 @@
+namespace parity
+fn child(dir:str,argv:Vec<str>,log:str)->std.sys.Output needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError} {
+    let cmd=std.sys.command("timeout")
+    std.sys.in_dir(mut cmd,dir)
+    std.sys.arg(mut cmd,"120")
+    for arg in argv {std.sys.arg(mut cmd,arg)}
+    let result=std.sys.Process.run_status(cmd)?
+    std.sys.write_text("$dir/$log.out",result.stdout)?
+    std.sys.write_text("$dir/$log.err",result.stderr)?
+    result
+}
+
+priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:bool,deterministic:bool) -> bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    let flag=if temporal {"--temporal=$prop"} else {"--inv=$prop"}
+    let first=""
+    for kind in ["reference","native"] {
+        let dir="$base/$model-$prop/$kind"
+        std.sys.Fs.make_dir_all(dir)?
+        for file in [model.clone(),"Variants","TwoPhaseTyped","TwoPhaseTyped_typedefs"] {
+            let folder=if file=="NatCounter" || file=="Counter" {"examples"} else {"corpus"}
+            std.sys.write_text("$dir/$file.tla",std.sys.Fs.read_text("$root/$folder/$file.tla")?)?
+        }
+        let exe=if kind=="reference" {"$root/tools/apalache/bin/apalache-mc"} else {bin.clone()}
+        let opt=if kind=="reference" {"--run-dir=trace"} else {"--out-dir=trace"}
+        let result=child(dir,[exe,"check",opt,flag.clone(),"--length=$depth","$model.tla"],"check")?
+        if result.status!=(.Code {code:12}) {return false}
+        let path="$dir/trace/violation.itf.json"
+        let doc=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+        let states=doc.field("states")?
+        let count=0u64
+        loop {
+            let .Some(_)=states.next_elem()? else {break}
+            count+=1
+        }
+        if count!=depth+1 {return false}
+        let generated=child(dir,[bin.clone(),"replay",flag.clone(),"--trace=$path","$model.tla"],"generate")?
+        if generated.status!=(.Code {code:0}) {return false}
+        if kind=="reference" {first=generated.stdout.clone()}
+        else if deterministic && generated.stdout!=first {return false}
+        std.sys.write_text("$dir/Replay.tla",generated.stdout)?
+        let cfg=if temporal {"SPECIFICATION ReplaySpec\nPROPERTY $prop\n"} else {"INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"}
+        std.sys.write_text("$dir/Replay.cfg",cfg)?
+        for engine in ["tlc","stla"] {
+            let args:Vec<str> = []
+            if engine=="tlc" {
+                args=["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xmx768m","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]
+            } else {args=["$root/tools/stla/stla","tlc"]}
+            for opt in ["-deadlock","-workers","1","Replay"] {args.push(opt.clone())}
+            let check=child(dir,args,engine)?
+            let found=if temporal {
+                check.status==(.Code {code:13}) && check.stdout.contains("Temporal property $prop was violated") && check.stdout.contains("Back to state")
+            } else {
+                check.status==(.Code {code:12}) && check.stdout.contains("Invariant Witness is violated")
+            }
+            if !found {return false}
+            std.sys.Stdio.write_out("$model\t$prop\t$depth\t$kind\t$engine\tvalidated\n")?
+        }
+    }
+    true
+}
+
+fn endToEnd(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
+    let failures=0u64
+    for entry in ["NatCounter Inv 4 exact","Counter Inv 7 any","MC3_TwoPhaseTyped TMCommittedEx 7 any","MC3_TwoPhaseTyped RMAllCommittedEx 10 any","RecordExcept987 Inv 6 any","TemporalPropsOverActions FalseLiveness 4 lasso"] {
+        let parts=entry.split(" ")
+        let depth=std.num.parse_u64(parts[2]) ?? 0
+        if !witness(root,bin,base,depth,parts[0],parts[1],parts[3]=="lasso",parts[3]!="any")? {
+            std.sys.Stdio.eprintln("Replay failure: $entry")
+            failures+=1
+        }
+    }
+    if failures==0 {0} else {1}
+}
