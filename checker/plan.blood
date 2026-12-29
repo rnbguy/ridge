@@ -1,0 +1,186 @@
+namespace ridge
+
+// Scheduling hints only. A missing dependency never suppresses a constraint.
+struct Plan {
+    mode:str="default",
+    observed:Vec<str>=[],
+    previous:Vec<str>=[],
+    merges:u64=0, switches:u64=0
+}
+fn Task.observations(t:Task)->Vec<str> {
+    let todo:Vec<u64>=[t.prop]
+    let seen=Map.new<u64,bool>()
+    let names=Vec.new<str>()
+    while !todo.is_empty() {
+        let k=todo.pop() ?? break
+        if seen.contains(k) {continue}
+        seen.insert(k,true)
+        let n=t.nodes[k].clone()
+        if n.op=="Var" && !names.contains(n.text) {names.push(n.text.clone())}
+        for child in n.xs {todo.push(child)}
+    }
+    names
+}
+
+// Compare selector fan-out to the cost of constructing and retaining a view.
+// This score estimates guard work, not elapsed time. The previous frame only
+// affects ties, so a change of view never requires retracting a definition.
+fn Plan.useView(p:Plan,name:str,rows:u64,width:u64,unique:u64,guarded:u64)->bool {
+    if p.mode=="fixed" {return true}
+    if p.mode=="threshold" {return rows>width}
+    let hot=p.observed.contains(name)
+    let uses=if hot {3u64} else {2u64}
+    let keep=if p.previous.contains(name) {1u64} else {0u64}
+    let direct=rows*uses+keep
+    let bridge=width+unique+guarded+1
+    direct>bridge
+}
+fn Encoder.selectView(m:Encoder,name:str,vals:Vec<Alt>,kind:str)->bool {
+    if m.plan.mode=="default" || m.plan.mode=="fixed" {return true}
+    let map=kind=="Map"
+    let first=m.pool.cells[vals[0].v].xs.clone()
+    let width=if map {first.len()/2} else {2u64}
+    if m.plan.mode=="threshold" {return vals.len()>width}
+    // A broad frontier dominates local cost. Delay here caused a 5-RM timeout.
+    let broad=vals.len()>width
+    let distinct=Map.new<u64,bool>()
+    let guards=0u64
+    for a in vals {
+        let obj=m.pool.cells[a.v].clone()
+        if map {
+            if obj.op!="Map" || obj.xs.len()!=first.len() {return false}
+            for i in 0..width {
+                if obj.xs[2*i]!=first[2*i] {return false}
+                distinct.insert(obj.xs[2*i+1],true)
+            }
+        } else {
+            if obj.op!="Family" && obj.op!="Set" {return false}
+            for item in m.pool.items(a.v) {
+                if m.pool.guarded(item.v) {return false}
+                distinct.insert(item.v,true)
+                if item.g!="true" {guards+=1}
+            }
+        }
+    }
+    broad || m.plan.useView(name,vals.len(),width,distinct.len(),guards)
+}
+
+test "property demand and retained view affect close decisions" {
+    let p=Plan {mode:"adaptive",observed:["a"]}
+    assert p.useView("a",3,3,3,0)
+    assert !p.useView("b",3,3,3,0)
+    assert !p.useView("a",3,3,3,2)
+    p.previous.push("a")
+    assert p.useView("a",3,3,3,2)
+}
+
+test "only variables reachable from the property influence demand" {
+    let pool=Pool {}
+    let x=pool.put("Var","x",[])
+    let y=pool.put("Var","y",[])
+    let prop=pool.put("EQ","",[x,x])
+    let t=Task {nodes:pool.cells,vars:["x","y"],init:y,step:y,prop,bound:1,temporal:false}
+    let names=t.observations()
+    assert names.len()==1 && names[0]=="x"
+}
+
+// Specialize finite graph or update tasks only. Keep the existing evaluator
+// for quantified domains, higher-order folds and wildcard variant selection.
+fn eligiblePlan(t:Task)->bool {
+    let candidate=false
+    let todo:Vec<u64>=[t.init,t.step,t.prop]
+    let seen=Map.new<u64,bool>()
+    while !todo.is_empty() {
+        let k=todo.pop() ?? break
+        if seen.contains(k) {continue}
+        seen.insert(k,true)
+        let n=t.nodes[k].clone()
+        for child in n.xs {todo.push(child)}
+        if n.op=="FUN_SET" {
+            if t.nodes[n.xs[1]].op!="INT_RANGE" {return false}
+            candidate=true
+        }
+        if n.op=="EXCEPT" {candidate=true}
+        if n.op=="VariantFilter" || n.op=="SET_POWERSET" || n.op=="Universe" || n.op=="Head" || n.op=="RecursiveFun" || n.op=="Recur" || n.op=="Choose" || n.op.contains("Fold") {return false}
+    }
+    candidate
+}
+
+test "selection can turn on and off without changing stored predecessors" {
+    let m=initEncoder()
+    let a=m.pool.num(0)
+    let b=m.pool.num(1)
+    let x=m.pool.obj("Map",[a,a,b,b])?
+    let y=m.pool.obj("Map",[a,b,b,a])?
+    let t=Task {nodes:[],vars:["f"],init:0,step:0,prop:0,bound:2,temporal:false}
+    m.plan.mode="threshold"
+    for d in 0..3 {
+        let state=Map.new<str,Vec<Alt>>()
+        let rows:Vec<Alt>=[Alt {v:x}]
+        if d==1 {
+            let z=m.pool.obj("Map",[a,b,b,b])?
+            rows=[Alt {v:x,g:"p"},Alt {v:y,g:"q"},Alt {v:z,g:"r"}]
+        }
+        state.insert("f",rows)
+        m.states.push(state)
+        m.factor(t,d)?
+    }
+    assert m.plan.merges==1 && m.plan.switches==2
+    assert m.states[0].get("f")?[0].v==x && m.states[2].get("f")?[0].v==x
+    let id=m.states[1].get("f")?[0].v
+    let fields=m.pool.cells[id].xs.clone()
+    assert m.pool.guarded(fields[1]) && m.pool.guarded(fields[3])
+}
+
+// Exercise the actual merge operation under every total valuation of a
+// one-hot selector. Field choices must refer to the SAME original map.
+test "the projection of a selected finite function is jointly realizable" {
+    for left in 0..4 {
+        for right in 0..4 {
+            for selected in 0..2 {
+                let m=initEncoder()
+                let a=m.pool.num(0)
+                let b=m.pool.num(1)
+                let bits:Vec<u64>=[a,b]
+                let x=m.pool.obj("Map",[a,bits[left/2],b,bits[left%2]])?
+                let y=m.pool.obj("Map",[a,bits[right/2],b,bits[right%2]])?
+                let active=if selected==0 {"true"} else {"false"}
+                let view=m.mergeFields([Alt {v:x,g:active.clone()}, Alt {v:y,g:neg(active)}],true)?
+                let original=if selected==0 {x} else {y}
+                assert m.same(original,view)?=="true"
+            }
+        }
+    }
+}
+
+test "extensional set views retain the same members under a shared selector" {
+    verify.property(seed: 7741, trials: 256) { mut trial =>
+        let a=trial.draw<u64>()%7
+        let b=trial.draw<u64>()%7
+        let c=trial.draw<u64>()%7
+        let p=trial.draw<u64>()%2==0
+        let m=initEncoder()
+        let x=m.pool.put("Str","$a",[])
+        let y=m.pool.put("Str","$b",[])
+        let z=m.pool.put("Str","$c",[])
+        let s=m.pool.set([x,y])
+        let t=m.pool.set([y,z])
+        let g=if p {"true"} else {"false"}
+        try {
+            let view=m.mergeFields([Alt {v:s,g:g.clone()},Alt {v:t,g:neg(g)}],true)?
+            m.same(view,if p {s} else {t})?=="true"
+        } catch {Problem {..}=>false}
+    }
+}
+
+test "unused recursive placeholders cannot disable a finite plan" {
+    let p=Pool {}
+    let zero=p.num(0)
+    let range=p.put("INT_RANGE","",[zero,zero])
+    let graph=p.put("FUN_SET","",[range,range])
+    let placeholder=p.put("Recur","placeholder",[])
+    let t=Task {nodes:p.cells,vars:[],init:graph,step:zero,prop:zero,bound:1,temporal:false}
+    assert eligiblePlan(t)
+    t.prop=placeholder
+    assert !eligiblePlan(t)
+}

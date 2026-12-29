@@ -2,6 +2,7 @@ namespace ridge
 @derive(Eq) struct Alt { v:u64, g:str="true" }
 struct Row { args:Vec<u64> = [], g:str="true" }
 struct Encoder {
+    plan:Plan=Plan {},
     tables:Vec<RecTable> = [], choices:Map<u64,str> = Map.new<u64,str>(),
     searching:bool=false,families:bool=false,level:u64=0,encoding:str="auto",
     caching:bool=false,cached:Map<str,Vec<Alt>>=Map.new<str,Vec<Alt>>(),dependencies:Map<u64,Vec<str>>=Map.new<u64,Vec<str>>(),

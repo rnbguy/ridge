@@ -137,7 +137,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
             }
             if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="FUN_SET" {
                 let set=t.nodes[xs[1]].clone()
-                if t.nodes[set.xs[1]].op=="INT_RANGE" && t.vars.len()>2 {
+                if t.nodes[set.xs[1]].op=="INT_RANGE" && (t.vars.len()>2 || m.plan.mode!="default") {
                     let keys=m.values(t,set.xs[0],prev,env)?
                     let bounds=m.values(t,set.xs[1],prev,env)?
                     if keys.len()!=1 || bounds.len()!=1 || keys[0].g!="true" || bounds[0].g!="true" {fail Problem {why:"Dynamic range"}}

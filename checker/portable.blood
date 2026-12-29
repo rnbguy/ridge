@@ -1,5 +1,5 @@
 namespace ridge
-struct Report { initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+struct Report { plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     let probe=o.prop=="" || (o.cmd=="check" && !t.lowerBound().is_none())
     for n in t.nodes {
@@ -45,6 +45,10 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     m.pinOnly=o.prop=="" && needsIndexing
     m.symbolic=supportsTerms(t)
     m.packed= !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && factored(t)
+    if o.representation!="default" && eligiblePlan(t) && compact.is_none() && !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && o.pathFile=="" && o.maxErrors==1 && t.view.is_empty() {
+        m.plan=Plan {mode:o.representation.clone(),observed:t.observations()}
+        m.packed=true
+    }
     let cfg=Z3.config()
     let ctx=Z3.new_context(cfg)
     Z3.free_config(cfg)
@@ -100,7 +104,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             if m.witnessOnly {fail Problem {why:"Inconclusive: sampled domains exhausted"}}
             if !all.is_empty() {break}
             if probe {fail Problem {why:"No path in preliminary search"}}
-            if d==0 {return Report {initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count}}
+            if d==0 {return Report {initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             if o.skipDeadlock && !t.temporal && !o.outputTraces {break}
             fail Problem {why:"Empty frontier at $d"}
         }
@@ -126,7 +130,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         }
         if o.atDepth && d<t.bound {continue}
         let blocks=Vec.new<str>()
-        let tactic=if !m.packed {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
+        let tactic=if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
         let bad=if o.postOnly && d==0 {"(assert false)"} else {f.bad.clone()}
         if compact is .Some(program) && o.pathFile=="" {
             let interval=t.intervalBad(d,program) ?? ""
@@ -161,9 +165,9 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
                 trace=trace.replace("\"vars\":$all","\"params\":$params,\"vars\":$names")
             }
             latest=d
-            if o.maxErrors==1 {return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count}}
+            if o.maxErrors==1 {return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             all.push(trace)
-            if all.len()>=o.maxErrors {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count}}
+            if all.len()>=o.maxErrors {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             let block=blockView(ctx,names)?
             blocks.push(block.clone())
             s=query(ctx,"$block\n(check-sat)")?
@@ -176,12 +180,12 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
             if dead.trim()=="sat" {
                 let trace=m.traceWithModel(t,d,query(ctx,f.read)?,ctx)?.replace("\"description\":\"Ridge Blood\"","\"description\":\"Deadlock\",\"varTypes\":$types")
-                return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count}
+                return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
             }
             if dead.trim()!="unsat" {fail Problem {why:dead}}
             let _=query(ctx,"(pop 1)")?
         }
-        if m.packed && d<t.bound && t.vars.len()<=4 && d>0 {
+        if m.plan.mode=="default" && m.packed && d<t.bound && t.vars.len()<=4 && d>0 {
             for name in t.vars {
                 let opts=m.states[d].get(name)?
                 if opts.len()==1 && opts[0].g=="true" {
@@ -203,10 +207,10 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         }
     }
 
-    if !all.is_empty() {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count}}
+    if !all.is_empty() {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
 
     if m.witnessOnly {fail Problem {why:"Inconclusive: incomplete search of generated values"}}
-    Report {inductive:m.certificate,bytes,depth:t.bound,example,trace:"",cells:m.pool.cells.len(),guards:m.count}
+    Report {inductive:m.certificate,bytes,depth:t.bound,example,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
 }
 @derive(std.Json)
 struct Request { xml:str, source:str, extra:str, args:Vec<str> }

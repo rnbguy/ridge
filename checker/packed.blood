@@ -117,14 +117,24 @@ fn Encoder.mergeFields(mut m:Encoder,options:Vec<Alt>,exhaustive:bool)->u64 fail
     m.pack("Choice",options)
 }
 fn Encoder.factor(mut m:Encoder,t:Task,d:u64) fails {Problem,NotFound} {
+    let active=Vec.new<str>()
     for name in t.vars {
         let vals=m.states[d].get(name)?
         if vals.is_empty() {continue}
         let op=m.pool.cells[vals[0].v].op.clone()
         if op=="Map" || op=="Set" || op=="Family" {
+            if !m.selectView(name,vals,op) {continue}
+            if m.plan.mode!="default" {
+                active.push(name.clone())
+                m.plan.merges+=1
+            }
             let v=m.mergeFields(vals,true)?
             m.states[d].insert(name.clone(),[Alt {v}])
         }
+    }
+    if m.plan.mode!="default" {
+        if d>0 {for name in t.vars {if active.contains(name)!=m.plan.previous.contains(name) {m.plan.switches+=1}}}
+        m.plan.previous=move active
     }
 }
 // Equality depends on the selected members, not their arena addresses.
