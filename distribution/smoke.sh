@@ -8,7 +8,7 @@ cleanup() {
   if [[ -n "$pid" ]]; then kill -- "-$pid" 2>/dev/null || true; wait "$pid" || true; pid=; fi
 }
 trap 'cleanup; rm -rf -- "$tmp"' EXIT
-cp runs/ridge examples/NatCounter.tla corpus/OneStep.tla corpus/GuardedFold.tla evidence/ship/Indexed{Identity,Mismatch}.tla "$tmp/"
+cp runs/ridge examples/NatCounter.tla corpus/Scope{Leaf,Middle,Root}.tla corpus/OneStep.tla corpus/GuardedFold.tla evidence/ship/Indexed{Identity,Mismatch}.tla "$tmp/"
 cd "$tmp"
 # A corrupt embedded archive must not create a runnable cache entry.
 cp ridge broken
@@ -58,4 +58,10 @@ if command -v grpcurl >/dev/null; then
   grpcurl -plaintext -import-path "$root/tools/reference/shai/src/main/protobuf" -proto cmdExecutor.proto -d '{}' 127.0.0.1:19822 shai.cmdExecutor.CmdExecutor/ping
   cleanup
 fi
+status=0
+"${run[@]}" check --inv=BeforeFive --length=3 --out-dir=scope ScopeRoot.tla || status=$?
+test "$status" = 12 && test -s scope/violation.itf.json || exit 1
+status=0
+"${run[@]}" check --inv=PrivateTest ScopeRoot.tla || status=$?
+test "$status" = 255
 echo PASS

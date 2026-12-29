@@ -14,17 +14,23 @@ fn Tree.signatureLine(t:Tree,k:u64)->str fails {NotFound} {
 fn Tree.line(t:Tree,k:u64)->str {
     t.value(t.child(t.child(k,"location"),"line"),"begin")
 }
+// Resolve CLI names in the root module's exported symbol table. SANY's
+// context also contains private dependencies and pre-substitution bodies.
 fn Tree.defn(t:Tree,name:str)->u64 fails { Problem, NotFound } {
-    let candidate:u64=0
+    let candidate=0u64
+    let root=t.value(1,"RootModule")
     for uid in t.refs.keys_view() {
-        let k=t.refs.get(uid)?
-        if t.nodes[k].tag=="UserDefinedOpKind" && t.value(k,"uniquename")==name {
-            if t.value(t.child(k,"location"),"filename")==t.value(1,"RootModule") { return k }
-            if candidate!=0 { fail Problem { why: "Ambiguous definition $name" } }
+        let module=t.refs.get(uid)?
+        if t.nodes[module].tag!="ModuleNode" || t.value(module,"uniquename")!=root {continue}
+        for ref in t.nodes[module].kids {
+            if t.nodes[ref].tag!="UserDefinedOpKindRef" {continue}
+            let k=t.refs.get(t.value(ref,"UID"))?
+            if t.value(k,"uniquename")!=name {continue}
+            if candidate!=0 && candidate!=k {fail Problem {why:"Ambiguous definition $name"}}
             candidate=k
         }
     }
-    if candidate==0 { fail Problem { why: "Unknown operator $name" } }
+    if candidate==0 {fail Problem {why:"Unknown operator $name"}}
     candidate
 }
 fn code(name:str)->str {
