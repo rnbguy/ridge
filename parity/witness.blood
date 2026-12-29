@@ -17,7 +17,9 @@ fn validateTrace(root:str,c:ReplayCase,source:str)->bool needs {std.sys.Process,
     let temporal=c.temporal
     std.sys.write_text("$dir/Replay.tla",source)?
     let cfg=if temporal {"SPECIFICATION ReplaySpec\nPROPERTY $prop\n"} else {"INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"}
+    for line in source.lines() {if line.starts_with("\\* CONSTANT ") {cfg.push("${line[3..]}\n")}}
     std.sys.write_text("$dir/Replay.cfg",cfg)?
+    let valid=true
     for engine in ["tlc","stla"] {
         let args:Vec<str> = []
         if engine=="tlc" {
@@ -30,10 +32,10 @@ fn validateTrace(root:str,c:ReplayCase,source:str)->bool needs {std.sys.Process,
         } else {
             check.status==(.Code {code:12}) && check.stdout.contains("Invariant Witness is violated")
         }
-        if !found {return false}
+        if !found {valid=false;continue}
         std.sys.Stdio.write_out("${c.model}\t$prop\t${c.depth}\t${c.kind}\t$engine\tvalidated\n")?
     }
-    true
+    valid
 }
 
 priv fn witness(root:str,bin:str,base:str,depth:u64,model:str,prop:str,temporal:bool,deterministic:bool) -> bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {

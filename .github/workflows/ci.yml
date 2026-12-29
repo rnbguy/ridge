@@ -39,6 +39,9 @@ jobs:
           distribution/smoke.sh
           distribution/parallel.sh "$PWD/runs/ridge"
           distribution/guarded-matrix.sh
+          (cd parity && blood build --frozen --release -o "$ROOT/runs/parity")
+          runs/parity semantic "$ROOT" "$RIDGE_BIN" "$ROOT/runs/semantic"
+          runs/parity graphs "$RIDGE_BIN" "$ROOT/runs/graph-smoke" 0 128 >runs/graph-smoke.tsv
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
       - name: Install locked web dependencies

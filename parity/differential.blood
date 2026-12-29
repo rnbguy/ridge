@@ -2,25 +2,28 @@ namespace parity
 
 // Each tool sees the same TLA+ source. Only Ridge's exact mode is required
 // to detect mixed-frontier deadlocks. Report all disagreements verbatim.
-fn differential(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
     if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
-    for entry in ["BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad"] {
+    for entry in ["BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite"] {
         let p=entry.split(" ")
         let model=p[0].clone()
         let prop=p[1].clone()
         let want=p[2].clone()
+        let init=if p.len()==4 {p[3].clone()} else {"Init"}
+        let label=if p.len()==4 {"$model-$init"} else {model.clone()}
         let temporal=want=="live" || want=="lasso"
         let depth=if model=="FiniteGraphs" {"1"} else {"4"}
         for tool in ["ridge","apalache","tlc","stla"] {
-            let dir="$base/$model-$prop/$tool"
+            if local && tool!="ridge" {continue}
+            let dir="$base/$label-$prop/$tool"
             std.sys.Fs.make_dir_all(dir)?
             std.sys.write_text("$dir/$model.tla",std.sys.Fs.read_text("$root/corpus/$model.tla")?)?
             let args:Vec<str>=[]
             if tool=="tlc" || tool=="stla" {
                 let setting=if temporal {"PROPERTY"} else {"INVARIANT"}
-                std.sys.write_text("$dir/$model.cfg","INIT Init\nNEXT Next\n$setting $prop\n")?
+                std.sys.write_text("$dir/$model.cfg","INIT $init\nNEXT Next\n$setting $prop\n")?
                 args=if tool=="tlc" {["$root/tools/jre/bin/java","-Xmx1200m","-XX:ActiveProcessorCount=2","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"]} else {["$root/tools/stla/stla","tlc"]}
                 args.push("-workers");args.push("1")
                 if want!="sink" {args.push("-deadlock")}
@@ -28,6 +31,7 @@ fn differential(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs
             } else {
                 args.push(if tool=="ridge" {bin.clone()} else {"$root/tools/apalache/bin/apalache-mc"})
                 args.push("check")
+                args.push("--init=$init")
                 if tool=="ridge" && want=="sink" {args.push("--exact-deadlock")}
                 if want!="sink" {args.push("--no-deadlock")}
                 args.push("--length=$depth")
@@ -50,7 +54,7 @@ fn differential(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs
                 }
             }
             if tool=="ridge" && want!=result {errors+=1}
-            std.sys.Stdio.write_out("$model\t$prop\t$tool\t$status\t$result\t$want\n")?
+            std.sys.Stdio.write_out("$label\t$prop\t$tool\t$status\t$result\t$want\n")?
         }
     }
     if errors==0 {0} else {1}

@@ -50,6 +50,18 @@ fn tlaValue(c:std.json.Cursor)->str fails {std.json.Bad,std.Malformed,Problem} {
     }
     "[${std.text.join(parts,",")}]"
 }
+priv fn replayLiteral(p:Pool,k:u64)->str fails {Problem} {
+    let c=p.cells[k].clone()
+    if c.op=="TRUE" || c.op=="FALSE" {return c.op.clone()}
+    if c.op=="Str" {return std.json.encode(c.text)}
+    if c.op=="Int" {return "(${c.text})"}
+    let args=Vec.new<str>()
+    for x in c.xs {args.push(replayLiteral(p,x)?)}
+    if c.op=="INT_RANGE" {return "(${args[0]}..${args[1]})"}
+    if c.op=="SET_ENUM" {return "{${std.text.join(args,",")}}"}
+    if c.op=="TUPLE" {return "<<${std.text.join(args,",")}>>"}
+    fail Problem {why:"Unsupported replay constant: ${c.op}"}
+}
 // Emit a constrained TLC model. Only arrival at the recorded final violation
 // causes Witness to fail. All intermediate states must satisfy the invariant.
 fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std.Malformed,std.sys.IoError,Problem,NotFound} {
@@ -63,6 +75,38 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
     }
     let states=doc.field("states")?
     let source="---- MODULE Replay ----\nEXTENDS $name, Integers, TLC\nVARIABLE replayIndex\n"
+    let initial=o.init.clone()
+    if o.cinit!="" {
+        initial="(${o.cinit} /\\ $initial)"
+        if doc.get_field("params")? is .Some(list) {
+            let params=list
+            let first=doc.field("states")?.index(0)?
+            while params.next_elem()? is .Some(entry) {
+                let key=entry.as_str()?
+                let value=tlaValue(first.field(key)?)?
+                source.push("ReplayValue$key == $value\n\\* CONSTANT $key <- ReplayValue$key\n")
+            }
+        } else {
+            let p=Pool {}
+            let bindings=Map.new<u64,u64>()
+            tree.bindConstants(tree.first(tree.child(tree.defn(o.cinit)?,"body")),mut p,mut bindings)?
+            for k in bindings.keys_view() {
+                let key=tree.value(k,"uniquename")
+                let value=replayLiteral(p,bindings.get(k)?)?
+                source.push("ReplayValue$key == $value\n\\* CONSTANT $key <- ReplayValue$key\n")
+            }
+        }
+    }
+    let deadlock=false
+    if doc.get_field("#meta")? is .Some(meta) {
+        if meta.get_field("description")? is .Some(desc) {deadlock=desc.as_str()?=="Deadlock"}
+    }
+    let history=Vec.new<str>()
+    let traceProp=false
+    if !o.temporal && !deadlock && o.prop!="" && !o.prop.contains(",") {
+        traceProp=tree.value(tree.defn(o.prop)?,"arity")=="1"
+    }
+    if o.temporal {source.push("VARIABLE replayPhase\n")}
     let edges=Vec.new<str>()
     let projections=Vec.new<str>()
     let index:u64=0
@@ -70,37 +114,79 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
         let .Some(state)=states.next_elem()? else {break}
         let suffix=if index==0 {""} else {"'"}
         let row="replayIndex$suffix = $index"
+        if o.temporal && index==0 {row.push(" /\\ replayPhase = FALSE")}
         let projection=Vec.new<str>()
+        let fields=Vec.new<str>()
         for v in vars {
             let value=tlaValue(state.field(v)?)?
             projection.push(value.clone())
+            if traceProp {fields.push("$v |-> $value")}
             row.push(" /\\ $v$suffix = $value")
         }
+        if traceProp {history.push("[${std.text.join(fields,",")}]")}
         projections.push(std.json.encode(projection))
-        if index==0 {source.push("ReplayInit == $row /\\ ${o.init}\n")}
+        if index==0 {source.push("ReplayInit == $row /\\ $initial\n")}
         else {edges.push("  \\/ (replayIndex = ${index-1} /\\ $row)")}
         index+=1
     }
     if index==0 {fail Problem {why:"Empty trace"}}
     if o.temporal {
         if index<2 {fail Problem {why:"Temporal replay needs a closed loop"}}
-        let back=index
-        for j in 0..index-1 {
-            if projections[j]==projections[index-1] {back=j}
-        }
-        if back==index {fail Problem {why:"Last state does not close the lasso"}}
+        let back=replayLoop(doc,projections)?
         let last=edges.len()-1
         edges[last]=edges[last].replace("replayIndex' = ${index-1} /","replayIndex' = $back /")
         vars.push("replayIndex")
+        vars.push("replayPhase")
         let tuple=std.text.join(vars,",")
         let transitions=std.text.join(edges,"\n")
-        source.push("ReplayEdge ==\n$transitions\nReplayNext == ReplayEdge /\\ ${o.step}\n")
-        source.push("ReplayVars == <<$tuple>>\nReplaySpec == ReplayInit /\\ [][ReplayNext]_ReplayVars /\\ WF_ReplayVars(ReplayNext)\n====\n")
+        source.push("ReplayEdge ==\n$transitions\nReplayNext == ReplayEdge /\\ replayPhase' = ~replayPhase /\\ ${o.step}\n")
+        source.push("ReplayVars == <<$tuple>>\nReplaySpec == ReplayInit /\\ [][ReplayNext]_ReplayVars /\\ []<>replayPhase /\\ []<>~replayPhase\n====\n")
         return source
     }
-    if edges.is_empty() {edges.push("  FALSE")}
-    let prop=if o.temporal {"TRUE"} else {std.text.join(o.prop.split(",")," /\\ ")}
-    let end=if o.temporal {"TRUE"} else {"~($prop)"}
-    source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ($prop) /\\ ${o.step}\nWitness == ~(replayIndex = ${index-1} /\\ $end)\n====\n")
+    if edges.is_empty() {edges.push("  FALSE /\\ replayIndex' = replayIndex")}
+    let prop=std.text.join(o.prop.split(",")," /\\ ")
+    if deadlock {
+        prop="ENABLED (${o.step})"
+    } else if traceProp {
+        source.push("ReplayHistory == <<${std.text.join(history,",")}>>\n")
+        prop="$prop([i \\in 1..(replayIndex+1) |-> ReplayHistory[i]])"
+    } else if prop!="" {
+        let task=prepare(tree,o)?
+        if actionProperty(task,task.prop) {
+            if index<2 {fail Problem {why:"An action witness requires a transition"}}
+            source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ${o.step} /\\ ((replayIndex' = ${index-1}) <=> ~($prop))\nWitness == replayIndex /= ${index-1}\n====\n")
+            return source
+        }
+    }
+    if prop=="" {fail Problem {why:"Missing replay property"}}
+    source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ($prop) /\\ ${o.step}\nWitness == ~(replayIndex = ${index-1} /\\ ~($prop))\n====\n")
     source
+}
+
+// An ITF loop index disambiguates repeated states. Legacy traces may omit it.
+fn replayLoop(doc:std.json.Cursor,projections:Vec<str>)->u64 fails {std.json.Bad,Problem} {
+    if projections.len()<2 {fail Problem {why:"Temporal replay needs a closed loop"}}
+    let back=projections.len()
+    let last=projections.len()-1
+    if doc.get_field("#meta")? is .Some(meta) {
+        if meta.get_field("loopStart")? is .Some(index) {
+            let at=index.as_i64()?
+            if at<0 || at.to_u64()>=last {fail Problem {why:"Loop start outside prefix"}}
+            back=at.to_u64()
+            if projections[back]!=projections[last] {fail Problem {why:"Recorded loop does not close"}}
+            return back
+        }
+    }
+    for j in 0..last {
+        if projections[j]==projections[last] {back=j}
+    }
+    if back==projections.len() {fail Problem {why:"Last state does not close the lasso"}}
+    back
+}
+test "replay observes an explicit loop start and rejects a different closing state" {
+    let source=std.json.Cursor.new("{\"#meta\":{\"loopStart\":0}}")
+    assert replayLoop(source,["a","b","a","a"])?==0
+    assert replayLoop(std.json.Cursor.new("{}"),["a","b","a","a"])?==2
+    let bad=try {let _=replayLoop(source,["b","a","a"])?;false} catch {Problem {..}=>true,_=>?}
+    assert bad
 }
