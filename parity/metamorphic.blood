@@ -1,0 +1,86 @@
+namespace parity
+
+// The unique execution alternates 0,1. Validate values and the first bad
+// frame independently of the checker's property classification or replay.
+fn alternating(raw:str,depth:u64,looped:bool)->bool fails {std.json.Bad} {
+    let doc=std.json.Cursor.new(raw)
+    let states=doc.field("states")?
+    let count=0u64
+    while states.next_elem()? is .Some(state) {
+        if state.field("x")?.field("#bigint")?.as_str()?!="${count%2}" {return false}
+        if state.field("#meta")?.field("index")?.as_i64()?!=(count.to_i64()) {return false}
+        count+=1
+    }
+    if count!=depth+1 {return false}
+    if looped {return depth==2 && doc.field("#meta")?.field("loopStart")?.as_i64()?==0}
+    true
+}
+
+struct Trial { args:Vec<str>,code:u8=12,depth:u64=0,file:str="Obligations.tla",looped:bool=false,names:u64=0 }
+fn metamorphic(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let cases=Vec.new<Trial>()
+    for d in 0..4 {
+        for p in ["Safe","Initial","Range","BrokenEdge"] {
+            let at=if p=="Initial" {0u64} else if p=="Range" {4u64} else {1u64}
+            for names in [p.clone(),"$p,Act","Act,$p"] {
+                cases.push(Trial {args:["--length=$d","--inv=$names"],code:if d<at {0u8} else {12u8},depth:if d<at {d} else {at}})
+            }
+        }
+        for p in ["Never","FalseAct"] {
+            cases.push(Trial {file:"SequenceLevel.tla",args:["--relational","--length=$d","--inv=$p"],code:if d==0 {0u8} else {12u8},depth:if d==0 {0u64} else {1u64}})
+        }
+    }
+    for flag in ["--relational","--ridge-engine=arena","--ridge-engine=scalar","--smt-encoding=arrays","--smt-encoding=funArrays"] {
+        cases.push(Trial {args:[flag.clone(),"--inv=Safe,Act","--length=1"],depth:1})
+    }
+    cases.push(Trial {args:["--inv=Safe,Initial","--length=2"]})
+    cases.push(Trial {args:["--config=mixed.cfg","--length=1"],depth:1})
+    cases.push(Trial {args:["--config-file=live.json","--inv=Range"],depth:2,looped:true})
+    cases.push(Trial {args:["--config-file=safe.json","--temporal=Returns"],depth:1})
+    cases.push(Trial {args:["--temporal=Live","--inv=Range"],depth:2,looped:true})
+    cases.push(Trial {args:["--inv=Range","--temporal=Returns,Live"],depth:2,looped:true})
+    cases.push(Trial {args:["--inv=Range,Act","--temporal=Returns","--length=3"],depth:3,code:0,names:3})
+    cases.push(Trial {file:"typing/UnusedError.tla",args:["--inv=Range"],code:120})
+    cases.push(Trial {file:"typed.json",args:["--inv=Act,Safe","--length=1"],depth:1})
+    let failures=0u64
+    for i in 0..cases.len() {
+        let c=cases[i].clone()
+        let dir="$base/$i"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/live.json","{\"checker\":{\"temporal\":[\"Live\"],\"length\":4}}")?
+        std.sys.write_text("$dir/safe.json","{\"checker\":{\"inv\":[\"Safe\"],\"length\":4}}")?
+        std.sys.write_text("$dir/mixed.cfg","INIT Init\nNEXT Next\nINVARIANTS Safe Act\n")?
+        let file="$root/corpus/${c.file}"
+        if c.file=="typed.json" {
+            let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json","$root/corpus/Obligations.tla"],"export")?
+            if emitted.status!=(.Code {code:0}) {return 2}
+            file=c.file.clone()
+        }
+        let args:Vec<str>=[bin.clone(),"check","--no-deadlock","--ridge-result"]
+        for a in c.args {args.push(a.clone())}
+        args.push(file)
+        let r=child(dir,args,"check")?
+        let path="$dir/_ridge-out"
+        let valid=r.status==(.Code {code:c.code}) && std.sys.Fs.exists("$path/result.json")?
+        if valid {
+            let result=std.json.Cursor.new(std.sys.Fs.read_text("$path/result.json")?)
+            let verdict=result.field("verdict")?.as_str()?
+            if c.code==120 {valid=verdict=="ill-typed"}
+            else {
+                valid=result.field("reached")?.as_i64()?==c.depth.to_i64() && (if c.code==12 {verdict=="violation"} else {verdict=="bounded" || verdict=="no-lasso"})
+                if valid && c.names>0 {
+                    let rows=result.field("obligations")?
+                    let count=0u64
+                    while !rows.next_elem()?.is_none() {count+=1}
+                    valid=count==c.names
+                }
+            }
+            if c.code==12 && c.file!="SequenceLevel.tla" && valid {valid=alternating(std.sys.Fs.read_text("$path/violation.itf.json")?,c.depth,c.looped)?}
+        }
+        if !valid {failures+=1}
+        std.sys.Stdio.write_out("$i\t${c.file}\t${std.text.join(c.args," ")}\t$valid\n")?
+    }
+    std.sys.Stdio.eprintln("$failures of ${cases.len()} metamorphic checks failed")
+    if failures==0 {0} else {1}
+}

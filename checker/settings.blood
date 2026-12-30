@@ -50,7 +50,6 @@ fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,
         if key=="no-deadlock" && o.cli.contains("--exact-deadlock") {continue}
         let value=field.value
         if key=="inv" || key=="temporal" {
-            if o.cli.contains("--inv") || o.cli.contains("--temporal") {continue}
             let names=Vec.new<str>()
             let items=value
             while items.next_elem()? is .Some(item) {
@@ -59,7 +58,6 @@ fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,
                 names.push(name.clone())
             }
             if key=="inv" {o.prop=std.text.join(names,",")}
-            else if names.len()>1 {fail Problem {why:"Configuration error: expected one temporal property"}}
             else {o.live=std.text.join(names,",")}
         } else if key=="length" || key=="timeout-smt" {
             let count=value.as_i64()?

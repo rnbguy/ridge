@@ -2,6 +2,15 @@
 
 Start with [setup](SETUP.md). For a checker fix, reduce the failure to a small typed TLA+ module. Include the command, expected result and actual result. Remove private specifications and paths before posting.
 
+## Test first
+
+1. Reproduce the failure on the existing binary. Write the smallest failing Blood test and a nearby positive control before editing the checker.
+2. For stateful changes, specify the behavior in a small TLA+ model. Check it with TLC, Apalache and sTLA+ wherever supported. Include a deliberately wrong variant that the oracle must reject.
+3. Drive the packaged executable from reachable model states. Check the first failing frame, trace values, loop and property identity when applicable. Vary equivalent inputs such as order, encoding or configuration source.
+4. Implement the general rule in Blood. Repeat the same tests and keep the regression in CI. Record unsupported cases, scope differences and timeouts separately. Investigate disagreements using the language semantics and independent controls.
+
+See the [property scheduling example](research/obligations.md) for executable commands.
+
 ## Local checks
 
 ```sh

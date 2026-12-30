@@ -1,5 +1,5 @@
 namespace ridge
-struct Report { engine:str="unknown",deadlock:bool=false, plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+struct Report { outcomes:Vec<Outcome>=[],engine:str="unknown",deadlock:bool=false, plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     if o.relational {return search(t,tree,o,source,types,web,false)?}
     if o.force=="auto" && t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
@@ -275,10 +275,16 @@ fn webRun(input:[u8])->str needs { Z3 } fails {Problem,NotFound,std.Malformed,xm
     validateParallel(opts,true)?
     let tree=parse(req.xml)?
     validateModule(tree)?
-    let t=prepare(tree,opts)?
-    let types=checkTypes(t,tree,req.source,req.extra)?
+    if opts.cmd=="check" {checkDeclarations(tree,req.source,req.extra)?}
+    let jobs=prepareChecks(tree,opts.requests()?,req.source,req.extra,false)?
+    let types=jobs[0].types.clone()
     if opts.cmd=="typecheck" {return "Types: $types"}
-    let report=solve(t,tree,opts,req.source,types,true)?
+    let results=Results {}
+    for job in jobs {
+        results.add(job,solve(job.task,tree,job.options,req.source,job.types,true)?)
+    }
+    let report=results.finish()?
+    opts=jobs[results.selected].options.clone()
     let claim=report.summary(opts)
     if report.verdict(opts)==.EmptyInit {return "Inconclusive: no initial states satisfy Init."}
     if report.trace!="" {return report.trace.clone()}

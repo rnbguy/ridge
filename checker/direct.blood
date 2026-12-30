@@ -159,7 +159,11 @@ fn Task.domainGuard(t:Task,v:str,id:u64,d:u64,fuel:u64)->str fails {Unsupported}
     fail Unsupported {why:"Not an integer domain"}
 }
 
-fn direct(t:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
+fn direct(input:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
+    // Membership simplification may remove the final prime.
+    let action=level(input)==.Action
+    let t=input.clone()
+    if sized {t.prepareSized(sorts)?}
     if !sized && sorts.contains("Seq(Int)") {
         for node in t.nodes {
             if node.op=="EQ" || node.op=="NE" {
@@ -198,7 +202,7 @@ fn direct(t:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
     }
     for d in 0..=t.bound {
         let rel=validLengths(t.vars,sorts,d+1,t.smt(t.step,d,180)?)
-        let prop=if t.temporal {"(= ridge_loop_$d (- 1))"} else if actionProperty(t,t.prop) {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
+        let prop=if t.temporal {"(= ridge_loop_$d (- 1))"} else if action {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
         let names=Vec.new<str>()
         for j in 0..t.vars.len() {
             let v=t.vars[j].clone()

@@ -222,18 +222,18 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     validateParallel(o,false)?
     if o.relational && (o.cmd!="check" || o.pathFile!="" || o.cvc || o.portfolio || o.force=="packed") {fail Problem {why:"Unsupported relational search mode"}}
     if o.force!="auto" && (o.cvc || o.portfolio || o.representation!="default" || o.cmd!="check") {fail Problem {why:"Incompatible forced engine options"}}
-    if o.prop=="" && o.live!="" && o.config=="" {o.prop=o.live.clone();o.live="";o.temporal=true}
     if o.pathFile!="" {
         if !o.atDepth || !o.outputTraces || o.cvc || o.cmd!="check" {fail Problem {why:"Invalid exploration mode"}}
         o.prefix=std.json.decode<Prefix>(std.sys.Fs.read_text(o.pathFile)?)?
     }
     if o.foreignTuning && !o.cvc {std.sys.Stdio.eprintln("Backend-specific option ignored on Z3")}
     if o.file.ends_with(".json") && o.cmd=="check" {
-        if o.config!="" || o.view!="" || o.output!="" || o.temporal {fail Problem {why:"Unsupported JSON check options"}}
-        let (task,types)=importIR(std.sys.Fs.read_text(o.file)?,o)?
+        if o.config!="" || o.view!="" || o.output!="" {fail Problem {why:"Unsupported JSON check options"}}
+        let json=std.sys.Fs.read_text(o.file)?
         let tree=Tree {nodes:[Node {tag:""},Node {tag:"modules"}],refs:Map.new<str,u64>()}
         if o.profile {o.parsedNs=std.sys.Clock.now();o.loweredNs=o.parsedNs;o.typedNs=o.parsedNs}
-        return execute(task,tree,o,"",types,"")?
+        let jobs=prepareChecks(tree,o.requests()?,json,"",true)?
+        return execute(jobs,tree,"")?
     }
     let cmd=std.sys.command("stla")
     std.sys.arg(mut cmd,if o.cmd=="fmt" { "fmt" } else { "xml" })
@@ -281,7 +281,24 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
         if o.output!="" {emitSource(o,tree)?} else {std.sys.Stdio.write_out(output.stdout)?}
         return 0
     }
-    if o.cmd=="replay" { std.sys.Stdio.write_out(replay(tree,o)?)?;return 0 }
+    let request=o.requests()?
+    if o.cmd=="replay" {
+        let selected=0u64
+        if request.len()>1 {
+            let raw=std.sys.Fs.read_text(o.trace)?
+            let meta=std.json.Cursor.new(raw).field("#meta")?
+            let name=meta.field("ridgeProperty")?.as_str()?
+            let temporal=meta.field("ridgeLevel")?.as_str()?=="temporal"
+            selected=request.len()
+            for j in 0..request.len() {
+                if request[j].prop==name && request[j].temporal==temporal {selected=j;break}
+            }
+            if selected==request.len() {fail Problem {why:"Input error: witness property not requested"}}
+        }
+        std.sys.Stdio.write_out(replay(tree,request[selected])?)?
+        return 0
+    }
+    o=request[0].clone()
     if o.debug {std.sys.Stdio.eprintln("Lowering module")}
     if o.profile {o.parsedNs=std.sys.Clock.now()}
     let t=prepare(tree,o)?
@@ -300,7 +317,12 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     let signatures=Map.new<str,str>()
     if o.debug {std.sys.Stdio.eprintln("Inferring types for ${t.nodes.len()} nodes")}
     if o.profile {o.loweredNs=std.sys.Clock.now()}
-    let types=try {inferModule(t,tree,source,extra,mut signatures)?} catch {
+    let types=try {
+        if o.cmd=="check" || o.cmd=="simulate" || o.cmd=="transpile" {
+            checkDeclarations(tree,source,extra)?
+        }
+        inferModule(t,tree,source,extra,mut signatures)?
+    } catch {
         Problem {why}=>{
             std.sys.Stdio.eprintln("Ridge: $why")
             recordFailure(o,"ill-typed",why)?
@@ -324,13 +346,20 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     }
     if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
     if o.profile {o.typedNs=std.sys.Clock.now()}
-    try {execute(t,tree,o,source,types,extra)?} catch {
+    let jobs=Vec.new<Obligation>()
+    jobs.push(Obligation {options:o.clone(),task:t.clone(),types,kind:level(t)})
+    if request.len()>1 {
+        for job in prepareChecks(tree,request.slice(1,request.len()).clone(),source,extra,false)? {jobs.push(job.clone())}
+    }
+    try {execute(jobs,tree,source)?} catch {
         Problem {why}=>{recordFailure(o,failureKind(why).label(),why)?;fail Problem {why}},
         _=>?
     }
 }
-priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Clock,std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
-    let o=input.clone()
+priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Clock,std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
+    let o=jobs[0].options.clone()
+    let t=jobs[0].task.clone()
+    let types=jobs[0].types.clone()
     if o.runDir!="" || o.intermediate {
         std.sys.Fs.make_dir_all(o.dir)?
         let log="${o.dir}/run.txt"
@@ -378,15 +407,22 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
         std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths through depth ${o.bound}. No violation observed.\n")?
         return 0
     }
-    let report=if o.portfolio {portfolio(t,tree,o,source,types)?} else if o.cvc {cvcSolve(t,tree,o,source,types)?} else {solve(t,tree,o,source,types,false)?}
-    if report.inductive {std.sys.Stdio.write_out("Inductive map bound established. Checked one reachable path through the bound.\n")?}
-    if !report.initialEmpty && report.trace=="" && o.live!="" {
-        o.prop=o.live.clone()
-        o.temporal=true
-        let live=prepare(tree,o)?
-        let liveTypes=checkTypes(live,tree,source,extra)?
-        report=solve(live,tree,o,source,liveTypes,false)?
+    let results=Results {}
+    for job in jobs {
+        let q=job.options.clone()
+        let r=if q.portfolio {portfolio(job.task,tree,q,source,job.types)?}
+            else if q.cvc {cvcSolve(job.task,tree,q,source,job.types)?}
+            else {solve(job.task,tree,q,source,job.types,false)?}
+        results.add(job,r)
     }
+    let report=results.finish()?
+    o=jobs[results.selected].options.clone()
+    if jobs.len()>1 {
+        for row in report.outcomes {
+            std.sys.Stdio.write_out("${row.property} (${row.level}) ${row.verdict} at ${row.reached}\n")?
+        }
+    }
+    if report.inductive {std.sys.Stdio.write_out("Inductive map bound established. Checked one reachable path through the bound.\n")?}
     std.sys.Stdio.write_out("Depth ${report.depth} · ${report.cells} cells · ${report.guards} guards\n")?
     if o.profile {
         let endNs=std.sys.Clock.now()
@@ -514,8 +550,8 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             "--output"=>o.output=v,
             "--trace"=>o.trace=v,
             "--next"=>{o.step=v;o.explicitNext=true},
-            "--inv"=>{if o.prop!="" {fail Problem {why:"Use a single property option"}};o.prop=v},
-            "--temporal"=>{if o.prop!="" {fail Problem {why:"Use a single property option"}};o.prop=v;o.temporal=true},
+            "--inv"=>{if o.prop!="" || v.trim()=="" {fail Problem {why:"Configuration error: expected one invariant list"}};o.prop=v},
+            "--temporal"=>{if o.live!="" || v.trim()=="" {fail Problem {why:"Configuration error: expected one temporal list"}};o.live=v},
             "--cinit"=>o.cinit=v,
             "--out-dir"=>o.dir=v,
             "--ridge-engine"=>{if v!="scalar" && v!="arena" && v!="packed" {fail Problem {why:"Invalid engine"}};o.force=v},
@@ -527,7 +563,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
     if o.cmd!="transpile" && o.cmd!="simulate" && o.cmd!="parse" && o.cmd!="check" && o.cmd!="typecheck" && o.cmd!="fmt" && o.cmd!="ir" && o.cmd!="highlight" && o.cmd!="replay" { fail Problem {why:"Unknown command"} }
     o
 }
-pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.Bad } {
+pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error } {
     provide { std.sys.Host } {
         provide { std.tasks.PoolTasks, Z3 } {
             let argv=std.os.args()
@@ -545,13 +581,20 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.B
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        resolve typed successor constraints including structured values\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        resolve typed successor constraints including structured values\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=A,B           check state, action or history invariants\n  --temporal=P,Q      check bounded loops alongside invariants\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }
-            try { run(arguments(argv)?)? } catch {
+            try {
+                let opts=arguments(argv)?
+                try {run(opts)?} catch {
+                    Problem {why}=>{recordFailure(opts,failureKind(why).label(),why)?;fail Problem {why}},
+                    NotFound {..}=>{recordFailure(opts,"invalid-input","Unresolved name or binding")?;fail Problem {why:"Unresolved name or binding"}},
+                    std.json.Bad {..}=>{recordFailure(opts,"invalid-input","Invalid JSON input")?;fail Problem {why:"Input error: invalid JSON"}},
+                    _=>?
+                }
+            } catch {
                 Problem {why}=>{std.sys.Stdio.eprintln("Ridge: $why");if why.starts_with("Unsupported expression:") {75} else if inputError(why) || why.starts_with("Recursive operators") || why.starts_with("Unsupported TLAPS") || why.starts_with("Operator shadows") || why.starts_with("Unknown operator ") {255} else {1}},
-                NotFound {..}=>{std.sys.Stdio.eprintln("Unresolved name or binding");1},
                 _=>?
             }
         }

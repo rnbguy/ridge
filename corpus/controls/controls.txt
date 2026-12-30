@@ -1,0 +1,17 @@
+DeepSymbol DeepSymbol Finite Next Inv=Inv Bad=Bad
+RecSymbol RecSymbol Finite Next Inv=Inv Bad=Bad
+UnrollFree UnrollFree Finite Next Inv=Inv Bad=Bad
+PolySum PolySum Finite Next Inv=Inv Bad=Bad
+IndexLogic IndexControl Start Next Inv=OK
+RelationBox BoxControl Init Next Inv=OK Bad=Disabled Live=Fair FalseLive=Unfair
+RelationBranches BranchControl Init Step Inv=OK Bad=Bad
+RelationCarrier OrderedCarrier Init Next Inv=Inv Bad=Bad
+RelationFresh OrderedFresh Init Next Inv=Inv Bad=Bad
+RelationLength OrderedLength Init Next Inv=Inv Bad=Bad
+RelationLength LengthControl Init Next Available=Available
+RelationOpen OpenControl Init FiniteStep Inv=Inv Bad=Bad
+RelationProduct OrderedProduct Init Next Inv=Inv Bad=Bad
+RelationShapes OrderedShapes Init Next Inv=Inv Bad=Bad
+RelationUniverse UniverseControl Start Step Inv=Inv Bad=Bad
+RelationWitness WitnessControl Init Step Inv=OK Bad=Bad
+RelationalSteps StepControl Init Step Inv=OK Bad=Bad InitiallyFalse=InitialBad Live=Fair Stuck=Stuck

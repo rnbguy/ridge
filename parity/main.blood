@@ -67,6 +67,9 @@ priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.
 pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
     provide {std.sys.Host} {
         let args=std.os.args()
+        if args.len()==4 && args[0]=="schedule" {return schedule(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="finite" {return finiteControls(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="metamorphic" {return metamorphic(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="engines" {return engines(args[1],args[2],args[3])?}
         if args.len()==4 && (args[0]=="cycles" || args[0]=="cycles-local") {return cycles(args[1],args[2],args[3],args[0]=="cycles")?}
         if args.len()==6 && args[0]=="audit" {return auditWitnesses(args[1],Suite {bin:args[2].clone(),base:args[3].clone(),root:args[4].clone(),limit:"120"},args[5])?}

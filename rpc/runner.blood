@@ -4,7 +4,7 @@ struct Fault { message:str }
 struct Filter { depth:u64, name:str, value:str, exclude:bool }
 @derive(std.Json)
 struct Prefix { synthetic:Vec<u64>=[], choices:Vec<u64>=[], filters:Vec<Filter>=[] }
-struct Spec { temporal:bool=false, cinit:str="", skipDeadlock:bool=false, actions:Vec<str>=[], timeout:u64=30, path:Prefix=Prefix {}, ninit:u64=1, nnext:u64=1, sources:Vec<str>=[], init:str="Init", step:str="Next", inv:Vec<str>=[], encoding:str="auto" }
+struct Spec { temporal:Vec<str>=[], cinit:str="", skipDeadlock:bool=false, actions:Vec<str>=[], timeout:u64=30, path:Prefix=Prefix {}, ninit:u64=1, nnext:u64=1, sources:Vec<str>=[], init:str="Init", step:str="Next", inv:Vec<str>=[], encoding:str="auto" }
 struct Result { status:u64, detail:str="", trace:str="", ir:str="" }
 
 fn identifier(name:str)->bool {
@@ -51,7 +51,11 @@ fn execute(spec:Spec,op:str,depth:u64,inv:str,exact:bool) -> Result needs {std.s
         if op=="check" {std.sys.arg(mut cmd,"--ridge-result")}
         for arg in ["--init=${spec.init}","--next=${spec.step}","--length=$depth","--out-dir=$dir/out"] {std.sys.arg(mut cmd,arg)}
         if spec.encoding!="auto" {std.sys.arg(mut cmd,"--smt-encoding=${spec.encoding}")}
-        if inv!="" {std.sys.arg(mut cmd,if spec.temporal {"--temporal=$inv"} else {"--inv=$inv"})}
+        if inv!="" {std.sys.arg(mut cmd,"--inv=$inv")}
+        else if op=="check" && !exact {
+            if !spec.inv.is_empty() {std.sys.arg(mut cmd,"--inv=${std.text.join(spec.inv,",")}") }
+            if !spec.temporal.is_empty() {std.sys.arg(mut cmd,"--temporal=${std.text.join(spec.temporal,",")}") }
+        }
         if spec.cinit!="" {std.sys.arg(mut cmd,"--cinit=${spec.cinit}")}
         if spec.skipDeadlock && !exact {std.sys.arg(mut cmd,"--no-deadlock")}
         if exact {
@@ -68,7 +72,7 @@ fn execute(spec:Spec,op:str,depth:u64,inv:str,exact:bool) -> Result needs {std.s
         let claim=std.json.Cursor.new(std.sys.Fs.read_text("$dir/out/result.json")?)
         let field=claim.field("verdict") ?? fail Fault {message:"Missing result scope"}
         let kind=field.as_str() ?? fail Fault {message:"Invalid result scope"}
-        let expected:Vec<str>=if code==12 {["violation","deadlock","empty-init"]} else if exact {["prefix"]} else if spec.temporal {["no-lasso"]} else {["bounded","inductive","path"]}
+        let expected:Vec<str>=if code==12 {["violation","deadlock","empty-init"]} else if exact {["prefix"]} else if !spec.temporal.is_empty() && spec.inv.is_empty() {["no-lasso"]} else {["bounded","inductive","path"]}
         if !expected.contains(kind) {fail Fault {message:"Unexpected result scope: $kind"}}
     }
     if std.sys.Fs.exists("$dir/model.json")? {result.ir=std.sys.Fs.read_text("$dir/model.json")?}

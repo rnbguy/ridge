@@ -17,7 +17,7 @@ fn chooseScalar(t:Task,tree:Tree,o:Options,source:str,types:str)->Option<Program
             }
             let sized=sorts.contains("Seq(Int)")
             if sized && (o.maxErrors>1 || o.pathFile!="") {return .None}
-            return try {if sized {typed.prepareSized(sorts)?};.Some(direct(typed,sorts,sized)?)} catch {Unsupported {..}=>.None}
+            return try {.Some(direct(typed,sorts,sized)?)} catch {Unsupported {..}=>.None}
         }
         let candidate:Option<Program>=try {.Some(direct(t,sorts,false)?)} catch {Unsupported {..}=>.None}
         if candidate is .Some(p) {return .Some(p)}

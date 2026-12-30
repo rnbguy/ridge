@@ -8,8 +8,9 @@ if [[ $(uname -s) == Darwin ]]; then asset=ridge-macos-arm64; else asset=ridge-l
 cp runs/ridge "release/$asset"
 exe="$PWD/release/$asset"
 distribution/parallel.sh "$exe"
-cp corpus/RelationLength.tla examples/NatCounter.tla "$work/"
+cp corpus/PackageOption.tla corpus/RelationLength.tla examples/NatCounter.tla "$work/"
 cd "$work"
+env -i HOME="$work" PATH=/usr/bin:/bin "$exe" check --inv=Inv --length=1 PackageOption.tla
 for solver in z3 cvc5; do
   status=0
   env -i HOME="$work" PATH=/usr/bin:/bin "$exe" check --smt-solver="$solver" --length=4 --inv=Inv --out-dir="$solver" NatCounter.tla || status=$?

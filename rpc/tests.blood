@@ -65,3 +65,12 @@ test "Shai checks temporal properties over a real loop" {
         assert detail.contains("#bigint") && detail.contains("states")
     }
 }
+
+test "Shai requests all properties and returns the earliest failure" {
+    provide {std.sys.Host} {
+        let source=sample().replace("====","Act == x' < x\nInitial == x = 0\nReach == <>(x = 0)\n====")
+        let cfg="{\"source\":{\"kind\":\"string\",\"content\":${std.json.encode(source)}},\"checker\":{\"inv\":[\"Inv\",\"Act\",\"Initial\"],\"temporal\":[\"Reach\"],\"length\":2}}"
+        let detail=try {runCommand(Call {cmd:1,cfg},false)?} catch {Fault {message}=>message,_=>?}
+        assert detail.contains("\"ridgeProperty\":\"Initial\"") && !detail.contains("\"index\":1")
+    }
+}

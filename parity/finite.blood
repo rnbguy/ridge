@@ -1,0 +1,74 @@
+namespace parity
+
+// Use executable controls for the rows that lacked an agreeing external
+// observation. Keep raw reference outcomes intact. A finite restriction
+// can refute a universal claim, but its success never certifies infinity.
+fn finiteControls(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let expected=Map.new<str,str>()
+    let agreed=Map.new<str,bool>()
+    for line in std.sys.Fs.read_text("$root/evidence/semantics/polynomial.tsv")?.trim().lines() {
+        let v=line.split("\t")
+        let key="${v[0]}/${v[1]}"
+        if v[2]=="ridge" {expected.insert(key,v[5].clone())}
+        else if v[4]==v[5] {agreed.insert(key,true)}
+    }
+    let inputs="$root/corpus"
+    let controls="$inputs/controls"
+    let seen=Map.new<str,bool>()
+    let errors=0u64
+    std.sys.Stdio.write_out("source\tproperty\tcontrol\tpredicate\texpected\tridge\ttlc\tstla\n")?
+    for entry in std.sys.Fs.read_text("$controls/controls.txt")?.trim().lines() {
+        let p=entry.split(" ")
+        if p.len()<5 {return 2}
+        let source=p[0].clone()
+        let model=p[1].clone()
+        for pair in p.slice(4,p.len()) {
+            let names=pair.split("=")
+            if names.len()!=2 {return 2}
+            let name=names[0].clone()
+            let prop=names[1].clone()
+            let key="$source/$name"
+            if seen.contains(key) || agreed.contains(key) {return 2}
+            seen.insert(key.clone(),true)
+            let want=expected.lookup(key) ?? return 2
+            let temporal=want=="live" || want=="lasso"
+            let negative=want=="lasso" || want=="bad"
+            let opt=if temporal {"--temporal=$name"} else {"--inv=$name"}
+            let directive=if temporal {"PROPERTY"} else {"INVARIANT"}
+            let dir="$base/$key"
+            std.sys.Fs.make_dir_all(dir)?
+            for item in [source.clone(),model.clone(),"OrderedLength"] {
+                let f=if std.sys.Fs.exists("$controls/$item.tla")? {"$controls/$item.tla"} else {"$inputs/$item.tla"}
+                if !std.sys.Fs.exists("$dir/$item.tla")? {std.sys.write_text("$dir/$item.tla",std.sys.Fs.read_text(f)?)?}
+            }
+            std.sys.write_text("$dir/$model.cfg","INIT ${p[2]}\nNEXT ${p[3]}\n$directive $prop\n")?
+            let args:Vec<str>=[bin.clone(),"check","--ridge-result","--no-deadlock",opt]
+            if source.starts_with("Relation") {args.push("--relational")}
+            args.push(if source=="DeepSymbol" {"--length=1"} else {"--length=4"})
+            args.push("$source.tla")
+            let r=child(dir,args,"ridge")?
+            let status=if negative {12u8} else {0u8}
+            let ridge=r.status==(.Code {code:status})
+            if ridge {
+                let res=std.json.Cursor.new(std.sys.Fs.read_text("$dir/_ridge-out/result.json")?)
+                let verdict=if negative {"violation"} else if temporal {"no-lasso"} else {"bounded"}
+                ridge=res.field("verdict")?.as_str()?==verdict && res.field("property")?.as_str()?==name
+            }
+            let row="$source\t$name\t$model\t$prop\t$want\t$ridge"
+            if !ridge {errors+=1}
+            for engine in ["tlc","stla"] {
+                let cmd:Vec<str>=if engine=="tlc" {["$root/tools/jre/bin/java","-XX:ActiveProcessorCount=2","-Xmx1200m","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"]} else {["$root/tools/stla/stla","tlc"]}
+                for arg in ["-workers","1","-deadlock",model.clone()] {cmd.push(arg.clone())}
+                let out=child(dir,cmd,engine)?
+                let code=if want=="lasso" {13u8} else {status}
+                let valid=out.status==(.Code {code}) && (if negative {out.stdout.contains("violated") && (temporal || out.stdout.contains("Invariant $prop is violated"))} else {out.stdout.contains("No error has been found") && out.stdout.contains("0 states left on queue")})
+                if !valid {errors+=1}
+                row.push("\t$valid")
+            }
+            std.sys.Stdio.write_out("$row\n")?
+        }
+    }
+    for key in expected.keys_view() {if !agreed.contains(key) && !seen.contains(key) {return 2}}
+    if errors==0 {0} else {1}
+}

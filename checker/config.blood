@@ -64,6 +64,7 @@ fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
     let constants=false
     let spec=""
     let inv=Vec.new<str>()
+    let live=Vec.new<str>()
     for line in src.lines() {
         let text=line.split("\\*")[0].trim().clone()
         if text=="" {continue}
@@ -77,7 +78,7 @@ fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
             if value!="" {o.configValues.push(value.clone())}
             continue
         }
-        let keys:Vec<str>=["INIT","NEXT","SPECIFICATION","INVARIANT","INVARIANTS","PROPERTY","CHECK_DEADLOCK"]
+        let keys:Vec<str>=["INIT","NEXT","SPECIFICATION","INVARIANT","INVARIANTS","PROPERTY","PROPERTIES","CHECK_DEADLOCK"]
         if !keys.contains(key) {
             if constants && (text.contains("=") || text.contains("<-")) {o.configValues.push(text.clone());continue}
             fail Problem {why:"Unsupported config clause $key"}
@@ -89,7 +90,7 @@ fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
             "NEXT"=>{if !o.explicitNext {o.step=value}},
             "SPECIFICATION"=>spec=value,
             "INVARIANT"|"INVARIANTS"=>{for v in value.split(" ") {if v!="" {inv.push(v.clone())}}},
-            "PROPERTY"=>{if o.live!="" {fail Problem {why:"Multiple temporal config properties"}};o.live=value},
+            "PROPERTY"|"PROPERTIES"=>{for v in value.split(" ") {if v!="" {live.push(v.clone())}}},
             "CHECK_DEADLOCK"=>{if value!="TRUE" && value!="FALSE" {fail Problem {why:"Invalid CHECK_DEADLOCK"}};if !o.cli.contains("--exact-deadlock") && !o.cli.contains("--no-deadlock") {o.exact=value=="TRUE";o.skipDeadlock=value=="FALSE"}},
             _=>fail Problem {why:"Invalid config"}
         }
@@ -97,7 +98,7 @@ fn configure(t:Tree,mut o:Options,src:str) fails {Problem,NotFound} {
     if pending!="" {fail Problem {why:"Missing config value"}}
     if spec!="" {t.configSpec(t.first(t.child(t.defn(spec)?,"body")),mut o,48)?}
     if o.prop=="" {o.prop=std.text.join(inv,",")}
-    if o.live!="" {let _=t.defn(o.live)?}
+    if o.live=="" {o.live=std.text.join(live,",")}
 }
 
 fn Tree.configBindings(t:Tree,mut ir:Pool,mut scope:Map<u64,u64>,rows:Vec<str>) fails {Problem,NotFound} {

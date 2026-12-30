@@ -1,0 +1,99 @@
+namespace ridge
+
+// A request is resolved before lowering. Each property retains its own
+// transition semantics (including the stuttering and fairness of SPECIFICATION).
+fn Options.requests(o:Options)->Vec<Options> fails {Problem} {
+    if o.cmd!="check" && o.cmd!="replay" && o.cmd!="simulate" {
+        if o.live!="" {fail Problem {why:"Unsupported temporal option for ${o.cmd}"}}
+        return [o.clone()]
+    }
+    let jobs=Vec.new<Options>()
+    let groups=[o.prop.clone(),o.live.clone()]
+    for i in 0..2 {
+        let names=groups[i]
+        let temporal=i==1
+        if names=="" {continue}
+        for item in names.split(",") {
+            let name=item.trim().clone()
+            if name=="" {fail Problem {why:"Configuration error: empty property name"}}
+            let job=o.clone()
+            job.temporal=temporal
+            job.prop=name
+            job.live=""
+            jobs.push(move job)
+        }
+    }
+    if jobs.is_empty() {return [o.clone()]}
+    if jobs.len()>1 && (o.cmd=="simulate" || o.pathFile!="" || o.postOnly || o.maxErrors>1 || o.outputTraces || o.intermediate) {
+        fail Problem {why:"Unsupported combination of multiple properties and single-trace options"}
+    }
+    jobs
+}
+
+@derive(Copy,Eq)
+enum Level { State, Action, History, Temporal }
+fn level(t:Task)->Level {
+    if t.temporal {return .Temporal}
+    if actionProperty(t,t.prop) {return .Action}
+    for node in t.nodes {if node.op=="History" {return .History}}
+    .State
+}
+fn Level.label(k:Level)->str {
+    match k {.State=>"state",.Action=>"action",.History=>"history",.Temporal=>"temporal"}
+}
+@derive(std.Json)
+struct Outcome {property:str,level:str,verdict:str,reached:u64,engine:str}
+struct Obligation {options:Options,task:Task,types:str,kind:Level}
+struct Results {selected:u64=0, best:Option<Report>=.None, rows:Vec<Outcome>=[]}
+
+// Every obligation is checked separately. Select the shortest counterexample
+// among them, with stable input order for ties. Never discard an error.
+fn Results.add(mut rs:Results,job:Obligation,r:Report) {
+    let candidate=r.verdict(job.options)
+    let take=if rs.best is .Some(old) {
+        r.initialEmpty || (!old.initialEmpty && r.trace!="" && (old.trace=="" || r.depth<old.depth))
+    } else {true}
+    if take {rs.selected=rs.rows.len();rs.best=.Some(r.clone())}
+    rs.rows.push(Outcome {property:job.options.prop.clone(),level:job.kind.label(),verdict:candidate.label(),reached:r.depth,engine:r.engine.clone()})
+}
+fn Results.finish(rs:Results)->Report fails {Problem} {
+    let .Some(chosen)=rs.best else {fail Problem {why:"No verification request"}}
+    let result=chosen.clone()
+    result.outcomes=rs.rows.clone()
+    if rs.rows.len()>1 && result.trace!="" {
+        let row=rs.rows[rs.selected].clone()
+        let marker="\"format\":\"ITF\""
+        result.trace=result.trace.replace(marker,"$marker,\"ridgeProperty\":${std.json.encode(row.property)},\"ridgeLevel\":${std.json.encode(row.level)}")
+    }
+    result
+}
+
+fn prepareChecks(tree:Tree,jobs:Vec<Options>,source:str,extra:str,json:bool)->Vec<Obligation> fails {Problem,NotFound,std.json.Bad,std.Malformed} {
+    let result=Vec.new<Obligation>()
+    for o in jobs {
+        let (t,types)=if json {importIR(source,o)?} else {
+            let task=prepare(tree,o)?
+            let ty=checkTypes(task,tree,source,extra)?
+            (task,ty)
+        }
+        let kind=level(t)
+        result.push(Obligation {options:o.clone(),task:t,types,kind})
+    }
+    result
+}
+
+test "property options are independent and ordered within each level" {
+    let o=arguments(["check","--temporal=Live,Recurs","--inv=Safe,Step","M.tla"])?
+    let jobs=o.requests()?
+    assert jobs.len()==4 && jobs[0].prop=="Safe" && jobs[1].prop=="Step"
+    assert !jobs[0].temporal && jobs[2].temporal && jobs[3].prop=="Recurs"
+    checkerSettings(mut o,std.json.Cursor.new("{\"inv\":[\"Other\"],\"temporal\":[\"Ignored\"]}"))?
+    assert o.prop=="Safe,Step" && o.live=="Live,Recurs"
+}
+
+// Validate the module independently of Init, Next, and the selected property.
+// Never turn an unused ill-typed declaration into a successful bounded check.
+fn checkDeclarations(tree:Tree,source:str,extra:str) fails {Problem,NotFound} {
+    let full=prepare(tree,Options {cmd:"typecheck"})?
+    let _=checkTypes(full,tree,source,extra)?
+}

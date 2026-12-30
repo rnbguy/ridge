@@ -8,7 +8,7 @@ cleanup() {
   if [[ -n "$pid" ]]; then kill -- "-$pid" 2>/dev/null || true; wait "$pid" || true; pid=; fi
 }
 trap 'cleanup; rm -rf -- "$tmp"' EXIT
-cp runs/ridge corpus/{RelationLength,PolySum,BoundIR}.tla examples/NatCounter.tla corpus/Scope{Leaf,Middle,Root}.tla corpus/OneStep.tla corpus/GuardedFold.tla evidence/ship/Indexed{Identity,Mismatch}.tla "$tmp/"
+cp runs/ridge corpus/{RelationLength,PolySum,BoundIR,PackageOption}.tla examples/NatCounter.tla corpus/Scope{Leaf,Middle,Root}.tla corpus/OneStep.tla corpus/GuardedFold.tla evidence/ship/Indexed{Identity,Mismatch}.tla "$tmp/"
 cd "$tmp"
 # A corrupt embedded archive must not create a runnable cache entry.
 cp ridge broken
@@ -24,6 +24,7 @@ run=(env -i HOME="$tmp" PATH=/usr/bin:/bin ./apalache)
 first=$!
 "${run[@]}" typecheck NatCounter.tla
 wait "$first"
+"${run[@]}" check --inv=Inv --length=1 PackageOption.tla
 "${run[@]}" check --relational --no-deadlock --length=2 --inv=Inv RelationLength.tla |grep -F 'No violation through 2'
 "${run[@]}" check --no-deadlock --length=1 --inv=Inv PolySum.tla |grep -F 'No violation through 1'
 "${run[@]}" typecheck --output=BoundIR.json BoundIR.tla

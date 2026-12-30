@@ -36,6 +36,11 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
         std.sys.Fs.make_dir_all("$out/inventory")?
         let listing=child("$out/inventory",["find",folder,"-maxdepth","1","-name","violation*.itf.json","-print"],"inventory-$id")?
         if listing.status!=(.Code {code:0}) || listing.stdout.trim().lines().len()!=announced+1 {return 2}
+        let views=Map.new<str,bool>()
+        let view=""
+        for arg in cols[3].split(" ") {
+            if arg.starts_with("--view=") {view=arg[7..arg.len()].clone()}
+        }
         for number in 1..=announced {
             total+=1
             let path="$prefix$number.itf.json"
@@ -56,6 +61,17 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
                     temporal=arg.starts_with("--temporal=")
                     args.push(arg.clone())
                 } else if arg.starts_with("--init=") || arg.starts_with("--next=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.ends_with(".tla") {args.push(arg.clone())}
+            }
+            // Compare the entire projected history without ITF provenance.
+            if view!="" {
+                let projected=child(dir,[bin.clone(),"tracee","$module.tla",path.clone(),view.clone(),"--output=projected.json"],"project")?
+                if projected.status!=(.Code {code:0}) {return 2}
+                let key=std.sys.Fs.read_text("$dir/projected.json")?
+                if key.trim()=="" || views.contains(key) {
+                    std.sys.Stdio.eprintln("Invalid or repeated $view history in $id-$number")
+                    return 2
+                }
+                views.insert(key,true)
             }
             let generated=child(dir,args,"generate")?
             let doc=std.json.Cursor.new(raw)

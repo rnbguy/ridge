@@ -54,6 +54,17 @@ jobs:
           runs/parity graphs "$RIDGE_BIN" "$ROOT/runs/graph-smoke" 0 128 >runs/graph-smoke.tsv
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
+      - name: Verify the shipped checker against independent models and upstream inputs
+        run: |
+          distribution/bootstrap.sh --oracles
+          distribution/acceptance.sh "$PWD/runs/parity" "$PWD/runs/ridge" "$PWD/runs/accept"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: validation-results
+          path: runs/accept-*.tsv
+          if-no-files-found: warn
+          retention-days: 7
       - name: Install locked web dependencies
         working-directory: web
         run: npm ci

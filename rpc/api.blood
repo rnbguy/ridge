@@ -74,20 +74,13 @@ fn runCommand(c:Call,load:bool)->str needs {std.sys.Fs,std.sys.Process,std.sys.E
         }
     }
     if c.cmd==1 {
-        if spec.inv.is_empty() && temporal.is_empty() {spec.inv.push("")}
-        for inv in spec.inv {
-            let result=execute(spec,"check",depth,inv,false)?
-            if result.status==12 && result.trace!="" {fail Fault {message:result.trace.clone()}}
-            if result.status!=0 {
-                if result.detail.contains("Unresolved name") && !spec.sources[0].contains(spec.init) {fail Fault {message:"Operator ${spec.init} not found"}}
-                fail Fault {message:result.detail.clone()}
-            }
-        }
-        spec.temporal=true
-        for property in temporal {
-            let result=execute(spec,"check",depth,property,false)?
-            if result.status==12 && result.trace!="" {fail Fault {message:result.trace.clone()}}
-            if result.status!=0 {fail Fault {message:result.detail.clone()}}
+        for name in spec.inv {if !identifier(name) {fail Fault {message:"Expected an invariant operator name"}}}
+        spec.temporal=temporal
+        let result=execute(spec,"check",depth,"",false)?
+        if result.status==12 && result.trace!="" {fail Fault {message:result.trace.clone()}}
+        if result.status!=0 {
+            if result.detail.contains("Unresolved name") && !spec.sources[0].contains(spec.init) {fail Fault {message:"Operator ${spec.init} not found"}}
+            fail Fault {message:result.detail.clone()}
         }
     }
     let op=if c.cmd==1 || c.cmd==3 {"typecheck"} else {"parse"}

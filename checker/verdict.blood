@@ -23,10 +23,10 @@ fn Verdict.label(v:Verdict)->str {
     }
 }
 @derive(std.Json)
-struct ResultV1 { version:u64=1, verdict:str, bound:u64, reached:u64, engine:str, deadlockMode:str, property:str }
+struct ResultV1 { version:u64=1, verdict:str, bound:u64, reached:u64, engine:str, deadlockMode:str, property:str, obligations:Vec<Outcome> }
 fn Report.summary(r:Report,o:Options)->ResultV1 {
     let mode=if o.skipDeadlock {"off"} else if o.exact {"exact"} else {"compatibility"}
-    ResultV1 {verdict:r.verdict(o).label(),bound:o.bound,reached:r.depth,engine:r.engine.clone(),deadlockMode:mode,property:o.prop.clone()}
+    ResultV1 {verdict:r.verdict(o).label(),bound:o.bound,reached:r.depth,engine:r.engine.clone(),deadlockMode:mode,property:o.prop.clone(),obligations:r.outcomes.clone()}
 }
 fn Report.publish(r:Report,o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError} {
     if !o.result {return}
@@ -53,7 +53,7 @@ fn failureKind(why:str)->FailureKind {
     if why.contains("unknown") {return .Unknown}
     if why.starts_with("Unsupported") || why.starts_with("cvc5 requires") {return .Unsupported}
     if why.contains("budget") || why.contains("limit") || why.contains("outside arena range") {return .ResourceLimit}
-    if inputError(why) {return .InvalidInput}
+    if inputError(why) || why.starts_with("Unknown operator ") {return .InvalidInput}
     .Inconclusive
 }
 fn FailureKind.label(v:FailureKind)->str {

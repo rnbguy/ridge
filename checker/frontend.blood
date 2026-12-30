@@ -67,7 +67,21 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
     if tag=="NumeralNode" { return ir.put("Int",t.value(id,"IntValue"),[]) }
     if tag=="StringNode" { return ir.put("Str",t.value(id,"StringValue"),[]) }
     if tag=="LabelNode" || tag=="AssumeDef" {return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)?}
-    if tag=="LetInNode" { return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)? }
+    if tag=="LetInNode" {
+        if !ir.checking {return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)?}
+        // Retain local nullary type annotations. An operator parameter can
+        // return a heterogeneous tuple whose projections have different types.
+        let scope=env.clone()
+        for ref in t.nodes[t.child(id,"opDefs")].kids {
+            let uid=t.refs.get(t.value(ref,"UID"))?
+            if t.value(uid,"arity")!="0" {continue}
+            let body=t.lowerBody(mut ir,uid,scope,fuel-1)?
+            let owner=t.value(t.child(uid,"location"),"filename")
+            let site=if owner==t.value(1,"RootModule") {"local/${t.line(uid)}"} else {"local/$owner/${t.line(uid)}"}
+            scope.insert(uid,ir.put("LocalValue",site,[body]))
+        }
+        return t.lower(mut ir,t.first(t.child(id,"body")),scope,fuel-1)?
+    }
     if tag=="SubstInNode" {
         let scope=env.clone()
         for sub in t.nodes[t.child(id,"substs")].kids {
@@ -230,6 +244,7 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
         return body
     }
     if op=="MapThenFoldSet" && !ir.checking {return ir.mapFold(xs)?}
+    if op=="Repeat" && ir.checking && xs.len()==3 {return ir.put("RepeatType","",move xs)}
     if op=="Repeat" {
         if xs.len()!=3 || ir.cells[xs[0]].op!="Closure" || ir.cells[xs[1]].op!="Int" {
             fail Problem {why:"Repeat requires an integer literal"}

@@ -13,7 +13,9 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] Reject flipped tutorial verdicts and validate the sorted oracle against versioned expectations.
    - [x] Check 52 engine combinations and 64 fairness cases against an independent finite oracle.
    - [x] Run [2,048 generated binary-word checks](research/sized.md), including two equivalent quantifier forms and independent replay of 1,024 mutants.
-   - [ ] Expand mutation tests to all witness classes and diagnose solver interruptions across every consumer. Verify uniqueness under each projected view.
+   - [x] [Check property scheduling against a TLA+ model](research/obligations.md) in both input orders, exercise 70 metamorphic checks and run 37 finite controls. Validate 67 projected histories for uniqueness within their commands.
+   - [x] Check unused root declarations on source checks. Verify the bundled module manifest and run the original upstream CLI and Snowcat inputs against the package in CI.
+   - [ ] Expand mutation tests to all witness classes and diagnose solver interruptions across every consumer. Compare arbitrary projected values extensionally, including permuted set and function serializations.
    - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
 2. **Symbolic arena and encodings**
    - [x] [Summarize unary affine predecessor recurrences](research/unbounded.md) and generate successors from sequence lengths, finite map domains and set carriers.

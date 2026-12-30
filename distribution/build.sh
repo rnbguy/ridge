@@ -22,6 +22,7 @@ mkdir -p "$p"/{bin,lib,licenses/stla,licenses/blood} "$tmp/launcher"
 blood pkg fetch --frozen
 (cd checker && blood build "${target[@]}" --frozen --release --opt 3 --lto full -o "$p/bin/ridge-core")
 (cd rpc && blood build "${target[@]}" --frozen --release --opt 3 --lto full -o "$p/bin/ridge-rpc")
+shasum -a 256 -c modules/SHA256SUMS
 cp -r modules "$p/"
 cp -r "$deps"/stla/{LICENSE,licenses} "$p/licenses/stla/"
 cp tools/{LICENSE,*NOTICES*,UNICODE-LICENSE*} "$p/licenses/blood/"

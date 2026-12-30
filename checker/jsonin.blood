@@ -136,7 +136,7 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
             xs.len()
         },
         "Product"=>{if xs.len()<2 {fail Problem {why:"Invalid IR product"}};xs.len()},
-        "NOT"|"Negate"|"PRIME"|"UNCHANGED"|"DOMAIN"|"SET_POWERSET"=>1u64,
+        "GLOBALLY"|"EVENTUALLY"|"NOT"|"Negate"|"PRIME"|"UNCHANGED"|"DOMAIN"|"SET_POWERSET"=>1u64,
         "EQ"|"NE"|"GT"|"GE"|"LE"|"LT"|"PLUS"|"MINUS"|"MULT"|"Divide"|"Power"|"MOD"|"IMPLIES"|"EQUIV"|"SET_IN"|"SET_NOT_IN"|"INT_RANGE"|"SET_UNION2"|"SET_MINUS"|"SET_INTERSECT"|"SET_SUBSET_EQ"|"FUN_APP"=>2u64,
         _=>fail Problem {why:"Unsupported IR operator $op"}
     }

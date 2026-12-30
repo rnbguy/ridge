@@ -20,6 +20,26 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
         u.unify(action,1)?
         return 1
     }
+    if op=="RepeatType" {
+        let count=u.infer(t,xs[1],env)?
+        u.unify(count,0)?
+        let initial=u.infer(t,xs[2],env)?
+        let value=u.invoke(t,xs[0],[initial,0],env)?
+        u.unify(initial,value)?
+        return initial
+    }
+    if op=="LocalValue" {
+        let value=u.infer(t,xs[0],env)?
+        if u.annotations.lookup(n.text) is .Some(note) {
+            u.generic=Map.new<str,u64>()
+            let ty=u.read(note,48)?
+            let sig=u.get(ty)
+            let declared=if sig.tag=="Operator" && sig.args.len()==1 {sig.args[0]} else {ty}
+            u.unify(value,declared)?
+            return declared
+        }
+        return value
+    }
     if op=="CallSite" {
         let end=xs.len()-1
         let result=u.infer(t,xs[end],env)?
@@ -113,7 +133,7 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
         try {u.unify(result,args[args.len()-1])?} catch {
             Problem {why}=>fail Problem {why:"$why in operator declared at line ${parts[0]}"}
         }
-        if annotation=="" {
+        if annotation=="" && !u.legacyRecords {
             for arg in args {if u.get(arg).tag=="Record" && !u.get(arg).closed {fail Problem {why:"Ambiguous row type"}}}
         }
         return u.make("Operator",move args)
@@ -282,8 +302,8 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
         return fun
     }
     if op=="FUN_SET" {
-        let key=u.element(a,"Set")?
-        let val=u.element(b,"Set")?
+        let key=u.domainElement(a)?
+        let val=u.domainElement(b)?
         let f=u.make("Fun",[key,val])
         return u.make("Set",[f])
     }
@@ -349,6 +369,18 @@ fn checkTypes(t:Task,tree:Tree,source:str,extra:str)->str fails {Problem,NotFoun
 }
 fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>)->str fails {Problem,NotFound} {
     let u=Types {legacyRecords:tree.legacyRecords}
+    // The historical annotation idiom is a <: b == a. Only declaration
+    // analysis may read the erased argument as a descriptor. Never relax
+    // membership or function domains in a verification query.
+    if tree.legacyRecords && t.nodes[t.prop].op=="AND" && t.nodes[t.prop].xs.len()==1 && t.nodes[t.nodes[t.prop].xs[0]].op=="CheckDefinitions" {
+        for uid in tree.refs.keys_view() {
+            let k=tree.refs.get(uid)?
+            if tree.nodes[k].tag!="UserDefinedOpKind" || tree.value(k,"uniquename")!="<:" {continue}
+            let args=tree.nodes[tree.child(k,"params")].kids.clone()
+            let body=tree.first(tree.child(k,"body"))
+            if args.len()==2 && tree.nodes[body].tag=="OpApplNode" && tree.op(body)?==tree.refs.get(tree.value(tree.first(args[0]),"UID"))? {u.descriptors=true}
+        }
+    }
     if tree.legacyRecords && t.nodes[t.prop].op!="CheckDefinitions" {
         let analysis=Encoder {}
         for k in 0..t.nodes.len() {let _=analysis.freeVars(t,k)}
@@ -371,14 +403,20 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
             let line=moduleLines[j].trim()
             if line=="" || line.starts_with("\\*") {continue}
             let note=annotationAt(moduleLines,j)
-            if note!="" {u.annotations.insert("$name/${j+1}",note)}
+            if note!="" {
+                u.annotations.insert("$name/${j+1}",note.clone())
+                if !line.contains("LET") {u.annotations.insert("local/$name/${j+1}",note)}
+            }
         }
     }
     for j in 0..sourceLines.len() {
         let line=sourceLines[j].trim()
         if line=="" || line.starts_with("\\*") {continue}
         let note=annotationAt(sourceLines,j)
-        if note!="" {u.annotations.insert("${j+1}",note)}
+        if note!="" {
+            u.annotations.insert("${j+1}",note.clone())
+            if !line.contains("LET") {u.annotations.insert("local/${j+1}",note)}
+        }
     }
     for part in source.split("@type:") {
         let signature=part.split(";")[0].trim()
@@ -474,4 +512,14 @@ fn Types.infer(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails {Problem,No
     let result=u.inferNode(t,k,env)?
     if u.concrete(result) {u.resolved.insert(key,result)}
     result
+}
+
+// Older no-rows modules use records of type descriptors as the range of
+// an arrow in a legacy type annotation. Check all fields recursively.
+fn Types.domainElement(mut u:Types,id:u64)->u64 fails {Problem} {
+    let source=u.get(id)
+    if !u.descriptors || source.tag!="Record" || !source.closed {return u.element(id,"Set")?}
+    let args=Vec.new<u64>()
+    for field in source.args {args.push(u.domainElement(field)?)}
+    u.push(Ty {tag:"Record",labels:source.labels.clone(),args,closed:true})
 }
