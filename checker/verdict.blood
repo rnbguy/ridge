@@ -1,0 +1,79 @@
+namespace ridge
+
+// A completed search is distinct from a failed or interrupted solver call.
+// Preserve the legacy exit status separately from the semantic claim.
+@derive(Copy,Eq)
+enum Verdict { EmptyInit, Deadlock, Violation, Sample, Prefix, Path, Inductive, Bounded, LassoFree, ExactDeadlockFree }
+fn Report.verdict(r:Report,o:Options)->Verdict {
+    if r.initialEmpty {return .EmptyInit}
+    if r.deadlock {return .Deadlock}
+    if r.trace!="" {return .Violation}
+    if o.cmd=="simulate" {return .Sample}
+    if o.atDepth {return .Prefix}
+    if r.inductive {return .Inductive}
+    if o.temporal {return .LassoFree}
+    if o.prop=="" {return if o.exact {.ExactDeadlockFree} else {.Path}}
+    .Bounded
+}
+fn Verdict.label(v:Verdict)->str {
+    match v {
+        .EmptyInit=>"empty-init",.Deadlock=>"deadlock",.Violation=>"violation",
+        .Sample=>"sample",.Prefix=>"prefix",.Path=>"path",.Inductive=>"inductive",
+        .Bounded=>"bounded",.LassoFree=>"no-lasso",.ExactDeadlockFree=>"bounded-deadlock-free"
+    }
+}
+@derive(std.Json)
+struct ResultV1 { version:u64=1, verdict:str, bound:u64, reached:u64, engine:str, deadlockMode:str, property:str }
+fn Report.summary(r:Report,o:Options)->ResultV1 {
+    let mode=if o.skipDeadlock {"off"} else if o.exact {"exact"} else {"compatibility"}
+    ResultV1 {verdict:r.verdict(o).label(),bound:o.bound,reached:r.depth,engine:r.engine.clone(),deadlockMode:mode,property:o.prop.clone()}
+}
+fn Report.publish(r:Report,o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError} {
+    if !o.result {return}
+    std.sys.Fs.make_dir_all(o.dir)?
+    let file="${o.dir}/result.json"
+    if std.sys.Fs.exists(file)? {fail Problem {why:"Result already exists"}}
+    std.sys.write_text(file,std.json.encode(r.summary(o)))?
+}
+test "scope distinguishes an observed path from an exact deadlock search" {
+    let r=Report {trace:"",depth:2,cells:0,guards:0}
+    assert r.verdict(Options {})==.Path
+    assert r.verdict(Options {exact:true})==.ExactDeadlockFree
+    assert r.verdict(Options {temporal:true,prop:"Live"})==.LassoFree
+    assert r.verdict(Options {cmd:"simulate"})==.Sample
+    r.initialEmpty=true
+    assert r.verdict(Options {exact:true})==.EmptyInit
+}
+
+@derive(Copy,Eq)
+enum FailureKind { Unsupported, Timeout, Cancelled, Unknown, ResourceLimit, Inconclusive, InvalidInput }
+fn failureKind(why:str)->FailureKind {
+    if why.contains("cancelled") {return .Cancelled}
+    if why.contains("timeout") || why.contains("Timeout") {return .Timeout}
+    if why.contains("unknown") {return .Unknown}
+    if why.starts_with("Unsupported") || why.starts_with("cvc5 requires") {return .Unsupported}
+    if why.contains("budget") || why.contains("limit") || why.contains("outside arena range") {return .ResourceLimit}
+    if inputError(why) {return .InvalidInput}
+    .Inconclusive
+}
+fn FailureKind.label(v:FailureKind)->str {
+    match v {
+        .Unsupported=>"unsupported",.Timeout=>"timeout",.Cancelled=>"cancelled",
+        .Unknown=>"unknown",.ResourceLimit=>"resource-limit",.Inconclusive=>"inconclusive",
+        .InvalidInput=>"invalid-input"
+    }
+}
+fn recordFailure(o:Options,kind:str,why:str) needs {std.sys.Fs} fails {std.sys.IoError} {
+    if !o.result {return}
+    std.sys.Fs.make_dir_all(o.dir)?
+    let file="${o.dir}/result.json"
+    if std.sys.Fs.exists(file)? {return}
+    std.sys.write_text(file,"{\"version\":1,\"verdict\":${std.json.encode(kind)},\"bound\":${o.bound},\"reached\":null,\"detail\":${std.json.encode(why)}}")?
+}
+test "failure scopes cannot become bounded success" {
+    assert failureKind("Property at depth 2: unknown")==.Unknown
+    assert failureKind("Portfolio search cancelled")==.Cancelled
+    assert failureKind("Value product budget for EQ")==.ResourceLimit
+    assert failureKind("Unsupported expression: partial")==.Unsupported
+    assert failureKind("SMT timeout")==.Timeout
+}

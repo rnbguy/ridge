@@ -48,6 +48,7 @@ fn execute(spec:Spec,op:str,depth:u64,inv:str,exact:bool) -> Result needs {std.s
     std.sys.in_dir(mut cmd,dir)
     for arg in ["-k","1","${spec.timeout}",exe.clone(),op.clone()] {std.sys.arg(mut cmd,arg)}
     if op=="check" || op=="ir" {
+        if op=="check" {std.sys.arg(mut cmd,"--ridge-result")}
         for arg in ["--init=${spec.init}","--next=${spec.step}","--length=$depth","--out-dir=$dir/out"] {std.sys.arg(mut cmd,arg)}
         if spec.encoding!="auto" {std.sys.arg(mut cmd,"--smt-encoding=${spec.encoding}")}
         if inv!="" {std.sys.arg(mut cmd,if spec.temporal {"--temporal=$inv"} else {"--inv=$inv"})}
@@ -63,6 +64,13 @@ fn execute(spec:Spec,op:str,depth:u64,inv:str,exact:bool) -> Result needs {std.s
     let raw=std.sys.Process.run_status(cmd)?
     let code=match raw.status {.Code {code}=>code.to_u64(),_=>256}
     let result=Result {status:code,detail:if raw.stderr!="" {raw.stderr.clone()} else {raw.stdout.clone()}}
+    if op=="check" && (code==0 || code==12) {
+        let claim=std.json.Cursor.new(std.sys.Fs.read_text("$dir/out/result.json")?)
+        let field=claim.field("verdict") ?? fail Fault {message:"Missing result scope"}
+        let kind=field.as_str() ?? fail Fault {message:"Invalid result scope"}
+        let expected:Vec<str>=if code==12 {["violation","deadlock","empty-init"]} else if exact {["prefix"]} else if spec.temporal {["no-lasso"]} else {["bounded","inductive","path"]}
+        if !expected.contains(kind) {fail Fault {message:"Unexpected result scope: $kind"}}
+    }
     if std.sys.Fs.exists("$dir/model.json")? {result.ir=std.sys.Fs.read_text("$dir/model.json")?}
     for file in ["violation","example"] {
         let path="$dir/out/$file.itf.json"

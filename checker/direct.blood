@@ -43,6 +43,25 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
         return if op=="NE" {any} else {neg(any)}
     }
     if op=="PRIME" {return t.smt(xs[0],d+1,fuel-1)?}
+    if op=="BoundSuccessor" {
+        // Quantify a private next frame. The binder shadows any actual
+        // successor at d+1, including when evaluated on a lasso.
+        let sorts=n.text.split(",")
+        if sorts.len()!=t.vars.len() {fail Unsupported {why:"Missing successor sort"}}
+        let names=Vec.new<str>()
+        for i in 0..sorts.len() {
+            if sorts[i]!="Int" && sorts[i]!="Bool" {fail Unsupported {why:"Invalid successor sort"}}
+            names.push("(v_${t.vars[i]}_${d+1} ${sorts[i]})")
+        }
+        let body=t.smt(xs[0],d,fuel-1)?
+        return "(exists (${std.text.join(names," ")}) $body)"
+    }
+    if op=="STUTTER" || op=="NO_STUTTER" {
+        let act=t.smt(xs[0],d,fuel-1)?
+        let changed=t.changedAt(xs[1],d,fuel-1)?
+        if op=="STUTTER" {return "(or $act (not $changed))"}
+        return "(and $act $changed)"
+    }
     if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1)?)}
     if op=="SET_IN" || op=="SET_NOT_IN" {
         let v=t.smt(xs[0],d,fuel-1)?

@@ -9,9 +9,18 @@ fn chooseScalar(t:Task,tree:Tree,o:Options,source:str,types:str)->Option<Program
         else if types.contains("\"$v\":\"Bool\"") {sorts.push("Bool")}
     }
     if sorts.len()==t.vars.len() {
+        if o.relational {
+            for sort in sorts {if sort!="Int" && sort!="Bool" {return .None}}
+            let typed=t.clone()
+            for j in 0..typed.nodes.len() {
+                if typed.nodes[j].op=="ENABLED" {typed.nodes[j].op="BoundSuccessor";typed.nodes[j].text=std.text.join(sorts,",")}
+            }
+            return try {.Some(direct(typed,sorts)?)} catch {Unsupported {..}=>.None}
+        }
         let candidate:Option<Program>=try {.Some(direct(t,sorts)?)} catch {Unsupported {..}=>.None}
         if candidate is .Some(p) {return .Some(p)}
     }
+    if o.relational {return .None}
     if actionProperty(t,t.prop) || o.temporal || !o.configValues.is_empty() {return .None}
     for node in tree.nodes {if node.tag=="AssumeNode" {return .None}}
     for node in t.nodes {if node.op=="RecOp" || node.op=="RecursiveFun" {return .None}}

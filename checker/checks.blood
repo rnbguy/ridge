@@ -60,7 +60,7 @@ test "function types share their result variable" {
 }
 fn actionProperty(t:Task,k:u64)->bool {
     let n=t.nodes[k].clone()
-    if n.op=="ENABLED" {return false}
+    if n.op=="ENABLED" || n.op=="BoundSuccessor" {return false}
     if n.op=="PRIME" || n.op=="UNCHANGED" {return true}
     for y in n.xs {if actionProperty(t,y) {return true}}
     false

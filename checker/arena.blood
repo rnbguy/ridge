@@ -95,7 +95,7 @@ fn Pool.apply(mut p: Pool, op: str, a: Vec<u64>) -> u64 fails { Problem } {
         }
         return p.num(result)
     }
-    if op=="Negate" {return p.num(-p.int(x)?)}
+    if op=="Negate" {return p.num(checkedInt("MINUS",0,p.int(x)?)?)}
     if op=="Divide" {
         let i=p.int(x)?
         let j=p.int(y)?
@@ -105,15 +105,14 @@ fn Pool.apply(mut p: Pool, op: str, a: Vec<u64>) -> u64 fails { Problem } {
     if op=="PLUS" || op=="MINUS" || op=="MULT" || op=="GT" || op=="GE" || op=="LT" || op=="LE" || op=="INT_RANGE" || op=="MOD" {
         let i=p.int(x)?
         let j=p.int(y)?
-        if op=="PLUS" { return p.num(i+j) }
-        if op=="MINUS" { return p.num(i-j) }
-        if op=="MULT" { return p.num(i*j) }
+        if op=="PLUS" || op=="MINUS" || op=="MULT" {return p.num(checkedInt(op,i,j)?)}
         if op=="MOD" && j>0 {let rem=i%j;return p.num(if rem<0 {rem+j} else {rem})}
         if op=="GT" { return p.yes(i>j) }
         if op=="GE" { return p.yes(i>=j) }
         if op=="LT" { return p.yes(i<j) }
         if op=="LE" { return p.yes(i<=j) }
-        if op=="INT_RANGE" && j-i<=50000 {
+        if op=="INT_RANGE" && j<i {return p.set([])}
+        if op=="INT_RANGE" && checkedInt("MINUS",j,i)?<=50000 {
             let vals=Vec.new<u64>()
             for k in i..=j { vals.push(p.num(k)) }
             return p.set(move vals)
@@ -295,5 +294,32 @@ fn Pool.bindValue(p:Pool,mut local:Map<str,u64>,label:str,v:u64) fails {Problem}
         let key=labels[j].clone()
         if key.contains("|") {p.bindValue(mut local,key.replace("|",":"),p.cells[v].xs[j])?}
         else {local.insert(key,p.cells[v].xs[j])}
+    }
+}
+// Host arithmetic must not silently introduce bit-vector semantics.
+fn checkedInt(op:str,a:i64,b:i64)->i64 fails {Problem} {
+    let high=9223372036854775807i64
+    let low= -high-1
+    if op=="PLUS" {
+        if (b>0 && a<=high-b) || (b<0 && a>=low-b) || b==0 {return a+b}
+    } else if op=="MINUS" {
+        if (b>0 && a>=low+b) || (b<0 && a<=high+b) || b==0 {return a-b}
+    } else if op=="MULT" {
+        if a==0 || b==0 {return 0}
+        if (a>0 && b>0 && a<=high/b) || (a>0 && b<0 && b>=low/a) ||
+           (a<0 && b>0 && a>=low/b) || (a<0 && b<0 && a>=high/b) {return a*b}
+    }
+    fail Problem {why:"Inconclusive: integer outside arena range"}
+}
+test "signed integer boundaries never wrap into a witness" {
+    let hi=9223372036854775807i64
+    let lo= -hi-1
+    assert checkedInt("MINUS",lo,lo)?==0
+    assert checkedInt("MULT",lo,1)?==lo
+    assert checkedInt("MULT",-8,-7)?==56
+    for op in ["PLUS","MINUS","MULT"] {
+        let b=if op=="MINUS" {1i64} else {-1i64}
+        let refused=try {let _=checkedInt(op,lo,b)?;false} catch {Problem {..}=>true}
+        assert refused
     }
 }

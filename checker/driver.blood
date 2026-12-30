@@ -1,5 +1,6 @@
 namespace ridge
 struct Options {
+    relational:bool=false,result:bool=false,force:str="auto",
     legacyRecords:bool=false,
     inferMissing:bool=false,
     satThreads:u64=1,smtThreads:u64=1,workers:u64=1,portfolio:bool=false,
@@ -215,6 +216,8 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
     if o.cmd=="check" || o.cmd=="simulate" {settings(mut o)?}
     validateParallel(o,false)?
+    if o.relational && (o.cmd!="check" || o.pathFile!="" || o.cvc || o.portfolio || o.force=="arena" || o.force=="packed") {fail Problem {why:"Unsupported relational search mode"}}
+    if o.force!="auto" && (o.cvc || o.portfolio || o.representation!="default" || o.cmd!="check") {fail Problem {why:"Incompatible forced engine options"}}
     if o.prop=="" && o.live!="" && o.config=="" {o.prop=o.live.clone();o.live="";o.temporal=true}
     if o.pathFile!="" {
         if !o.atDepth || !o.outputTraces || o.cvc || o.cmd!="check" {fail Problem {why:"Invalid exploration mode"}}
@@ -256,6 +259,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         output=std.sys.Process.run_status(retry)?
     }
     if output.status!=(.Code {code:0}) {
+        recordFailure(o,"invalid-input","Parser rejected module")?
         std.sys.Stdio.eprintln(output.stderr)
         return 255
     }
@@ -292,6 +296,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     let types=try {inferModule(t,tree,source,extra,mut signatures)?} catch {
         Problem {why}=>{
             std.sys.Stdio.eprintln("Ridge: $why")
+            recordFailure(o,"ill-typed",why)?
             if why.starts_with("Missing @type") || why.starts_with("Unknown type") || why.starts_with("Use <<") || why.starts_with("Unresolved element type") || !o.configValues.is_empty() {return 255}
             return 120
         },
@@ -311,7 +316,10 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         return 0
     }
     if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
-    execute(t,tree,o,source,types,extra)?
+    try {execute(t,tree,o,source,types,extra)?} catch {
+        Problem {why}=>{recordFailure(o,failureKind(why).label(),why)?;fail Problem {why}},
+        _=>?
+    }
 }
 priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
     let o=input.clone()
@@ -340,12 +348,13 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
                 let j=start
                 start+=1
                 let .Some(sample)=outcome.report else {fail Problem {why:outcome.error.clone()}}
-                if sample.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init.\n")?;return 12}
+                if sample.initialEmpty {sample.publish(o)?;std.sys.Stdio.write_out("No initial states satisfy Init.\n")?;return 12}
                 if sample.trace!="" {
                     std.sys.Fs.make_dir_all(o.dir)?
                     let file="${o.dir}/violation.itf.json"
                     if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
                     std.sys.write_text(file,sample.trace)?
+                    sample.publish(o)?
                     std.sys.Stdio.write_out("Violation at ${sample.depth}. $file\n")?
                     return 12
                 }
@@ -357,6 +366,7 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
                 }
             }
         }
+        Report {engine:"simulation",depth:o.bound,trace:"",cells:0,guards:0}.publish(o)?
         std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths through depth ${o.bound}. No violation observed.\n")?
         return 0
     }
@@ -385,7 +395,7 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
         if std.sys.Fs.exists(path)? {fail Problem {why:"Example exists"}}
         std.sys.write_text(path,report.example)?
     }
-    if report.initialEmpty {std.sys.Stdio.write_out("No initial states satisfy Init. No counterexample trace exists.\n")?;return 12}
+    if report.verdict(o)==.EmptyInit {report.publish(o)?;std.sys.Stdio.write_out("No initial states satisfy Init. No counterexample trace exists.\n")?;return 12}
     if report.trace!="" {
         std.sys.Fs.make_dir_all(o.dir)?
         let file="${o.dir}/violation.itf.json"
@@ -404,9 +414,11 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
             std.sys.Stdio.write_out("Found ${report.all.len()} error(s)\n")?
         }
         std.sys.write_text(file,report.trace)?
+        report.publish(o)?
         std.sys.Stdio.write_out("Violation at ${report.depth}. $file\n")?
         return 12
     }
+    report.publish(o)?
     if o.atDepth {std.sys.Stdio.write_out("No violation at the requested depth ${t.bound} on this symbolic prefix.\n")?}
     else {std.sys.Stdio.write_out("No violation through ${t.bound}\n")?}
     0
@@ -418,6 +430,8 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
     let o=Options {cmd:a[0].clone()}
     for j in 1..a.len() {
         if a[j].starts_with("--") {o.cli.push(a[j].split("=")[0].clone())}
+        if a[j]=="--relational" {o.relational=true;continue}
+        if a[j]=="--ridge-result" {o.result=true;continue}
         if a[j]=="--portfolio" {o.portfolio=true;continue}
         if a[j].starts_with("--tuning-options=z3.sat.threads=") || a[j].starts_with("--tuning-options=z3.smt.threads=") {
             let parts=a[j].split("=")
@@ -480,6 +494,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             "--temporal"=>{if o.prop!="" {fail Problem {why:"Use a single property option"}};o.prop=v;o.temporal=true},
             "--cinit"=>o.cinit=v,
             "--out-dir"=>o.dir=v,
+            "--ridge-engine"=>{if v!="scalar" && v!="arena" && v!="packed" {fail Problem {why:"Invalid engine"}};o.force=v},
             "--length"=>o.bound=std.num.parse_u64(v) ?? fail Problem {why:"Bad bound"},
             _=>fail Problem {why:a[j].clone()}
         }
@@ -505,7 +520,7 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.B
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --exact-deadlock    check every reachable source for a successor\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        allow typed Int and Bool transition relations\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }

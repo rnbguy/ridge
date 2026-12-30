@@ -1,7 +1,8 @@
 namespace ridge
-struct Report { plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+struct Report { engine:str="unknown",deadlock:bool=false, plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
-    if t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
+    if o.relational {return search(t,tree,o,source,types,web,false)?}
+    if o.force=="auto" && t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
         let count=plan.nodes[plan.step].xs.len()
         let opts=o.clone()
         opts.skipDeadlock=true
@@ -18,7 +19,7 @@ fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs
     for n in t.nodes {
         if (n.op=="Head" || n.op=="SET_POWERSET") && !factored(t) {probe=true}
     }
-    if probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
+    if o.force=="auto" && probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
         let first:Option<Report>=try {.Some(search(t,tree,o,source,types,web,true)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
         if first is .Some(r) {
             if r.initialEmpty || r.trace!="" || ((o.prop=="" || r.inductive) && r.depth==t.bound) {return r}
@@ -46,11 +47,12 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     let needsIndexing=false
     for n in t.nodes {if n.op=="Head" || n.op=="Append" {needsIndexing=true}}
     let assigned=Vec.new<str>()
-    t.order(t.step,mut assigned)?
+    if !o.relational {t.order(t.step,mut assigned)?}
     if !t.temporal && containsTemporal(t,t.prop) {fail Problem {why:"Temporal operator in invariant"}}
-    for v in t.vars { if !assigns(t,t.init,v,true) || !assigns(t,t.step,v,false) { fail Problem {why:"Incomplete assignment to $v"} } }
-    let compact=chooseScalar(t,tree,o,source,types)
-    let symmetric=if o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
+    for v in t.vars { if !assigns(t,t.init,v,true) || (!o.relational && !assigns(t,t.step,v,false)) { fail Problem {why:"Incomplete assignment to $v"} } }
+    let compact:Option<Program>=if o.force=="arena" || o.force=="packed" {.None} else {chooseScalar(t,tree,o,source,types)}
+    if o.relational && compact.is_none() {fail Problem {why:"Unsupported expression: relational search requires direct integer or Boolean SMT"}}
+    let symmetric=if o.exact || o.relational || o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
     let m=initEncoder()
     m.encoding=o.encoding.clone()
     m.typeInfo=types.clone()
@@ -58,10 +60,13 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     m.pinOnly=o.prop=="" && needsIndexing
     m.symbolic=supportsTerms(t)
     m.packed= !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && factored(t)
-    if o.representation!="default" && eligiblePlan(t) && compact.is_none() && !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && o.pathFile=="" && o.maxErrors==1 && t.view.is_empty() {
+    if (o.representation!="default" || o.force=="packed") && eligiblePlan(t) && compact.is_none() && !m.symbolic && !probe && !o.exact && !t.temporal && o.cmd=="check" && o.prop!="" && !o.outputTraces && !actionProperty(t,t.prop) && o.pathFile=="" && o.maxErrors==1 && t.view.is_empty() {
         m.plan=Plan {mode:o.representation.clone(),observed:t.observations()}
         m.packed=true
     }
+    if o.force=="arena" {m.packed=false}
+    let engine=if compact is .Some(_) {"scalar"} else if m.plan.mode!="default" {m.plan.mode.clone()} else if m.packed {"packed"} else {"arena"}
+    if o.force!="auto" && engine!=o.force {fail Problem {why:"Unsupported expression: requested search engine is inapplicable"}}
     let cfg=Z3.config()
     let ctx=Z3.new_context(cfg)
     Z3.free_config(cfg)
@@ -121,8 +126,8 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             if m.witnessOnly {fail Problem {why:"Inconclusive: sampled domains exhausted"}}
             if !all.is_empty() {break}
             if probe {fail Problem {why:"No path in preliminary search"}}
-            if d==0 {return Report {initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
-            if o.skipDeadlock && !t.temporal && !o.outputTraces {break}
+            if d==0 {return Report {engine:engine.clone(),initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
+            if o.skipDeadlock && !t.temporal && !o.outputTraces && !o.atDepth {return Report {engine:engine.clone(),bytes,depth:d-1,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             fail Problem {why:"Empty frontier at $d"}
         }
         if check.trim()!="sat" { fail Problem {why:"Frontier at depth $d: $check"} }
@@ -157,7 +162,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         let blocks=Vec.new<str>()
         let tactic=if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
         let bad=if o.postOnly && d==0 {"(assert false)"} else {f.bad.clone()}
-        if compact is .Some(program) && o.pathFile=="" {
+        if compact is .Some(program) && !o.relational && o.pathFile=="" {
             let interval=t.intervalBad(d,program) ?? ""
             if interval!="" {
                 let proof=query(ctx,"(push 1)\n$interval\n(check-sat)\n(pop 1)")?
@@ -190,9 +195,9 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
                 trace=trace.replace("\"vars\":$all","\"params\":$params,\"vars\":$names")
             }
             latest=d
-            if o.maxErrors==1 {return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
+            if o.maxErrors==1 {return Report {engine:engine.clone(),bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             all.push(trace)
-            if all.len()>=o.maxErrors {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
+            if all.len()>=o.maxErrors {return Report {engine:engine.clone(),bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             let block=blockView(ctx,names)?
             blocks.push(block.clone())
             s=query(ctx,"$block\n(check-sat)")?
@@ -200,12 +205,12 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         if s.trim()!="unsat" { fail Problem {why:"Property at depth $d: $s"} }
         let _=query(ctx,"(pop 1)")?
         for block in blocks {let _=query(ctx,block)?}
-        if !o.skipDeadlock && d<t.bound && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
+        if !o.skipDeadlock && (o.exact || d<t.bound) && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
             let enabled=if o.exact {m.enabledAt(t,t.step,d,.None,Map.new<str,u64>())?} else {m.mayStep(t,t.step,d)}
             let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
             if dead.trim()=="sat" {
                 let trace=m.traceWithModel(t,d,query(ctx,f.read)?,ctx)?.replace("\"description\":\"Ridge Blood\"","\"description\":\"Deadlock\",\"varTypes\":$types")
-                return Report {bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
+                return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
             }
             if dead.trim()!="unsat" {fail Problem {why:dead}}
             let _=query(ctx,"(pop 1)")?
@@ -227,12 +232,12 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
                 }
             }
         }
-        if o.exact && d<t.bound {
+        if o.exact {
             if compact is .Some(p) {
                 let dead=query(ctx,"(push 1)\n${p.frames[d].deadlock}\n(check-sat)")?
                 if dead.trim()=="sat" {
                     let trace=scalarTrace(t,p,d,query(ctx,f.read)?)?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"description\":\"Deadlock\"")
-                    return Report {bytes,depth:d,trace,cells:0,guards:0}
+                    return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace,cells:0,guards:0}
                 }
                 if dead.trim()!="unsat" {fail Problem {why:dead}}
                 let _=query(ctx,"(pop 1)")?
@@ -240,10 +245,10 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         }
     }
 
-    if !all.is_empty() {return Report {bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
+    if !all.is_empty() {return Report {engine:engine.clone(),bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
 
     if m.witnessOnly {fail Problem {why:"Inconclusive: incomplete search of generated values"}}
-    Report {inductive:m.certificate,bytes,depth:t.bound,example,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
+    Report {engine:engine.clone(),inductive:m.certificate,bytes,depth:t.bound,example,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
 }
 @derive(std.Json)
 struct Request { xml:str, source:str, extra:str, args:Vec<str> }
@@ -257,9 +262,10 @@ fn webRun(input:[u8])->str needs { Z3 } fails {Problem,NotFound,std.Malformed,xm
     let types=checkTypes(t,tree,req.source,req.extra)?
     if opts.cmd=="typecheck" {return "Types: $types"}
     let report=solve(t,tree,opts,req.source,types,true)?
-    if report.initialEmpty {return "Inconclusive: no initial states satisfy Init."}
+    let claim=report.summary(opts)
+    if report.verdict(opts)==.EmptyInit {return "Inconclusive: no initial states satisfy Init."}
     if report.trace!="" {return report.trace.clone()}
-    "No violation through depth ${report.depth}.\nTypes: $types"
+    "No violation through depth ${report.depth}.\nScope: ${claim.verdict} (${claim.deadlockMode})\nTypes: $types"
 }
 @export("verify")
 pub fn verify(input:[u8],mut output:[u8])->u32 {

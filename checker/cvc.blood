@@ -39,9 +39,9 @@ fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.
                 if parts.len()!=2 {fail Problem {why:"Missing cvc5 loop witness"}}
                 trace=withLoop(trace,d,"((ridge_loop_${parts[1]}")?
             }
-            return Report {depth:d,trace,cells:0,guards:0,bytes:prefix.len()}
+            return Report {engine:"cvc5",depth:d,trace,cells:0,guards:0,bytes:prefix.len()}
         }
         if result!="unsat" {fail Problem {why:"cvc5 returned $result"}}
     }
-    Report {depth:t.bound,trace:"",cells:0,guards:0,bytes:prefix.len()}
+    Report {engine:"cvc5",depth:t.bound,trace:"",cells:0,guards:0,bytes:prefix.len()}
 }
