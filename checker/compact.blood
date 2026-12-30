@@ -10,14 +10,16 @@ fn chooseScalar(t:Task,tree:Tree,o:Options,source:str,types:str)->Option<Program
     }
     if sorts.len()==t.vars.len() {
         if o.relational {
-            for sort in sorts {if sort!="Int" && sort!="Bool" {return .None}}
+            for sort in sorts {if sort!="Int" && sort!="Bool" && sort!="Seq(Int)" {return .None}}
             let typed=t.clone()
             for j in 0..typed.nodes.len() {
                 if typed.nodes[j].op=="ENABLED" {typed.nodes[j].op="BoundSuccessor";typed.nodes[j].text=std.text.join(sorts,",")}
             }
-            return try {.Some(direct(typed,sorts)?)} catch {Unsupported {..}=>.None}
+            let sized=sorts.contains("Seq(Int)")
+            if sized && (o.maxErrors>1 || o.pathFile!="") {return .None}
+            return try {if sized {typed.prepareSized(sorts)?};.Some(direct(typed,sorts,sized)?)} catch {Unsupported {..}=>.None}
         }
-        let candidate:Option<Program>=try {.Some(direct(t,sorts)?)} catch {Unsupported {..}=>.None}
+        let candidate:Option<Program>=try {.Some(direct(t,sorts,false)?)} catch {Unsupported {..}=>.None}
         if candidate is .Some(p) {return .Some(p)}
     }
     if o.relational {return .None}

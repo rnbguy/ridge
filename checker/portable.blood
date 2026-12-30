@@ -56,7 +56,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
 priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool,budget:u64)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     for n in t.nodes {
         if n.op=="SET_FLATTEN" {t.checkExpansion(n.xs[0])?}
-        if n.op=="Seq" {fail Problem {why:"Unsupported expression: ${n.op}"}}
+        if n.op=="Seq" && !o.relational {fail Problem {why:"Unsupported expression: ${n.op}"}}
     }
     let needsIndexing=false
     for n in t.nodes {if n.op=="Head" || n.op=="Append" {needsIndexing=true}}
@@ -65,6 +65,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
     if !t.temporal && containsTemporal(t,t.prop) {fail Problem {why:"Temporal operator in invariant"}}
     for v in t.vars { if !assigns(t,t.init,v,true) || (!o.relational && !assigns(t,t.step,v,false)) { fail Problem {why:"Incomplete assignment to $v"} } }
     let compact:Option<Program>=if o.force=="arena" || o.force=="packed" {.None} else {chooseScalar(t,tree,o,source,types)}
+    if o.relational && compact.is_none() {for n in t.nodes {if n.op=="Seq" {fail Problem {why:"Unsupported expression: Seq"}}}}
     let symmetric=if o.exact || o.relational || o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
     let m=initEncoder()
     m.unroll=budget
@@ -164,7 +165,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
         if o.outputTraces && d==t.bound {
             if m.invalid!="false" {let _=query(ctx,"(check-sat)")?}
             let raw=query(ctx,f.read)?
-            example=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
+            example=if compact is .Some(p) {modelTrace(t,p,d,raw,ctx)?} else {m.traceWithModel(t,d,raw,ctx)?}
         }
         if m.packed && d<t.bound {
             // Every feasible prefix assigns every variable. A unique remaining
@@ -190,7 +191,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
         while s.trim()=="sat" {
 
             let raw=query(ctx,f.read)?
-            let json=if compact is .Some(p) {scalarTrace(t,p,d,raw)?} else {m.traceWithModel(t,d,raw,ctx)?}
+            let json=if compact is .Some(p) {modelTrace(t,p,d,raw,ctx)?} else {m.traceWithModel(t,d,raw,ctx)?}
             let trace=json.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"varTypes\":$types")
             if t.temporal {
                 trace=withLoop(trace,d,query(ctx,"(get-value (ridge_loop_$d))")?)?
@@ -252,7 +253,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             if compact is .Some(p) {
                 let dead=query(ctx,"(push 1)\n${p.frames[d].deadlock}\n(check-sat)")?
                 if dead.trim()=="sat" {
-                    let trace=scalarTrace(t,p,d,query(ctx,f.read)?)?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"description\":\"Deadlock\"")
+                    let trace=modelTrace(t,p,d,query(ctx,f.read)?,ctx)?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"description\":\"Deadlock\"")
                     return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace,cells:0,guards:0}
                 }
                 if dead.trim()!="unsat" {fail Problem {why:dead}}

@@ -37,9 +37,10 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
         for j in 0..exponent {factors.push(base.clone())}
         return "(* ${std.text.join(factors," ")})"
     }
-    if op=="Len" && t.nodes[xs[0]].op=="Var" {return "(select ${t.smt(xs[0],d,fuel-1)?} 0)"}
+    if op=="SeqSame" || op=="SeqDiff" {let eq=t.sameSequence(xs[0],xs[1],d,fuel-1)?;return if op=="SeqSame" {eq} else {neg(eq)}}
+    if op=="Len" && (t.nodes[xs[0]].op=="Var" || t.nodes[xs[0]].op=="PRIME") {return "(select ${t.smt(xs[0],d,fuel-1)?} 0)"}
     if op=="FUN_APP" {
-        if t.nodes[xs[0]].op=="Var" {
+        if t.nodes[xs[0]].op=="Var" || t.nodes[xs[0]].op=="PRIME" {
             let at=t.smt(xs[1],d,fuel-1)?
             let seq=t.smt(xs[0],d,fuel-1)?
             return "(select $seq (ite (= $at 0) (- 1) $at))"
@@ -61,10 +62,11 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
         if sorts.len()!=t.vars.len() {fail Unsupported {why:"Missing successor sort"}}
         let names=Vec.new<str>()
         for i in 0..sorts.len() {
-            if sorts[i]!="Int" && sorts[i]!="Bool" {fail Unsupported {why:"Invalid successor sort"}}
-            names.push("(v_${t.vars[i]}_${d+1} ${sorts[i]})")
+            if sorts[i]!="Int" && sorts[i]!="Bool" && sorts[i]!="Seq(Int)" {fail Unsupported {why:"Invalid successor sort"}}
+            let sort=if sorts[i]=="Seq(Int)" {"(Array Int Int)"} else {sorts[i].clone()}
+            names.push("(v_${t.vars[i]}_${d+1} $sort)")
         }
-        let body=t.smt(xs[0],d,fuel-1)?
+        let body=validLengths(t.vars,sorts,d+1,t.smt(xs[0],d,fuel-1)?)
         return "(exists (${std.text.join(names," ")}) $body)"
     }
     if op=="STUTTER" || op=="NO_STUTTER" {
@@ -72,6 +74,17 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
         let changed=t.changedAt(xs[1],d,fuel-1)?
         if op=="STUTTER" {return "(or $act (not $changed))"}
         return "(and $act $changed)"
+    }
+    if op=="UNCHANGED" && n.text!="" {
+        let fields=if t.nodes[xs[0]].op=="TUPLE" {t.nodes[xs[0]].xs.clone()} else {xs.clone()}
+        let same="(and true"
+        for field in fields {
+            let a=t.smt(field,d,fuel-1)?
+            let b=t.smt(field,d+1,fuel-1)?
+            let eq=if n.text.split(",").contains(t.nodes[field].text) {sequenceEq(a,b)} else {"(= $a $b)"}
+            same.push(" $eq")
+        }
+        return "$same)"
     }
     if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1)?)}
     if op=="SET_IN" || op=="SET_NOT_IN" {
@@ -116,7 +129,7 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
 fn Task.domainGuard(t:Task,v:str,id:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"SMT term depth"}}
     let n=t.nodes[id].clone()
-    if n.op=="DOMAIN" && t.nodes[n.xs[0]].op=="Var" {
+    if n.op=="DOMAIN" && (t.nodes[n.xs[0]].op=="Var" || t.nodes[n.xs[0]].op=="PRIME") {
         let seq=t.smt(n.xs[0],d,fuel-1)?
         return "(and (<= 1 $v) (<= $v (select $seq 0)))"
     }
@@ -146,8 +159,8 @@ fn Task.domainGuard(t:Task,v:str,id:u64,d:u64,fuel:u64)->str fails {Unsupported}
     fail Unsupported {why:"Not an integer domain"}
 }
 
-fn direct(t:Task,sorts:Vec<str>)->Program fails {Unsupported} {
-    if sorts.contains("Seq(Int)") {
+fn direct(t:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
+    if !sized && sorts.contains("Seq(Int)") {
         for node in t.nodes {
             if node.op=="EQ" || node.op=="NE" {
                 for j in 0..sorts.len() {
@@ -179,11 +192,12 @@ fn direct(t:Task,sorts:Vec<str>)->Program fails {Unsupported} {
         } else {prefix.push(" ${t.smt(k,0,180)?}")}
     }
     prefix.push(")")
+    prefix=validLengths(t.vars,sorts,0,prefix)
     for i in 0..sorts.len() {
-        if sorts[i]=="Seq(Int)" && (!generated.contains(t.vars[i]) || !t.fixedInput(t.step,t.vars[i])) {fail Unsupported {why:"Need generated sequence"}}
+        if !sized && sorts[i]=="Seq(Int)" && (!generated.contains(t.vars[i]) || !t.fixedInput(t.step,t.vars[i])) {fail Unsupported {why:"Need generated sequence"}}
     }
     for d in 0..=t.bound {
-        let rel=t.smt(t.step,d,180)?
+        let rel=validLengths(t.vars,sorts,d+1,t.smt(t.step,d,180)?)
         let prop=if t.temporal {"(= ridge_loop_$d (- 1))"} else if actionProperty(t,t.prop) {if d==0 {"true"} else {t.smt(t.prop,d-1,180)?}} else {t.smt(t.prop,d,180)?}
         let names=Vec.new<str>()
         for j in 0..t.vars.len() {

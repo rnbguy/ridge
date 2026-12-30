@@ -46,6 +46,46 @@ fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut na
             size=length.to_u64()
             element=ty[4..ty.len()-1].clone()
         } else {
+            if node.op=="Family" || (node.op=="Set" && (m.pool.guarded(dom.v) || m.pool.hasTerm(dom.v))) {
+                let carrier=m.pool.items(dom.v)
+                if carrier.len()>4096 {fail Problem {why:"Inconclusive: successor carrier budget"}}
+                if shape.kind=="subset" {
+                    let subset=Vec.new<Alt>()
+                    for j in 0..carrier.len() {
+                        let bit="${prefix}_$j"
+                        let _=m.freshSuccessor("Bool",bit,mut names,32)?
+                        subset.push(Alt {v:carrier[j].v,g:m.gate("and",carrier[j].g,bit)})
+                    }
+                    options.push(Alt {v:m.pack("Family",subset),g:dom.g.clone()})
+                    continue
+                }
+                if shape.kind!="DOMAIN" || !ty.starts_with("(") {fail Problem {why:"Inconclusive: expected function domain"}}
+                let pair=splitType(ty[1..ty.len()-1],"->")
+                if pair.len()!=2 {fail Problem {why:"Inconclusive: invalid function type"}}
+                // One fresh value per candidate key is sufficient. The
+                // domain choices are mutually exclusive inside this arm.
+                let rows:Vec<Row>=[Row {g:dom.g.clone()}]
+                for j in 0..carrier.len() {
+                    let items=m.freshSuccessor(pair[1],"${prefix}_$j",mut names,32)?
+                    let value=if items.len()==1 {items[0].v} else {m.pack("Choice",items)}
+                    let next=Vec.new<Row>()
+                    for row in rows {
+                        let fresh=m.newKey(row,carrier[j])?
+                        let keep=m.gate("and",row.g,neg(fresh))
+                        if keep!="false" {next.push(Row {g:keep,args:row.args.clone()})}
+                        let active=m.gate("and",row.g,fresh)
+                        if active!="false" {
+                            let fields=row.args.clone()
+                            fields.push(carrier[j].v);fields.push(value)
+                            next.push(Row {g:active,args:move fields})
+                        }
+                        if next.len()>4096 {fail Problem {why:"Inconclusive: symbolic map domain budget"}}
+                    }
+                    rows=move next
+                }
+                for row in rows {options.push(Alt {v:m.pool.obj("Map",row.args)?,g:row.g.clone()})}
+                continue
+            }
             if node.op!="Set" || m.pool.guarded(dom.v) || m.pool.hasTerm(dom.v) {fail Problem {why:"Inconclusive: need a concrete shape domain"}}
             size=node.xs.len()
             if shape.kind=="DOMAIN" {

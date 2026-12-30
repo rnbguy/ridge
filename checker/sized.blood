@@ -1,0 +1,213 @@
+namespace ridge
+
+// Index zero holds the mathematical length. Outside 1..length, array
+// entries are unobservable. Only admit reads with a local domain proof.
+fn Task.arrayName(t:Task,k:u64,arrays:Vec<str>)->bool {
+    let n=t.nodes[k].clone()
+    if n.op=="PRIME" {n=t.nodes[n.xs[0]].clone()}
+    n.op=="Var" && arrays.contains(n.text)
+}
+fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str>,fuel:u64) fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Sequence expression depth"}}
+    let n=t.nodes[k].clone()
+    let xs=n.xs.clone()
+    if n.op=="BoundSuccessor" {t.sizedCheck(xs[0],arrays,[],[],fuel-1)?;return}
+    if n.op=="AND" {
+        let facts=aliases.clone()
+        let parts=Vec.new<u64>()
+        initParts(t,k,mut parts)
+        for part in parts {
+            let eq=t.nodes[part].clone()
+            if eq.op!="EQ" {continue}
+            for j in 0..2 {
+                let lhs=t.nodes[eq.xs[j]].clone()
+                let rhs=eq.xs[1-j]
+                if lhs.op=="Len" && (t.nodes[rhs].op=="Var" || t.nodes[rhs].op=="Int" || t.nodes[rhs].op=="Bound" || (t.nodes[rhs].op=="PRIME" && t.nodes[t.nodes[rhs].xs[0]].op=="Var")) {
+                    facts.push("${lhs.xs[0]}:$rhs")
+                }
+            }
+        }
+        for y in parts {t.sizedCheck(y,arrays,facts,indices,fuel-1)?}
+        return
+    }
+    if n.op=="EXISTS3" || n.op=="FORALL3" {
+        t.sizedCheck(xs[0],arrays,aliases,indices,fuel-1)?
+        let dom=t.nodes[xs[0]].clone()
+        let scope=[s.clone() for s in indices if !s.starts_with("${n.text}:")]
+        if dom.op=="DOMAIN" {scope.push("${n.text}:${dom.xs[0]}")}
+        if dom.op=="INT_RANGE" && t.nodes[dom.xs[0]].op=="Int" && t.nodes[dom.xs[0]].text=="1" {
+            let hi=t.nodes[dom.xs[1]].clone()
+            if hi.op=="Len" {scope.push("${n.text}:${hi.xs[0]}")}
+            for fact in aliases {
+                let pair=fact.split(":")
+                if pair[1]=="${dom.xs[1]}" {scope.push("${n.text}:${pair[0]}")}
+            }
+        }
+        let local=Vec.new<str>()
+        for fact in aliases {
+            let id=std.num.parse_u64(fact.split(":")[1]) ?? fail Unsupported {why:"Invalid length alias"}
+            if t.nodes[id].op!="Bound" || t.nodes[id].text!=n.text {local.push(fact.clone())}
+        }
+        t.sizedCheck(xs[1],arrays,local,scope,fuel-1)?
+        return
+    }
+    if n.op=="FUN_APP" {
+        let index=t.nodes[xs[1]].clone()
+        if !t.arrayName(xs[0],arrays) || index.op!="Bound" || !indices.contains("${index.text}:${xs[0]}") {
+            fail Unsupported {why:"Unproved sequence index"}
+        }
+        return
+    }
+    if n.op=="UNCHANGED" {
+        let fields=if t.nodes[xs[0]].op=="TUPLE" {t.nodes[xs[0]].xs.clone()} else {xs.clone()}
+        for field in fields {if t.nodes[field].op!="Var" {fail Unsupported {why:"Sequence subscript"}}}
+        return
+    }
+    if (n.op=="DOMAIN" || n.op=="Len") && t.arrayName(xs[0],arrays) {return}
+    if n.op=="SeqSame" || n.op=="SeqDiff" {
+        for y in xs {
+            if t.arrayName(y,arrays) {continue}
+            if t.nodes[y].op!="TUPLE" {fail Unsupported {why:"Sequence operand"}}
+            for el in t.nodes[y].xs {t.sizedCheck(el,arrays,aliases,indices,fuel-1)?}
+        }
+        return
+    }
+    if t.arrayName(k,arrays) || n.op=="STUTTER" || n.op=="NO_STUTTER" || n.op=="Gen" || n.op=="SET_FILTER" || (n.op=="PRIME" && t.nodes[xs[0]].op!="Var") {
+        fail Unsupported {why:"Unsupported sequence context"}
+    }
+    for y in xs {t.sizedCheck(y,arrays,aliases,indices,fuel-1)?}
+}
+
+fn Task.prepareSized(mut t:Task,sorts:Vec<str>) fails {Unsupported} {
+    if t.temporal || !t.view.is_empty() {fail Unsupported {why:"Sequence trace mode"}}
+    let arrays=[t.vars[i].clone() for i in 0..sorts.len() if sorts[i]=="Seq(Int)"]
+    for i in 0..t.nodes.len() {
+        let n=t.nodes[i].clone()
+        // Seq(Int) membership follows from the array sort and its length axiom.
+        if (n.op=="SET_IN" || n.op=="SET_NOT_IN") && t.arrayName(n.xs[0],arrays) {
+            let domain=t.nodes[n.xs[1]].clone()
+            if domain.op=="Seq" && domain.xs.len()==1 {
+                let elem=t.nodes[domain.xs[0]].clone()
+                if elem.op=="Universe" && elem.text=="Int" {
+                    t.nodes[i]=Cell {op:if n.op=="SET_IN" {"TRUE"} else {"FALSE"}}
+                }
+            }
+        }
+        if n.op=="UNCHANGED" {t.nodes[i].text=std.text.join(arrays,",")}
+        if (n.op=="EQ" || n.op=="NE") && (t.arrayName(n.xs[0],arrays) || t.arrayName(n.xs[1],arrays)) {
+            t.nodes[i].op=if n.op=="EQ" {"SeqSame"} else {"SeqDiff"}
+        }
+    }
+    for root in [t.init,t.step,t.prop] {t.sizedCheck(root,arrays,[],[],180)?}
+}
+
+fn Task.sameSequence(t:Task,a:u64,b:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    if t.nodes[a].op=="TUPLE" {return t.sameSequence(b,a,d,fuel)?}
+    let x=t.smt(a,d,fuel)?
+    if t.nodes[b].op=="TUPLE" {
+        let xs=t.nodes[b].xs.clone()
+        let parts="(and (= (select $x 0) ${xs.len()})"
+        for i in 0..xs.len() {parts.push(" (= (select $x ${i+1}) ${t.smt(xs[i],d,fuel)?})")}
+        return "$parts)"
+    }
+    let y=t.smt(b,d,fuel)?
+    sequenceEq(x,y)
+}
+fn sequenceEq(x:str,y:str)->str {
+    "(and (= (select $x 0) (select $y 0)) (forall ((sq_i Int)) (=> (and (>= sq_i 1) (<= sq_i (select $x 0))) (= (select $x sq_i) (select $y sq_i)))))"
+}
+fn validLengths(vars:Vec<str>,sorts:Vec<str>,d:u64,body:str)->str {
+    if !sorts.contains("Seq(Int)") {return body.clone()}
+    let result="(and $body"
+    for j in 0..vars.len() {
+        if sorts[j]=="Seq(Int)" {result.push(" (>= (select v_${vars[j]}_$d 0) 0)")}
+    }
+    "$result)"
+}
+
+// Fetch elements from the same model only after learning its lengths.
+// The rendering budget never bounds the transition or the property.
+fn renderModel(t:Task,p:Program,d:u64,raw:str,ctx:u64)->str needs {Z3} fails {Problem,std.Malformed} {
+    if p.width!=0 || !p.sorts.contains("Seq(Int)") {return scalarTrace(t,p,d,raw)?}
+    let tokens=raw.replace("(- ","-").replace("(","").replace(")","").replace("\n"," ").split(" ")
+    let vals=[s.clone() for s in tokens if s!=""]
+    let expanded=p.clone()
+    for j in 0..vals.len()/2 {
+        if !vals[2*j].starts_with("item_v_") {continue}
+        let n=std.num.parse_u64(vals[2*j+1]) ?? fail Problem {why:"Invalid array length"}
+        if n>4096 {fail Problem {why:"Inconclusive: sequence witness exceeds 4096 elements"}}
+        if n>expanded.width {expanded.width=n}
+    }
+    if expanded.width==0 {return scalarTrace(t,p,d,raw)?}
+    let data=""
+    for j in 0..vals.len()/2 {
+        let key=vals[2*j].clone()
+        data.push(" $key ${vals[2*j+1]}")
+        if !key.starts_with("item_v_") {continue}
+        let name=key[5..key.len()-2].clone()
+        let read="(get-value ("
+        for i in 1..=expanded.width {read.push(" (select $name $i)")}
+        let answer=query(ctx,"$read))")?.replace("(- ","-").replace("(","").replace(")","").replace("\n"," ").split(" ")
+        let items=[s.clone() for s in answer if s!=""]
+        if items.len()!=4*expanded.width {fail Problem {why:"Missing sequence values"}}
+        for i in 0..expanded.width {
+            if items[4*i]!="select" || items[4*i+1]!=name || items[4*i+2]!="${i+1}" {fail Problem {why:"Unexpected sequence index"}}
+            data.push(" item_${name}_${i+1} ${items[4*i+3]}")
+        }
+    }
+    scalarTrace(t,expanded,d,data)?
+}
+
+// Quantified array models sometimes pick very large arbitrary lengths.
+// A second SAT result can supply a smaller witness. UNSAT here can never
+// discharge the original obligation.
+fn modelTrace(t:Task,p:Program,d:u64,raw:str,ctx:u64)->str needs {Z3} fails {Problem,std.Malformed} {
+    try {return renderModel(t,p,d,raw,ctx)?} catch {
+        Problem {why}=>{if !why.starts_with("Inconclusive: sequence witness") {fail Problem {why}}},
+        _=>?
+    }
+    let frame=scalarFrame(p,d,false)
+    for cap in [16u64,256u64,4096u64] {
+        let limits="(push 1)\n"
+        for j in 0..=d {
+            for i in 0..p.vars.len() {
+                if p.sorts[i]=="Seq(Int)" {limits.push("(assert (<= (select v_${p.vars[i]}_$j 0) $cap))\n")}
+            }
+        }
+        let status=query(ctx,"$limits(check-sat)")?
+        if status.trim()=="sat" {
+            let trace=renderModel(t,p,d,query(ctx,frame.read)?,ctx)?
+            let _=query(ctx,"(pop 1)")?
+            return trace
+        }
+        let _=query(ctx,"(pop 1)")?
+    }
+    fail Problem {why:"Inconclusive: no renderable sequence witness within 4096 elements"}
+}
+
+test "array indices require a proof scoped to their sequence and conjunction" {
+    let p=Pool {}
+    let q=p.put("Var","q",[])
+    let r=p.put("Var","r",[])
+    let n=p.put("Var","n",[])
+    let len=p.put("Len","",[q])
+    let size=p.put("EQ","",[len,n])
+    let i=p.put("Bound","i",[])
+    let one=p.num(1)
+    let dom=p.put("INT_RANGE","",[one,n])
+    let a=p.put("FUN_APP","",[q,i])
+    let b=p.put("FUN_APP","",[r,i])
+    let testA=p.put("GE","",[a,one])
+    let testB=p.put("GE","",[b,one])
+    let qa=p.put("FORALL3","i",[dom,testA])
+    let qb=p.put("FORALL3","i",[dom,testB])
+    let valid=p.put("AND","",[qa,size])
+    let wrong=p.put("AND","",[qb,size])
+    let disjunction=p.put("OR","",[qa,size])
+    let t=Task {vars:["q","r","n"],nodes:p.cells,init:valid,step:valid,prop:valid,bound:1,temporal:false}
+    t.sizedCheck(valid,["q","r"],[],[],24)?
+    for id in [wrong,disjunction,qa,a] {
+        let rejected=try {t.sizedCheck(id,["q","r"],[],[],24)?;false} catch {Unsupported {..}=>true}
+        assert rejected
+    }
+}

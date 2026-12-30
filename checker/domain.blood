@@ -8,11 +8,7 @@ fn Encoder.guardedMap(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,domain:A
     for key in m.pool.items(domain.v) {
         let next=Vec.new<Row>()
         for row in rows {
-            let fresh=key.g.clone()
-            for j in 0..row.args.len()/2 {
-                let eq=m.same(row.args[2*j],key.v)?
-                fresh=m.gate("and",fresh,neg(eq))
-            }
+            let fresh=m.newKey(row,key)?
             let keep=m.gate("and",row.g,neg(fresh))
             if keep!="false" {next.push(Row {g:keep,args:row.args.clone()})}
             let active=m.gate("and",row.g,fresh)
@@ -71,4 +67,13 @@ test "graph comparison ignores field order but checks values" {
     let y=m.pool.num(2)
     assert m.sameMap([x,y,y,x],[y,x,x,y])?=="true"
     assert m.sameMap([x,y,y,x],[y,x,x,x])?=="false"
+}
+
+fn Encoder.newKey(mut m:Encoder,row:Row,key:Alt)->str fails {Problem} {
+    let fresh=key.g.clone()
+    for j in 0..row.args.len()/2 {
+        let eq=m.same(row.args[2*j],key.v)?
+        fresh=m.gate("and",fresh,neg(eq))
+    }
+    fresh
 }
