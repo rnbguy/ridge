@@ -3,6 +3,7 @@ namespace ridge
 // Import the reachable first-order fragment of ADR-005. Decode selected
 // definitions and assumptions into the same DAG used by the SANY frontend.
 struct Imported {
+    captures:Map<str,Map<str,u64>>=Map.new<str,Map<str,u64>>(),
     pool:Pool=Pool {}, defs:Map<str,str>=Map.new<str,str>(),
     globals:Map<str,u64>=Map.new<str,u64>(),
     symbols:Map<str,u64>=Map.new<str,u64>(), fuel:u64=100000
@@ -19,7 +20,33 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
     if depth==0 || m.fuel==0 {fail Problem {why:"Input error: recursive or oversized IR"}}
     m.fuel-=1
     let kind=node.field("kind")?.as_str()?
-    if kind=="NameEx" {return m.symbols.get(node.field("name")?.as_str()?)?}
+    if kind=="NameEx" {
+        let name=node.field("name")?.as_str()?
+        if m.symbols.lookup(name) is .Some(id) {return id}
+        if m.defs.contains(name) {return m.pool.put("IRRef",name,[])}
+        fail Problem {why:"Unbound IR name $name"}
+    }
+    if kind=="LetInEx" {
+        let saved=m.symbols.clone()
+        let decls=node.field("decls")?
+        let seen=Vec.new<str>()
+        while decls.next_elem()? is .Some(decl) {
+            let name=decl.field("name")?.as_str()?
+            if decl.field("kind")?.as_str()?!="TlaOperDecl" || !identifier(name) || seen.contains(name) {
+                fail Problem {why:"Input error: invalid local declaration"}
+            }
+            // Each evaluation of a LET captures its own parameter values.
+            // A local operator passed to a higher-order caller retains them.
+            let key="local:${m.fuel}:$name"
+            m.defs.insert(key.clone(),std.text.from_utf8_slice(decl.raw()?)?.clone())
+            m.captures.insert(key.clone(),m.symbols.clone())
+            m.symbols.insert(name.clone(),m.pool.put("IRRef",key,[]))
+            seen.push(name.clone())
+        }
+        let value=m.expression(node.field("body")?,depth-1)?
+        m.symbols=move saved
+        return value
+    }
     if kind=="ValEx" {
         let value=node.field("value")?
         let tag=value.field("kind")?.as_str()?
@@ -96,16 +123,32 @@ priv fn Imported.definition(mut m:Imported,name:str,depth:u64)->u64 fails {Probl
     m.call(name,[],depth)?
 }
 priv fn Imported.call(mut m:Imported,name:str,actual:Vec<u64>,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
-    let source=m.defs.get(name)?
+    let key=name.clone()
+    if m.symbols.lookup(name) is .Some(id) {
+        let ref=m.pool.cells[id].clone()
+        if ref.op!="IRRef" {fail Problem {why:"Input error: expected an operator"}}
+        key=ref.text.clone()
+    }
+    let source=m.defs.get(key)?
     let node=std.json.Cursor.new(source)
     let params=node.field("formalParams")?
     let saved=m.symbols.clone()
     // Actuals have already been lowered in the caller's lexical scope.
-    m.symbols=m.globals.clone()
+    m.symbols=m.captures.lookup(key) ?? m.globals.clone()
     let seen=Vec.new<str>()
     while params.next_elem()? is .Some(param) {
         let key=param.field("name")?.as_str()?
-        if param.field("arity")?.as_i64()?!=0 {fail Problem {why:"Unsupported higher-order IR argument"}}
+        let arity=param.field("arity")?.as_i64()?
+        if arity<0 || seen.len()>=actual.len() {fail Problem {why:"IR operator arity mismatch"}}
+        let value=m.pool.cells[actual[seen.len()]].clone()
+        if arity>0 {
+            if value.op!="IRRef" {fail Problem {why:"IR operator parameter requires a definition"}}
+            let definition=m.defs.get(value.text)?
+            let formals=std.json.Cursor.new(definition).field("formalParams")?
+            let count=0i64
+            while !formals.next_elem()?.is_none() {count+=1}
+            if count!=arity {fail Problem {why:"IR higher-order arity mismatch"}}
+        } else if value.op=="IRRef" {fail Problem {why:"IR expected a value argument"}}
         if seen.len()>=actual.len() || seen.contains(key) || !identifier(key) {fail Problem {why:"Invalid IR formal parameters"}}
         m.symbols.insert(key.clone(),actual[seen.len()])
         seen.push(key.clone())

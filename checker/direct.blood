@@ -8,6 +8,17 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     let op=n.op.clone()
     let xs=n.xs.clone()
     if op=="Str" {return "$k"}
+    if op=="VmtSet" {return "v_${n.text}_$d"}
+    if op=="VmtMember" {
+        let index=t.smt(xs[0],d,fuel-1)?
+        return t.setAt(xs[1],index,d,fuel-1)?
+    }
+    if op=="VmtSubset" {
+        let index="setIndex$fuel"
+        let a=t.setAt(xs[0],index,d,fuel-1)?
+        let b=t.setAt(xs[1],index,d,fuel-1)?
+        return "(forall (($index Int)) (${n.text} $a $b))"
+    }
     if op=="Int" {return n.text.clone()}
     if op=="TRUE" {return "true"}
     if op=="FALSE" {return "false"}

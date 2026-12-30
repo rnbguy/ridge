@@ -309,7 +309,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         emitSource(o,tree)?
     };std.sys.Stdio.write_out("Types: $types\n")?;return 0 }
     if o.cmd=="tracee" {
-        let data=traceValues(t,o,types,std.sys.Fs.read_text(o.trace)?)?
+        let data=traceValues(t,o,types,signatures,std.sys.Fs.read_text(o.trace)?)?
         writeResult(o,"example.itf.json",data)?
         return 0
     }
@@ -585,6 +585,24 @@ fn inputError(why:str)->bool {
 fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
     let v=p.cells[id].clone()
     let parts=Vec.new<str>()
+    if v.op=="Map" && typ.starts_with("(") && typ.ends_with(")") {
+        let pair=splitType(typ[1..typ.len()-1],"->")
+        if pair.len()==2 {
+            for j in 0..v.xs.len()/2 {
+                let key=p.typedITF(v.xs[2*j],pair[0])
+                let value=p.typedITF(v.xs[2*j+1],pair[1])
+                parts.push("[$key,$value]")
+            }
+            return "{\"#map\":[${std.text.join(parts,",")}]}"
+        }
+    }
+    if v.op=="TUPLE" && typ.starts_with("<<") && typ.ends_with(">>") {
+        let fields=splitType(typ[2..typ.len()-2],",")
+        if fields.len()==v.xs.len() {
+            for j in 0..fields.len() {parts.push(p.typedITF(v.xs[j],fields[j]))}
+            return "{\"#tup\":[${std.text.join(parts,",")}]}"
+        }
+    }
     if (v.op=="TUPLE" || v.op=="Seq") && typ.starts_with("Seq(") && typ.ends_with(")") {
         for x in v.xs {parts.push(p.typedITF(x,typ[4..typ.len()-1]))}
         return "[${std.text.join(parts,",")}]"

@@ -6,7 +6,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
     if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
-    for entry in ["OrderedFresh Inv pass","OrderedFresh Bad bad","RelationFresh Inv pass","RelationFresh Bad bad","RelationBranches Inv pass","RelationBranches Bad bad","IndexLogic Inv pass","IndexLogic Bad bad","ScopedIR Inv pass","ScopedIR Bad bad","OrderedProduct Inv pass","OrderedProduct Bad bad","DeepSymbol Inv pass","DeepSymbol Bad bad","DeepSymbol Inv pass Finite","DeepSymbol Bad bad Finite","RelationProduct Inv pass","RelationProduct Bad bad","RelationOpen Inv pass","RelationOpen Bad bad","BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
+    for entry in ["OrderedShapes Inv pass","OrderedShapes Bad bad","RelationWitness Inv pass","RelationWitness Bad bad","SetMachine Inv pass","SetMachine Bad bad","UnrollFree Inv pass","UnrollFree Bad bad","UnrollFree Inv pass Finite","UnrollFree Bad bad Finite","RelationShapes Inv pass","RelationShapes Bad bad","LocalOps Inv pass","LocalOps Bad bad","OrderedFresh Inv pass","OrderedFresh Bad bad","RelationFresh Inv pass","RelationFresh Bad bad","RelationBranches Inv pass","RelationBranches Bad bad","IndexLogic Inv pass","IndexLogic Bad bad","ScopedIR Inv pass","ScopedIR Bad bad","OrderedProduct Inv pass","OrderedProduct Bad bad","DeepSymbol Inv pass","DeepSymbol Bad bad","DeepSymbol Inv pass Finite","DeepSymbol Bad bad Finite","RelationProduct Inv pass","RelationProduct Bad bad","RelationOpen Inv pass","RelationOpen Bad bad","BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
         let p=entry.split(" ")
         let model=p[0].clone()
         let prop=p[1].clone()
@@ -81,9 +81,19 @@ fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,
         ["test","--relational","--out-dir=post","$specs/RelationProduct.tla","Init","Move","Bad"],
         ["check","--out-dir=cfg","--config-file=settings.json","$specs/RelationProduct.tla"],
         ["tracee","--config-file=settings.json","--output=trace.json","$specs/RelationProduct.tla","cfg/violation.itf.json","q,Inv"],
-        ["transpile","--output=state.vmt","--inv=Bad","$specs/ScopedIR.tla"]
+        ["transpile","--output=state.vmt","--inv=Bad","$specs/ScopedIR.tla"],
+        ["typecheck","$specs/typing/BadType.tla"],
+        ["typecheck","$specs/typing/Nullary.tla"],
+        ["typecheck","--output=LocalOps.json","$specs/LocalOps.tla"],
+        ["check","--inv=Inv","--length=4","--no-deadlock","LocalOps.json"],
+        ["check","--inv=Bad","--length=4","--no-deadlock","--out-dir=local","LocalOps.json"],
+        ["transpile","--output=sets.vmt","--inv=Inv","$specs/SetMachine.tla"],
+        ["check","--inv=Bad","--length=2","--relational","--exact-deadlock","--out-dir=shapes","$specs/RelationShapes.tla"],
+        ["tracee","--output=derived.json","$specs/RelationShapes.tla","shapes/violation.itf.json","Extended,Inv"],
+        ["check","--inv=Inv","--length=2","--relational","--exact-deadlock","$specs/RelationWitness.tla"]
     ]
-    let expected:Vec<u64>=[0,120,0,120,0,0,12,0,12,12,0,0]
+    let expected:Vec<u64>=[0,120,0,120,0,0,12,0,12,12,0,0,120,120,0,0,12,0,12,0,0]
+    if cases.len()!=expected.len() {return false}
     for i in 0..cases.len() {
         let args:Vec<str>=[bin.clone()]
         for arg in cases[i] {args.push(arg.clone())}
@@ -93,6 +103,9 @@ fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,
         return false
     }
     let trace=std.sys.Fs.read_text("$dir/trace.json")?
+    let setProgram=std.sys.Fs.read_text("$dir/sets.vmt")?
+    let derived=std.sys.Fs.read_text("$dir/derived.json")?
+    if !setProgram.contains("(Array Int Bool)") || !setProgram.contains("(exists ((lo Int)") || !derived.contains("\"Extended\":[{\"#bigint\":\"3\"},{\"#bigint\":\"4\"},{\"#bigint\":\"9\"}]") {return false}
     let program=std.sys.Fs.read_text("$dir/state.vmt")?
     trace.contains("\"q\":[{\"#bigint\":\"1\"}]") && trace.contains("\"Inv\":true") && program.contains(":next ") && program.contains(":invar-property 0")
 }

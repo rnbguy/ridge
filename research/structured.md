@@ -20,7 +20,7 @@ KeepGood and KeepBad check the argument that disappears when a polymorphic impor
 
 ## Recursion and quantified functions
 
-Native checking retries an unresolved recursion obligation from a clean context with budgets 24, 48 and 96. A reachable cutoff stays inconclusive. The web and probe paths retain the initial budget. DeepSymbol exercises both recursive functions and operators to 35. TLC and sTLA+ confirm both answers on the finite domain. Wide leaves the input unbounded.
+Native checking retries an unresolved recursion obligation from a clean context with budgets 24, 48 and 96. A reachable cutoff stays inconclusive. The web and probe paths retain the initial budget. DeepSymbol exercises both recursive functions and operators to 35. TLC and sTLA+ confirm both answers on the finite domain. Wide leaves the input unbounded. [Arithmetic summaries](unbounded.md) now cover the affine predecessor fragment.
 
 IndexLogic defines f[i] = i+1 on Int. The strict inequality follows from adding one and j = i-1 proves the nested existential. The negative control fails at i = -1. Apalache 0.63.0 reports a violation even for Inv and exports an empty map at state zero. That map cannot satisfy Init. This identifies a disagreement and a non-replayable witness. It does not isolate a cause in the encoder or decoder. Neither explicit engine enumerates Int.
 
@@ -33,5 +33,5 @@ ScopedIR and OrderedProduct were exported by both Ridge and Apalache. Checking e
 - Extend successor planning to arbitrary polarity, dependent infinite binders and collection constraints without an explicit candidate domain.
 - Compare expression-level types, higher-order parameters, imported aliases and rejection locations across all Snowcat cases.
 - Add induction or a termination argument for unbounded recurrences. Extend quantified function reasoning beyond solver-supported fragments.
-- Cover higher-order and recursive JSON calls, LET, multi-binders, complete source positions and portable representations for infinite traces.
-- Add structured collection VMT, broader settings and diagnostics, and compare complete CLI and RPC transcripts.
+- Cover recursive JSON calls, recursive LET, multi-binders, complete source positions and portable representations for infinite traces.
+- Extend VMT beyond finite integer sets and products, broader settings and diagnostics, and compare complete CLI and RPC transcripts.

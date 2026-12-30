@@ -1,0 +1,136 @@
+namespace ridge
+
+// A structural proof of F(n) = F(n-1) + a*n + b. Track the coefficient
+// of the recursive result separately. Multiplication requires a constant
+// factor, so a product of two dependent expressions never matches.
+@derive(Copy) struct LinearStep {a:i64=0,b:i64=0,selfCoeff:i64=0}
+fn Task.linearStep(t:Task,k:u64,binder:str,identity:str,fuel:u64)->Option<LinearStep> fails {Problem} {
+    if fuel==0 {return .None}
+    let n=t.nodes[k].clone()
+    if n.op=="Int" {return .Some(LinearStep {b:std.num.parse_i64(n.text) ?? return .None})}
+    if n.op=="Bound" && n.text==binder {return .Some(LinearStep {a:1})}
+    let xs=n.xs.clone()
+    if (n.op=="SelfCall" && xs.len()==1 && identity=="op:${n.text}") ||
+        (n.op=="FUN_APP" && t.nodes[xs[0]].op=="Bound" && identity=="self:${t.nodes[xs[0]].text}") {
+        let pred=t.nodes[xs[xs.len()-1]].clone()
+        if pred.op!="MINUS" {return .None}
+        let x=t.nodes[pred.xs[0]].clone()
+        let one=t.nodes[pred.xs[1]].clone()
+        if x.op!="Bound" || x.text!=binder || one.op!="Int" || one.text!="1" {return .None}
+        return .Some(LinearStep {selfCoeff:1})
+    }
+    if n.op!="PLUS" && n.op!="MINUS" && n.op!="MULT" {return .None}
+    let left=t.linearStep(xs[0],binder,identity,fuel-1)? ?? return .None
+    let right=t.linearStep(xs[1],binder,identity,fuel-1)? ?? return .None
+    if n.op=="MULT" {
+        if left.a!=0 || left.selfCoeff!=0 {
+            if right.a!=0 || right.selfCoeff!=0 {return .None}
+            return .Some(LinearStep {a:checkedInt("MULT",left.a,right.b)?,b:checkedInt("MULT",left.b,right.b)?,selfCoeff:checkedInt("MULT",left.selfCoeff,right.b)?})
+        }
+        return .Some(LinearStep {a:checkedInt("MULT",right.a,left.b)?,b:checkedInt("MULT",right.b,left.b)?,selfCoeff:checkedInt("MULT",right.selfCoeff,left.b)?})
+    }
+    .Some(LinearStep {a:checkedInt(n.op,left.a,right.a)?,b:checkedInt(n.op,left.b,right.b)?,selfCoeff:checkedInt(n.op,left.selfCoeff,right.selfCoeff)?})
+}
+
+fn Encoder.summed(mut m:Encoder,t:Task,frame:u64,key:u64)->Option<u64> fails {Problem} {
+    let identity=m.tables[frame].identity.clone()
+    if identity=="" || (identity.starts_with("self:") && m.tables[frame].universe=="") {return .None}
+    let body=t.nodes[m.tables[frame].body].clone()
+    if body.op!="IF" {return .None}
+    let testNode=t.nodes[body.xs[0]].clone()
+    if testNode.op!="EQ" && testNode.op!="LE" {return .None}
+    let x=t.nodes[testNode.xs[0]].clone()
+    let stop=t.nodes[testNode.xs[1]].clone()
+    let base=t.nodes[body.xs[1]].clone()
+    let binder=m.tables[frame].binder.clone()
+    if x.op!="Bound" || x.text!=binder || stop.op!="Int" || base.op!="Int" {return .None}
+    let cutoff=std.num.parse_i64(stop.text) ?? return .None
+    let initial=std.num.parse_i64(base.text) ?? return .None
+    if cutoff<0 {return .None}
+    let step=t.linearStep(body.xs[2],binder,identity,40)? ?? return .None
+    if step.selfCoeff!=1 {return .None}
+    // Sum the arithmetic progression from cutoff+1 to n, inclusive.
+    if m.pool.cells[key].op=="Int" {
+        let n=m.pool.int(key)?
+        if n<cutoff && testNode.op=="EQ" {return .None}
+        if n<=cutoff {return .Some(m.pool.num(initial))}
+        let count=n-cutoff
+        let ends=checkedInt("PLUS",checkedInt("PLUS",n,cutoff)?,1)?
+        let sum=if count%2==0 {checkedInt("MULT",count/2,ends)?} else {checkedInt("MULT",count,ends/2)?}
+        let delta=checkedInt("PLUS",checkedInt("MULT",step.a,sum)?,checkedInt("MULT",step.b,count)?)?
+        return .Some(m.pool.num(checkedInt("PLUS",initial,delta)?))
+    }
+    if m.pool.cells[key].op!="Sym" {return .None}
+    let n=m.pool.term(key)?
+    if testNode.op=="EQ" && !(m.tables[frame].universe=="Nat" && cutoff==0) {
+        let outside=m.gate("and",m.path,"(< $n $cutoff)")
+        m.invalid=m.gate("or",m.invalid,outside)
+    }
+    let count="(- $n $cutoff)"
+    let sum="(div (* $count (+ $n $cutoff 1)) 2)"
+    let a=m.pool.num(step.a)
+    let b=m.pool.num(step.b)
+    let c=m.pool.num(initial)
+    if m.level==0 {
+        // Clear the denominator. The product of count and endpoint sum is
+        // even, so the equation has exactly one integer solution.
+        let result=m.integerTerm("")
+        let twice="(+ (* 2 ${m.pool.term(c)?}) (* ${m.pool.term(a)?} $count (+ $n $cutoff 1)) (* 2 ${m.pool.term(b)?} $count))"
+        if testNode.op=="LE" {twice="(ite (<= $n $cutoff) (* 2 ${m.pool.term(c)?}) $twice)"}
+        m.defs.push("(assert (= (* 2 ${m.pool.term(result)?}) $twice))\n")
+        return .Some(result)
+    }
+    let value="(+ ${m.pool.term(c)?} (* ${m.pool.term(a)?} $sum) (* ${m.pool.term(b)?} $count))"
+    if testNode.op=="LE" {value="(ite (<= $n $cutoff) ${m.pool.term(c)?} $value)"}
+    .Some(m.integerTerm(value))
+}
+
+test "sum recognition requires the same recursion and an exact predecessor" {
+    let p=Pool {}
+    let n=p.put("Bound","n",[])
+    let one=p.num(1)
+    let two=p.num(2)
+    let pred=p.put("MINUS","",[n,one])
+    let skip=p.put("MINUS","",[n,two])
+    let rec=p.put("SelfCall","r",[pred])
+    let wrong=p.put("SelfCall","r",[skip])
+    let varying=p.put("MULT","",[n,rec])
+    let square=p.put("MULT","",[n,n])
+    let twice=p.put("MULT","",[n,two])
+    let s=p.put("PLUS","",[rec,twice])
+    let body=p.put("MINUS","",[s,one])
+    let t=Task {vars:[],nodes:p.cells,init:body,step:body,prop:body,bound:0,temporal:false}
+    let found=t.linearStep(body,"n","op:r",20)? ?? fail Problem {why:"expected a linear step"}
+    assert found.selfCoeff==1 && found.a==2 && found.b== -1
+    assert t.linearStep(body,"n","op:other",20)?.is_none()
+    for k in [wrong,varying,square] {assert t.linearStep(k,"n","op:r",20)?.is_none()}
+}
+
+test "closed sum agrees with iteration across nonzero cutoffs and signed slopes" {
+    for a in [-3i64,0i64,5i64] {
+        let p=Pool {}
+        let n=p.put("Bound","n",[])
+        let cut=p.num(4)
+        let base=p.num(11)
+        let stop=p.put("LE","",[n,cut])
+        let one=p.num(1)
+        let pred=p.put("MINUS","",[n,one])
+        let rec=p.put("SelfCall","r",[pred])
+        let slope=p.num(a)
+        let linear=p.put("MULT","",[slope,n])
+        let delta=p.put("MINUS","",[linear,one])
+        let step=p.put("PLUS","",[delta,rec])
+        let body=p.put("IF","",[stop,base,step])
+        let t=Task {vars:[],nodes:p.cells,init:body,step:body,prop:body,bound:0,temporal:false}
+        let m=initEncoder()
+        m.tables.push(RecTable {identity:"op:r",body,binder:"n",scope:Map.new<str,u64>()})
+        let expected=11i64
+        for j in 0..151 {
+            let i=j.to_i64()
+            if i>4 {expected+=a*i-1}
+            let input=m.pool.num(i)
+            let id=m.summed(t,0,input)? ?? fail Problem {why:"missing closed form"}
+            assert m.pool.int(id)?==expected
+        }
+    }
+}

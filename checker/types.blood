@@ -4,6 +4,7 @@ namespace ridge
 struct Tail { id:u64, prefix:Vec<str> }
 struct Ty { tails:Vec<Tail>=[], tag:str, args:Vec<u64> = [], labels:Vec<str> = [], closed:bool=false }
 struct Types {
+    expressionTypes:Vec<u64>=[],
     dependencies:Map<u64,Vec<str>> = Map.new<u64,Vec<str>>(),
     resolved:Map<str,u64> = Map.new<str,u64>(),
     legacyRecords:bool=false,

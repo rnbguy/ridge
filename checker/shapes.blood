@@ -1,0 +1,77 @@
+namespace ridge
+
+// A necessary shape constraint can generate an entire successor domain
+// without requiring a whole-variable assignment. Keep every other conjunct
+// as a predicate, including repeated shape constraints.
+struct Shape {name:str,kind:str,rhs:u64}
+fn Task.shape(t:Task,k:u64)->Option<Shape> {
+    let n=t.nodes[k].clone()
+    if n.op!="EQ" && n.op!="SET_SUBSET_EQ" {return .None}
+    for side in 0..2 {
+        if side==1 && n.op!="EQ" {break}
+        let expr=t.nodes[n.xs[side]].clone()
+        let rhs=n.xs[1-side]
+        let kind=if n.op=="SET_SUBSET_EQ" {"subset"} else {expr.op.clone()}
+        if kind=="Len" || kind=="DOMAIN" {expr=t.nodes[expr.xs[0]].clone()}
+        if expr.op!="PRIME" {continue}
+        let variable=t.nodes[expr.xs[0]].clone()
+        if kind=="PRIME" && (variable.op=="Len" || variable.op=="DOMAIN") {
+            kind=variable.op.clone()
+            variable=t.nodes[variable.xs[0]].clone()
+        }
+        if variable.op!="Var" {continue}
+        return .Some(Shape {name:variable.text,kind,rhs})
+    }
+    .None
+}
+
+fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+    let label="\"${shape.name}\":\""
+    if !m.typeInfo.contains(label) {fail Problem {why:"Inconclusive: unknown successor shape"}}
+    let ty=m.typeInfo.split(label)[1].split("\"")[0].clone()
+    let values=m.values(t,shape.rhs,d,env)?
+    if shape.kind=="PRIME" {return m.assign(shape.name,d+1,values)}
+    let options=Vec.new<Alt>()
+    for dom in values {
+        let node=m.pool.cells[dom.v].clone()
+        let size=0u64
+        let element=""
+        let fields=Vec.new<u64>()
+        m.branchId+=1
+        let prefix="shaped_${m.level}_${m.branchId}"
+        if shape.kind=="Len" {
+            if !ty.starts_with("Seq(") || node.op!="Int" {fail Problem {why:"Inconclusive: need a finite sequence length"}}
+            let length=m.pool.int(dom.v)?
+            if length<0 {continue}
+            size=length.to_u64()
+            element=ty[4..ty.len()-1].clone()
+        } else {
+            if node.op!="Set" || m.pool.guarded(dom.v) || m.pool.hasTerm(dom.v) {fail Problem {why:"Inconclusive: need a concrete shape domain"}}
+            size=node.xs.len()
+            if shape.kind=="DOMAIN" {
+                if !ty.starts_with("(") {fail Problem {why:"Inconclusive: expected function type"}}
+                let pair=splitType(ty[1..ty.len()-1],"->")
+                if pair.len()!=2 {fail Problem {why:"Inconclusive: invalid function type"}}
+                element=pair[1].clone()
+            }
+        }
+        if size>4096 {fail Problem {why:"Inconclusive: successor shape budget"}}
+        let members=Vec.new<Alt>()
+        for j in 0..size {
+            let name="${prefix}_$j"
+            if shape.kind=="subset" {
+                let _=m.freshSuccessor("Bool",name,mut names,32)?
+                members.push(Alt {v:node.xs[j],g:name})
+                continue
+            }
+            if shape.kind=="DOMAIN" {fields.push(node.xs[j])}
+            let items=m.freshSuccessor(element,name,mut names,32)?
+            fields.push(if items.len()==1 {items[0].v} else {m.pack("Choice",items)})
+        }
+        let value=if shape.kind=="Len" {m.pool.put("TUPLE","",move fields)}
+            else if shape.kind=="DOMAIN" {m.pool.obj("Map",fields)?}
+            else {m.pack("Family",members)}
+        options.push(Alt {v:value,g:dom.g.clone()})
+    }
+    m.assign(shape.name,d+1,options)
+}

@@ -1,17 +1,23 @@
 namespace ridge
 
 // VMT-LIB uses a pair of constants per variable and a :next attribute.
-// Restrict output to exact scalar SMT translations, without bounded frames.
+// Translate scalar leaves and arrays with finite support without bounded frames.
 fn scalarVmt(t:Task,types:str)->str fails {Problem} {
     if t.temporal || actionProperty(t,t.init) || actionProperty(t,t.prop) {fail Problem {why:"Unsupported expression: VMT requires state predicates"}}
-    let result="; Ridge scalar transition system\n"
+    let result="; Ridge transition system\n"
     for v in t.vars {
-        let sort=if types.contains("\"$v\":\"Int\"") {"Int"} else if types.contains("\"$v\":\"Bool\"") {"Bool"} else {fail Problem {why:"Unsupported expression: VMT sort for $v"}}
+        let sort=if types.contains("\"$v\":\"Int\"") {"Int"} else if types.contains("\"$v\":\"Bool\"") {"Bool"} else if types.contains("\"$v\":\"Set(Int)\"") {"(Array Int Bool)"} else {fail Problem {why:"Unsupported expression: VMT sort for $v"}}
         result.push("(declare-fun v_${v}_0 () $sort)\n(declare-fun v_${v}_1 () $sort)\n")
         result.push("(define-fun ridge_bind_$v () $sort (! v_${v}_0 :next v_${v}_1))\n")
     }
     let init=t.smt(t.init,0,180) ?? fail Problem {why:"Unsupported expression: VMT initial predicate"}
     let step=t.smt(t.step,0,180) ?? fail Problem {why:"Unsupported expression: VMT transition"}
+    for v in t.vars {
+        if types.contains("\"$v\":\"Set(Int)\"") {
+            init="(and $init ${finiteSupport("v_${v}_0")})"
+            step="(and $step ${finiteSupport("v_${v}_1")})"
+        }
+    }
     result.push("(define-fun ridge_init () Bool (! $init :init true))\n")
     result.push("(define-fun ridge_trans () Bool (! $step :trans true))\n")
     let props=t.nodes[t.prop].xs.clone()

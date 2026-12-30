@@ -51,6 +51,20 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
             _=>?
         }
         u.declarations.insert(parts[0].clone(),result)
+        if t.nodes[xs[0]].op!="Definition" {
+            if u.annotations.lookup("decl:${parts[0]}") is .Some(note) {
+                u.generic=Map.new<str,u64>()
+                let declared=u.read(note,48)?
+                let sig=u.get(declared)
+                if sig.tag=="Operator" {
+                    if sig.args.len()!=1 {fail Problem {why:"Expected a nullary signature at ${parts[1]}"}}
+                    declared=sig.args[0]
+                }
+                try {u.unify(result,declared)?} catch {
+                    Problem {why}=>fail Problem {why:"$why at ${parts[1]}"}
+                }
+            }
+        }
         return result
     }
     if op=="History" {
@@ -186,7 +200,7 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
     }
     let ty=Vec.new<u64>()
     for y in xs { ty.push(u.infer(t,y,env)?) }
-    if op=="CheckDefinitions" {return 1}
+    if op=="CheckDefinitions" {if k==t.prop {u.expressionTypes=ty.clone()};return 1}
     if op=="Product" {
         let members=Vec.new<u64>()
         for arg in ty {members.push(u.element(arg,"Set")?)}
@@ -374,6 +388,9 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
     let inferred=Vec.new<str>()
     for uid in tree.refs.keys_view() {
         let k=tree.refs.get(uid)?
+        if tree.nodes[k].tag=="UserDefinedOpKind" && tree.value(k,"arity")=="0" && tree.value(tree.child(k,"location"),"filename")==tree.value(1,"RootModule") {
+            if u.annotations.lookup(tree.line(k)) is .Some(note) {u.annotations.insert("decl:$k",note)}
+        }
         if tree.nodes[k].tag!="OpDeclNode" || !tree.top(k) {continue}
         let v=tree.value(k,"uniquename")
         let n=std.num.parse_u64(tree.line(k)) ?? 0
@@ -413,6 +430,7 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
         let id=u.named.get(name)?
         if !u.concrete(id) {fail Problem {why:"Missing @type for $name (inference left an open type)"}}
     }
+    for j in 0..u.expressionTypes.len() {signatures.insert("expr:$j",u.render(u.expressionTypes[j]))}
     for key in u.declarations.keys_view() {
         let id=u.declarations.get(key)?
         let sig=u.get(id)

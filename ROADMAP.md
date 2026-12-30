@@ -15,6 +15,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [ ] Expand mutation tests to all witness classes and diagnose solver interruptions across every consumer. Verify uniqueness under each projected view.
    - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
 2. **Symbolic arena and encodings**
+   - [x] [Summarize unary affine predecessor recurrences](research/unbounded.md) and generate successors from sequence lengths, finite map domains and set carriers.
    - [x] Handle finite symbolic key aliases, record defaults independent of integer indices and guarded construction. Retain the zero-fallback probes in [the algorithm log](ALGORITHMS.md).
    - [x] Exercise symbolic indices, nested record and sequence values, aliasing updates to constant total maps and finite controls in the 34-case matrix. Use guarded alternatives for structured values.
    - [x] Add recursive guarded set membership, equality, intersection, flatten and duplicate-aware cardinality tests.
@@ -28,6 +29,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
+   - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.
    - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay the initial five negative controls.
    - [x] Encode light-client and relay products symbolically. Preserve packet-delay Append correlations. Replay eight controls and the relay witness in both explicit engines, with pinned existential choices for light-client replay.
    - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
@@ -48,6 +50,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] Check scalar relational Next predicates, enabledness and exact deadlock at the final depth. See [structured checking](research/structured.md) for the arena extension.
    - [ ] Extend fairness beyond the transition compiler's assignment fragment. Check arbitrary stuttering subscripts, lasso witnesses, deadlocks and temporal bounds. Verify simulation distributions and replay.
 5. **Compatibility and tooling**
+   - [x] Validate typed computed trace expressions and finite-support integer set VMT formulas.
    - [x] Exercise state-level ITF tracee, scalar VMT formulas, nested checker JSON, statistics-off config and Shai temporal checks.
    - [x] Check the scalar test command for a passing action, failed postcondition and deadlock. Cover space-separated CLI options and RPC dispatch in the launcher.
    - [x] Test offline restoration of a shared link, clipboard denial and manual selection on the browser build.

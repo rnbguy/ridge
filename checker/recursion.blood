@@ -3,6 +3,7 @@ namespace ridge
 // A recursive constructor captures its lexical environment once. Calls
 // reuse completed entries. A request for an active key denotes a cycle.
 struct RecTable {
+    identity:str="",
     body:u64, binder:str, scope:Map<str,u64>,
     answers:Map<u64,Vec<Alt>> = Map.new<u64,Vec<Alt>>(),
     active:Vec<u64> = [], members:Vec<Alt> = [], outer:str="true", universe:str="", calls:u64=0
@@ -11,6 +12,9 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     // Never truncate a feasible call. The frame checks this guard against
     // the reachable prefix before accepting a result, including under negation.
     let symbolic=m.pool.hasTerm(key)
+    if m.tables[frame].active.is_empty() && (symbolic || (m.pool.cells[key].op=="Int" && m.pool.int(key)? > 24)) {
+        if m.summed(t,frame,key)? is .Some(value) {return [Alt {v:value}]}
+    }
     if symbolic && m.tables[frame].active.len()>=m.unroll {
         m.cutRecursion=true
         m.invalid=m.gate("or",m.invalid,m.path)
@@ -195,9 +199,9 @@ fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> 
     if root {
         if frame>=8 || labels.len()!=count+1 {fail Problem {why:"Recursive operator nesting or arity"}}
         let scope=env.clone()
-        scope.insert(name,frame)
+        scope.insert(name.clone(),frame)
         let binder=std.text.join(labels.slice(1,labels.len()),":")
-        m.tables.push(RecTable {body:n.xs[count],binder,scope})
+        m.tables.push(RecTable {identity:name.clone(),body:n.xs[count],binder,scope})
     }
     let result=Vec.new<Alt>()
     for r in rows {
@@ -277,7 +281,7 @@ fn Encoder.recProject(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Al
         let scope=env.clone()
         scope.insert("self:${n.text}",frame)
         let outer=m.gate("and",saved,domain.g)
-        m.tables.push(RecTable {body:ctor.xs[1],binder:ctor.text.clone(),scope,members:members.clone(),outer:outer.clone(),universe:universe.clone()})
+        m.tables.push(RecTable {identity:"self:${n.text}",body:ctor.xs[1],binder:ctor.text.clone(),scope,members:members.clone(),outer:outer.clone(),universe:universe.clone()})
         if materialize {
             for row in m.recRows(t,frame,d,domain)? {
                 let value=m.pool.obj("Map",row.args)?

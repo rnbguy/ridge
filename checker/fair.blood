@@ -128,6 +128,20 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
             bound=move more
         }
         if bound.len()!=start {continue}
+        let shaped=for index in 0..parts.len() {
+            let .Some(shape)=t.shape(parts[index]) else {continue}
+            if bound.contains(shape.name) {continue}
+            let ready=try {t.requireBound(shape.rhs,bound,false)?;true} catch {Problem {..}=>false}
+            if !ready {continue}
+            let g=local.shaped(t,shape,d,arm.scopes[index],mut names)?
+            domain=local.gate("and",domain,g)
+            if domain=="false" {return domain}
+            names.push("(v_${shape.name}_${d+1} (_ BitVec 32))")
+            bound.push(shape.name.clone())
+            used.push(index)
+            break true
+        } else {false}
+        if shaped {continue}
         // A collection generator may depend on an otherwise open scalar.
         // Introduce one independent leaf and resume dependency resolution.
         let introduced=for i in 0..t.vars.len() {
@@ -184,6 +198,22 @@ fn Encoder.expandEdge(mut m:Encoder,t:Task,k:u64,d:u64,arm:EdgeArm,fuel:u64)->Ve
     if fuel==0 {fail Problem {why:"Inconclusive: relation nesting budget"}}
     let n=t.nodes[k].clone()
     let result=Vec.new<EdgeArm>()
+    if n.op=="IF" && actionProperty(t,k) && !actionProperty(t,n.xs[0]) {
+        let saved=m.path.clone()
+        m.path=m.gate("and",saved,arm.guard)
+        let cond=truth(m.values(t,n.xs[0],d,arm.scope)?)?
+        m.path=saved
+        for i in 1..3 {
+            let one=arm.clone()
+            one.guard=m.gate("and",arm.guard,if i==1 {cond} else {neg(cond)})
+            if one.guard=="false" {continue}
+            for b in m.expandEdge(t,n.xs[i],d,one,fuel-1)? {
+                if result.len()>=4096 {fail Problem {why:"Inconclusive: relational branch budget"}}
+                result.push(b.clone())
+            }
+        }
+        return result
+    }
     if n.op=="AND" {
         result.push(arm.clone())
         for part in n.xs {
@@ -207,10 +237,10 @@ fn Encoder.expandEdge(mut m:Encoder,t:Task,k:u64,d:u64,arm:EdgeArm,fuel:u64)->Ve
         }
         return result
     }
-    if n.op=="EXISTS3" && actionProperty(t,n.xs[1]) && !actionProperty(t,n.xs[0]) && t.nodes[n.xs[0]].op!="Universe" {
+    if n.op=="EXISTS3" && actionProperty(t,n.xs[1]) && !actionProperty(t,n.xs[0]) {
         let saved=m.path.clone()
         m.path=m.gate("and",saved,arm.guard)
-        let domains=m.values(t,n.xs[0],d,arm.scope)?
+        let domains=if t.nodes[n.xs[0]].op=="Universe" {m.termDomain(t,n.xs[0],d,arm.scope)?} else {m.values(t,n.xs[0],d,arm.scope)?}
         m.path=saved
         for domain in domains {
             let op=m.pool.cells[domain.v].op.clone()
@@ -271,16 +301,16 @@ fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64
         let branch=local.clone()
         let task=t.armTask(arm)
         let edge=branch.enabledArm(task,task.step,d,sub,arm)?
-        let g=local.gate("and",arm.guard,edge)
-        result=local.gate("or",result,g)
+        result=local.gate("or",result,edge)
     }
-    if local.invalid!="false" || local.defs!="" || local.witnessOnly || !local.symbols.is_empty() {fail Problem {why:"Inconclusive: partial action domain"}}
+    if local.invalid!="false" || local.defs!="" || local.witnessOnly {fail Problem {why:"Inconclusive: partial action domain"}}
     result
 }
 fn Encoder.enabledArm(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:EdgeArm)->str fails {Problem,NotFound} {
     let names=Vec.new<str>()
     let env=arm.scope.clone()
     let edge=local.domainEdge(t,k,d,sub,arm,mut names)?
+    edge=local.gate("and",arm.guard,edge)
     if edge=="false" && local.invalid=="false" {return edge}
     if sub is .Some(view) {
         let before=local.values(t,view,d,env)?

@@ -8,6 +8,11 @@ struct FlatVmt {
 }
 fn FlatVmt.variable(mut f:FlatVmt,ty:str,name:str,fuel:u64)->u64 fails {Problem} {
     if fuel==0 {fail Problem {why:"Unsupported expression: VMT nesting"}}
+    if ty=="Set(Int)" {
+        f.vars.push(name.clone())
+        f.sorts.push("\"$name\":\"Set(Int)\"")
+        return f.pool.put("VmtSet",name,[])
+    }
     if ty=="Int" || ty=="Bool" {
         f.vars.push(name.clone())
         f.sorts.push("\"$name\":\"$ty\"")
@@ -46,6 +51,7 @@ fn FlatVmt.combine(mut f:FlatVmt,op:str,a:u64,b:u64,cond:u64)->u64 fails {Proble
     let left=f.pool.cells[a].clone()
     if left.op!="RECORD" && left.op!="TUPLE" {
         if op=="IF" {return f.pool.put(op,"",[cond,a,b])}
+        if op=="EQ" && (f.isSet(a) || f.isSet(b)) {return f.pool.put("VmtSubset","=",[a,b])}
         if op=="EQ" {return f.pool.put(op,"",[a,b])}
         return f.pool.put(op,"",[a])
     }
@@ -72,6 +78,11 @@ fn FlatVmt.lowerVmt(mut f:FlatVmt,t:Task,k:u64,fuel:u64)->u64 fails {Problem} {
     let xs=Vec.new<u64>()
     for child in n.xs {xs.push(f.lowerVmt(t,child,fuel-1)?)}
     let id=match n.op {
+        "SET_SUBSET_EQ"=>f.pool.put("VmtSubset","=>",move xs),
+        "SET_IN"|"SET_NOT_IN"=>{
+            let member=f.pool.put("VmtMember","",move xs)
+            if n.op=="SET_NOT_IN" {f.pool.put("NOT","",[member])} else {member}
+        },
         "FUN_APP"=>f.project(xs[0],xs[1])?,
         "PRIME"|"UNCHANGED"=>f.combine(n.op,xs[0],0,0)?,
         "IF"=>f.combine(n.op,xs[1],xs[2],xs[0])?,
@@ -101,4 +112,38 @@ fn vmt(t:Task,types:str)->str fails {Problem} {
     let prop=f.lowerVmt(t,t.prop,200)?
     let task=Task {vars:f.vars,nodes:f.pool.cells,init,step,prop,bound:t.bound,temporal:t.temporal}
     scalarVmt(task,"{${std.text.join(f.sorts,",")}}")?
+}
+
+// Characteristic arrays model finite subsets of Int. Bounded support is
+// necessary and sufficient for finiteness, without fixing a numeric cutoff.
+fn finiteSupport(symbol:str)->str {
+    "(exists ((lo Int) (hi Int)) (forall ((i Int)) (=> (select $symbol i) (and (<= lo i) (<= i hi)))))"
+}
+fn FlatVmt.isSet(f:FlatVmt,k:u64)->bool {
+    let n=f.pool.cells[k].clone()
+    if n.op=="PRIME" {return f.isSet(n.xs[0])}
+    if n.op=="IF" {return f.isSet(n.xs[1]) || f.isSet(n.xs[2])}
+    n.op=="VmtSet" || n.op=="SET_UNION2" || n.op=="SET_INTERSECT" || n.op=="SET_MINUS" || n.op=="SET_ENUM" || n.op=="INT_RANGE"
+}
+fn Task.setAt(t:Task,k:u64,index:str,d:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"VMT set depth"}}
+    let n=t.nodes[k].clone()
+    let xs=n.xs.clone()
+    if n.op=="VmtSet" {return "(select v_${n.text}_$d $index)"}
+    if n.op=="PRIME" {return t.setAt(xs[0],index,d+1,fuel-1)?}
+    if n.op=="SET_ENUM" {
+        let terms="(or false"
+        for item in xs {terms.push(" (= $index ${t.smt(item,d,fuel-1)?})")}
+        return "$terms)"
+    }
+    if n.op=="INT_RANGE" {return "(and (<= ${t.smt(xs[0],d,fuel-1)?} $index) (<= $index ${t.smt(xs[1],d,fuel-1)?}))"}
+    if n.op=="IF" {return "(ite ${t.smt(xs[0],d,fuel-1)?} ${t.setAt(xs[1],index,d,fuel-1)?} ${t.setAt(xs[2],index,d,fuel-1)?})"}
+    if n.op=="SET_UNION2" || n.op=="SET_INTERSECT" || n.op=="SET_MINUS" {
+        let a=t.setAt(xs[0],index,d,fuel-1)?
+        let b=t.setAt(xs[1],index,d,fuel-1)?
+        if n.op=="SET_UNION2" {return "(or $a $b)"}
+        if n.op=="SET_MINUS" {b=neg(b)}
+        return "(and $a $b)"
+    }
+    fail Unsupported {why:"Unsupported VMT set operation"}
 }

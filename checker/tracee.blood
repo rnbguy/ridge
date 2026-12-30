@@ -84,9 +84,9 @@ fn Pool.fromITF(mut p:Pool,c:std.json.Cursor,fuel:u64)->u64 fails {std.json.Bad,
 
 // A trace fixes the variables, but an unspecified CHOOSE can still leave
 // several paths. Prove totality and uniqueness before exporting a value.
-fn Encoder.traceValue(m:Encoder,values:Vec<Alt>)->str needs {Z3} fails {Problem,std.Malformed} {
+fn Encoder.traceValue(m:Encoder,values:Vec<Alt>,ty:str)->str needs {Z3} fails {Problem,std.Malformed} {
     if m.invalid!="false" || values.is_empty() || m.witnessOnly {fail Problem {why:"Undefined trace expression"}}
-    if values.len()==1 && values[0].g=="true" && m.choices.is_empty() {return m.pool.itf(values[0].v)}
+    if values.len()==1 && values[0].g=="true" && m.choices.is_empty() {return m.pool.typedITF(values[0].v,ty)}
     let cfg=Z3.config()
     let ctx=Z3.new_context(cfg)
     Z3.free_config(cfg)
@@ -100,13 +100,13 @@ fn Encoder.traceValue(m:Encoder,values:Vec<Alt>)->str needs {Z3} fails {Problem,
         let outcome=query(ctx,"(push 1)\n(assert ${a.g})\n(check-sat)\n(pop 1)")?
         if outcome.trim()=="unsat" {continue}
         if outcome.trim()!="sat" || result!="" {fail Problem {why:"Non-unique trace value"}}
-        result=m.pool.itf(a.v)
+        result=m.pool.typedITF(a.v,ty)
     }
     if result=="" {fail Problem {why:"Undefined trace expression"}}
     result
 }
 
-fn traceValues(t:Task,o:Options,types:str,source:str)->str needs {Z3} fails {std.json.Bad,std.Malformed,Problem,NotFound} {
+fn traceValues(t:Task,o:Options,types:str,signatures:Map<str,str>,source:str)->str needs {Z3} fails {std.json.Bad,std.Malformed,Problem,NotFound} {
     let names=o.prop.split(",")
     let keys=t.nodes[t.prop].xs.clone()
     if names.len()!=keys.len() {fail Problem {why:"Expected state expressions"}}
@@ -127,12 +127,7 @@ fn traceValues(t:Task,o:Options,types:str,source:str)->str needs {Z3} fails {std
         for i in 0..keys.len() {
             if actionProperty(t,keys[i]) {fail Problem {why:"Expected a state expression"}}
             let values=m.values(t,keys[i],0,env)?
-            let result=m.traceValue(values)?
-            let node=t.nodes[keys[i]].clone()
-            if node.op=="Var" && values.len()==1 {
-                let label="\"${node.text}\":\""
-                if types.contains(label) {result=m.pool.typedITF(values[0].v,types.split(label)[1].split("\"")[0])}
-            }
+            let result=m.traceValue(values,signatures.lookup("expr:$i") ?? "")?
             fields.push("${std.json.encode(names[i])}:$result")
         }
         rows.push("{${std.text.join(fields,",")}}")
