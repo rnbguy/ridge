@@ -70,7 +70,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] Resolve MC5_8 and MC9_8 PostconditionSorted. Require full encoding confirmation for speculative counterexamples. Compare nine reduced inputs on the two solver paths.
    - [x] Record optimized timings and validate all 80 processes for five four-engine comparisons.
    - [x] Reduce FiniteGraphs to 105 guards at depth 1 and packet delay to 1.86 s at depth 3. See [measurements](research/semantics.md). Keep all 27 states, both invariants and replay of both engines' constant-map witnesses.
-   - [x] Add native frontend, lowering, inference and search timings, clean-package sequence checks and checksums for three release assets.
+   - [x] [Measure all nine protocol models and 80 timed processes](research/sized.md). Add native stage timings, clean-package sequence checks and checksums for three release assets.
    - [ ] Profile time by stage on larger models, including transition encoding, solving, and trace extraction. Rerun the four-engine suite on each release.
 7. **Release**
    - [x] Package a single x86-64 ELF, verify frozen dependencies, test isolated launch and reject truncated payloads. Complete the source archive test with the existing host toolchain. Consolidate nine local Blood packages into workspace.blood.

@@ -44,3 +44,25 @@ Native profiling with --profiling=true appends elapsed nanoseconds for frontend,
 The [Boolean option matrix](../evidence/semantics/boolean-options.tsv) compares exit codes on NatCounter with check, --length=1 and --inv=Inv, adding one argument per row. The original implementation rejected nine of the first eleven arguments that Apalache accepted. Ridge now accepts explicit true, false, yes, no, 1 and 0 for debug, no-deadlock, output-traces, profiling, smtprof and write-intermediate. An explicit false overrides a true checker setting. The packaged CLI also recognizes a separate Boolean token, without consuming the next module path for a standalone switch.
 
 These checks compare acceptance. Ridge emits profile.tsv and its own diagnostic wording. The Apalache run directory, profile-rules.txt and profile.csv formats remain distinct. The clean-install regression also checks relative JSON export without a PWD variable. Resolve the actual working directory before starting the parser in the bundled module directory.
+
+## 30 December 2026 measurements
+
+On the [87-case suite](../evidence/semantics/polynomial.tsv), Ridge matched 87 expected results. Apalache matched 29, disagreed on 2 and left 56 unresolved. TLC and sTLA+ each matched 46 and left 41 unresolved. This selection stresses relational, recursive and temporal cases. Many are outside the executable fragment of the reference tools. IndexLogic and BranchStop retain their previously identified disagreements. The latter uses a stronger mixed-frontier deadlock contract in Ridge.
+
+The [80 timed invocations](../evidence/semantics/optimized.tsv) include one warm-up per tool and case. All passed the result and depth checks. The table shows wall time in milliseconds, using the median of the three remaining fresh processes per cell. Tool order rotates between rounds. The run used two Linux vCPUs, a Blood release core with optimization level 3 and full LTO, the pinned Apalache distribution, its bundled TLC and the pinned sTLA+ CLI. Some local test work overlapped the first rounds. Startup contributes substantially. The bounded and exhaustive searches use different algorithms and stopping rules.
+
+| Case and bound | Ridge | Apalache | TLC | sTLA+ |
+|---|---:|---:|---:|---:|
+| NatCounter, 4 | 28 | 2368 | 929 | 18 |
+| HourClockTyped, 15 | 55 | 1615 | 570 | 16 |
+| RecordExcept987, 6 | 39 | 2128 | 585 | 17 |
+| TwoPhase TMCommittedEx, 7 | 336 | 3220 | 745 | 24 |
+| TwoPhase RMAllCommittedEx, 10 | 3651 | 5074 | 707 | 26 |
+
+The [nine pinned original protocol checks](../evidence/semantics/industrial.tsv) used the same optimized core. Eight passed through the requested bounds. Relay produced its expected depth-two witness. These are individual runs. The [stage counters](../evidence/semantics/stages.tsv) locate two different costs. Single-chain checking spent 7.19 of 7.30 seconds in search, with a peak of about 530 MiB. IBC core spent 1.14 of 1.58 seconds in the frontend. The next profiling step is to separate solver time from formula construction inside search and measure parsing on repeated identical module graphs.
+
+These measurements cover the checker at f79d5f2 before the follow-up CLI spelling and working-directory fix. The packaged binary has additional first-run extraction cost. Reproduction requires the pinned external tools and protocol sources described in the [upstream study](upstream/README.md).
+
+    runs/parity differential "$PWD" "$PWD/runs/ridge" "$PWD/runs/comparison"
+    runs/parity bench "$PWD" "$PWD/runs/ridge" "$PWD/runs/trials"
+    runs/parity upstream "$PWD" "$PWD/runs/ridge" "$PWD/runs/study" "$PWD/runs/real" ridge
