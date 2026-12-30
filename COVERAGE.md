@@ -1,14 +1,12 @@
 # Ridge compatibility with Apalache 0.63.0
 
-This is an experimental Blood checker. A command matching a documented status can still emit different diagnostics, inferred types, solver results on related inputs or a different trace. See [differential testing](PORTING.md).
-
-> **Release warning** — Linux v0.1.0-alpha.3 can miss violations involving operator names and TLC overrides. It can also report invalid counterexamples. The [five P0 corrections and regression tests](research/soundness/README.md) are on main. The published alpha.3 package still has the audited behavior.
+Ridge targets the Apalache CLI and language features below. Matching exit codes can hide differences in inferred types, diagnostics, traces and checking scope. See [differential testing](PORTING.md) and [release and upgrade guidance](README.md#releases-and-upgrades).
 
 🟢 means the stated tests pass. 🟡 means useful implementations with limits. 🔴 means an open gap or disagreement.
 
 | Status | Capability | Observed behavior and limits |
 |---|---|---|
-| 🟢 | Audit follow-up | [All 46 P0 regression cases and the Explorer test pass](research/soundness/README.md). [R06–R13](research/audit-followup.md) are covered by regression tests. All 36 original audit cases match. |
+| 🟢 | Audit follow-up | All 36 [original audit cases](research/audit-followup.md) pass. The [R01–R05 suite](research/soundness/README.md) covers 46 CLI cases and Explorer. The [R06–R13 checks](research/audit-followup.md) cover search, traces, the frontend, packaging and validation. |
 | 🟢 | CLI status tests | All 17 parse, 75 typecheck and 2 simulation cases. 237 of 250 check statuses. All 236 expected successes across commands. Ridge also checks 11 unsupported recursion cases and TestFolds. |
 | 🟡 | Front end | sTLA+ SANY XML with UID resolution, inlining, operator arguments, selected instances and aliases. 71/71 Snowcat statuses, including 40 formerly rejected positive examples. 14/14 documentation statuses, 13 of which are rejections. |
 | 🟡 | Upstream protocols | [Nine original Tendermint and IBC inputs](research/upstream/README.md). Legacy annotations and inferred state types require explicit options. |
@@ -27,7 +25,7 @@ This is an experimental Blood checker. A command matching a documented status ca
 | 🟡 | Formatting and tooling | CLI fmt with annotation preservation checks, highlight, ir and replay. Formatting coverage and transformed TLA+ output differ. Web editing uses CodeMirror. |
 | 🔴 | Exact parity | [InfDomFun](ALGORITHMS.md) has one semantic disagreement. The three encoding options now check both the point update and unchanged neighbors in OverrideInt and a finite control in OverrideWindow. Both formerly timed-out sorted postconditions now return bounded passes in Ridge. Apalache timed out. |
 | 🟡 | [RPC](rpc/README.md) | Five Shai unary endpoints, JSON-RPC Explorer snapshots and selected paths. Synchronous, loopback only. Replay-based exploration, scalar restrictions and incomplete protocol parity. |
-| 🟡 | Native bundles | Linux x86-64, Linux ARM64 and Apple silicon. Single-file installation with first-run extraction. Includes native solvers, parser and RPC server. |
+| 🟡 | Native bundles | One self-extracting [executable per platform](README.md#releases-and-upgrades) with the solvers, parser and RPC server. See [runtime requirements](distribution/README.md#contents-and-platform). |
 | 🔴 | Full distribution | One-step test covers scalar and structured relational postconditions and deadlocks. State-level ITF tracee preserves loop indices and evaluates typed enabledness. VMT supports scalar leaves, closed products and selected finite integer set expressions. Config only supports statistics off. Full command parity remains open. Missing full tuning dictionary, output directory contract, diagnostics, complete encodings and full CLI help. |
 | 🔴 | Production validation | Need broader differential checks, exact type and trace validation, large models, clean-machine checks, resource isolation, failure injection, release signing and long-running stability tests. |
 

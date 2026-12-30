@@ -1,6 +1,6 @@
 # Native Ridge packages
 
-Each target ships one self-extracting executable for Linux x86-64, Linux ARM64 or Apple silicon. It targets the subset of Apalache 0.63.0 in [COVERAGE.md](../COVERAGE.md). Use a temporary alias in a shell that can tolerate experimental results. Keep upstream available for comparison.
+[Install the native package](../README.md#releases-and-upgrades) for your platform. The launcher extracts its dependencies on first use. Check [Apalache compatibility](../COVERAGE.md) before using a temporary alias. Keep upstream available for comparison.
 
 ```bash
 alias apalache="$HOME/.local/bin/ridge"
@@ -15,7 +15,7 @@ Bash expands aliases in interactive shells. For a script use the absolute path o
 
 ## Contents and platform
 
-The `test` command checks a postcondition at depth one and retains initial deadlock checking. Exact deadlock support is limited to scalar encodings. It does not duplicate Apalache’s random witness choices or every output file.
+The `test` command requires an enabled step and checks its postcondition at the destination. A terminal destination is valid. For deadlock freedom, use [`check --exact-deadlock`](../docs/usage.md#scope-and-diagnostics) on supported scalar or structured transitions. Witness choices and output files may differ from Apalache.
 
 The optimized launcher includes a compressed tar archive with the core checker, RPC server, sTLA+ 1.13.0, TLA+ modules, Z3 4.14.1, cvc5 and selected shared libraries, and dependency notices. Blood 0.0.26 resolves xml, verify, grpc, proto, http and jsonrpc through the checked-in manifests and locks. The sTLA+ binary is pinned separately in [setup](../SETUP.md) and verified again during packaging. The Z3 C API and cvc5 executable remain native dependencies. Running the bundle does not require the checkout, a JRE, Node, Python, Blood, or internet access.
 
@@ -56,7 +56,7 @@ install -Dm755 runs/ridge "$HOME/.local/bin/ridge"
 
 The smoke test checks two racing cold launches, an alias symlink, spaces in arguments, both solvers and Explorer. Install grpcurl on PATH for the Shai ping. The smoke test uses loopback ports 19822 and 19823. Run `distribution/check.sh` for the integrated build, differential checks and browser tests on a provisioned test checkout. It writes generated web assets and uses port 19825. For the timing sweep, build runs/parity per SETUP.md and run `distribution/bench.sh` with GNU time installed and no other intensive workloads.
 
-For rollback install a previously verified release. Restore the Pages build by reverting the relevant commit and letting CI rebuild it.
+For rollback, choose a verified build that includes the [correctness fixes](../README.md#releases-and-upgrades). Restore the Pages build by reverting the relevant commit and letting CI rebuild it.
 
 ## Blood workspace
 

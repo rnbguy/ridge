@@ -2,7 +2,7 @@
 
 ## Command line
 
-Start with the [installation example](../README.md). From a checkout, run
+[Install Ridge](../README.md#releases-and-upgrades) and run these examples from the repository root.
 
 ```sh
 ridge typecheck corpus/MC3_TwoPhaseTyped.tla
@@ -43,13 +43,15 @@ For a successful simulation, `reached` is the maximum sampled depth, `shortestRu
 | empty-init | No initial states, no counterexample |
 | unsupported, ill-typed, invalid-input, resource-limit, unknown, timeout, cancelled, inconclusive | No successful verification claim |
 
-The default keeps the compatibility policy. `--exact-deadlock` includes the initial and final reachable states, even at bound zero. `--no-deadlock` disables the check. The last explicit mode controls the CLI request.
+The default deadlock check can miss a terminal state while another branch continues. `--exact-deadlock` checks each reachable state for a successor through the final depth, including the initial state at bound zero. `--no-deadlock` disables the check. The last explicit mode controls the CLI request.
 
-`--relational` opts into native Z3 checking with direct SMT relations on typed integer and Boolean state. It allows a primed variable to be constrained without a preceding assignment. ENABLED binds a private successor. Structured state, cvc5 and portfolio checking are outside this mode. The default retains assignment-order diagnostics.
+Use `--relational` when a transition constrains a primed variable before assigning it. The native Z3 backend supports integers, Booleans, [integer sequences with symbolic lengths](../research/sized.md) and [structured successors](../research/structured.md#successors) such as records, tuples and collections with known generators. `ENABLED` uses its own successor. This mode excludes cvc5 and portfolio searches.
+
+Try the command above with [RelationProduct.tla](../corpus/RelationProduct.tla) in place of `RelationalSteps.tla` and a fresh output directory. Both checks reach depth three. The first uses the scalar engine and the second uses the arena to constrain a sequence, set and function together.
 
 For backend diagnostics, force `--ridge-engine=scalar`, `--ridge-engine=arena` or `--ridge-engine=packed` on a supported input. An inapplicable forced engine produces an error. For planning experiments, use `--representation=adaptive` or `--representation=threshold` separately. Inspect the actual engine in the summary.
 
-The core accepts `--key=value`. The launcher also accepts separate values for known options. Set `--init`, `--next` and `--cinit` for alternative operators. Use a fresh output directory for each run. The [Linux bundle](../distribution/README.md) includes the solver and [RPC tools](../rpc/README.md).
+The core accepts `--key=value`. The launcher also accepts separate values for known options. Set `--init`, `--next` and `--cinit` for alternative operators. Use a fresh output directory for each run. The [native bundle](../distribution/README.md) includes the solver and [RPC tools](../rpc/README.md).
 
 For older specs, `--infer-missing` infers unannotated state variables from the checked expressions. Constants still need annotations. An unresolved variable is an error. Use `--features=no-rows` for nested square-bracket types and legacy records with different field sets. This checks shared field types and does not add fields to runtime values. Use the default strict mode for new specs.
 

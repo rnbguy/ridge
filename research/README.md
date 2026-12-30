@@ -1,8 +1,6 @@
 # Representation experiments
 
-See [multicore measurements and reproduction steps](multicore.md).
-See the [upstream protocol regressions](upstream/README.md) for the latest results on Tendermint and IBC.
-See the [Tendermint and IBC audit](informal-systems.md) for the limits of these results on upstream models.
+See the [multicore measurements](multicore.md), the [Tendermint and IBC regression suite](upstream/README.md) and the [later protocol measurements](sized.md#30-december-2026-measurements). The [initial protocol audit](informal-systems.md) records the earlier failures.
 
 Ridge can keep an entire map behind a selector or use that selector to guard its individual entries. An experimental planner chooses at each frame. It keeps past frames intact.
 

@@ -2,7 +2,7 @@
 
 ## Correctness audit follow-up
 
-[Five P0 corrections](research/soundness/README.md) are on main. The [original audit](research/audit-9ef270f/README.md) remains a historical record. The expanded suite covers 46 CLI cases plus Explorer. All 36 original audit cases now pass.
+Ridge [shipped the fixes for R01–R13](README.md#releases-and-upgrades) from the [original audit](research/audit-9ef270f/README.md). All [36 audit cases](evidence/audit-followup/audit.tsv) pass. The [expanded regression suite](research/soundness/README.md) covers 46 CLI cases and Explorer.
 
 - [x] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
 - [x] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.
@@ -22,9 +22,9 @@ See [the follow-up and reference comparisons](research/audit-followup.md). Keep 
 
 ## Broader work queue
 
-See the [parity execution plan](docs/parity-plan.md) for the next implementation order, subsystem acceptance tests and how to adjudicate disagreements with Apalache.
+The [original parity plan](docs/parity-plan.md) describes the baseline, acceptance tests and how to adjudicate disagreements with Apalache. Use the checklist below for current status. Each completed item records a specific test. Broader gaps stay open.
 
-Use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
+Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
 
 1. **Soundness and differential testing**
    - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Keep the 12 resolved [tutorial statuses](evidence/current/tutorial.tsv) separate from the eight historical reference timeouts.

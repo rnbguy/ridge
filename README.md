@@ -2,17 +2,19 @@
 
 [Open the editor](https://ranadeep.in/ridge/) · [Downloads](https://github.com/rnbguy/ridge/releases) · [Supported features](COVERAGE.md)
 
-Ridge checks TLA+ specifications for counterexamples. The symbolic checker is written in Blood. The browser editor also supports a subset of Quint and explicit checking with sTLA+.
+Ridge is a symbolic TLA+ model checker written in Blood. Use the Apalache-style CLI or check a specification locally in your browser. The editor also supports a subset of Quint and explicit checking with sTLA+.
 
-**Alpha.** A bounded pass covers only the requested number of steps. A timeout or unsupported expression leaves the question open.
+**Ridge is in alpha.** A bounded pass covers only the reported depth. A timeout or unsupported expression leaves the question open.
 
-> **Release warning** — Linux v0.1.0-alpha.3 can miss violations involving operator names and TLC overrides. It can also report invalid counterexamples. The [five P0 corrections and regression tests](research/soundness/README.md) are on main. The published alpha.3 package still has the audited behavior.
+## Try it in your browser
 
-## Try it in a minute
+[Open the editor](https://ranadeep.in/ridge/), choose **Countdown** and run the check. Follow the trace to the first state that breaks the invariant.
 
-Open the editor, choose **Countdown** and run the check. Follow the values in the trace to find the first state that breaks the invariant. The editor runs locally in your browser.
+## Releases and upgrades
 
-Download the [alpha package](https://github.com/rnbguy/ridge/releases) for your machine. GitHub lists a SHA-256 digest alongside each asset.
+[Ridge v0.1.0-alpha.4](https://github.com/rnbguy/ridge/releases/tag/v0.1.0-alpha.4) was the first release to fix [R01–R05](research/soundness/README.md) and [R06–R13](research/audit-followup.md). **Rerun checks you relied on from earlier builds.** Those builds could miss violations involving operator names or TLC overrides and report invalid sequence counterexamples.
+
+Download the executable for your platform from [GitHub Releases](https://github.com/rnbguy/ridge/releases). Compare the downloaded file’s SHA-256 digest with the one GitHub lists for that asset.
 
 | Platform | Download |
 |---|---|
@@ -20,13 +22,15 @@ Download the [alpha package](https://github.com/rnbguy/ridge/releases) for your 
 | Linux ARM64 | `ridge-linux-arm64` |
 | macOS Apple silicon | `ridge-macos-arm64` |
 
-On Linux, use the matching filename in this command.
+On Linux, substitute the filename for your architecture.
 
 ```sh
 install -Dm755 ridge-linux-x86_64 "$HOME/.local/bin/ridge"
 ```
 
-On macOS, run `chmod +x ridge-macos-arm64` and move it to a directory on your PATH as `ridge`. The alpha uses local ad hoc signing without Apple notarization.
+On macOS, run `chmod +x ridge-macos-arm64` and move it to a directory on your PATH as `ridge`. The macOS executable uses ad hoc signing without Apple notarization.
+
+## Check a specification
 
 With Ridge on your PATH, try [NatCounter.tla](examples/NatCounter.tla) from this repository.
 
