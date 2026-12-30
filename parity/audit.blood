@@ -7,62 +7,85 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
     if !out.starts_with("/") || std.sys.Fs.exists(out)? {return 2}
     let failed=0u64
     let total=0u64
-    for row in std.sys.Fs.read_text("$report.tsv")?.lines() {
+    let rows=std.sys.Fs.read_text("$report.tsv")?
+    if !adjudicate("cli",std.sys.Fs.read_text("$root/evidence/baseline/cli.tsv")?,rows,std.sys.Fs.read_text("$root/evidence/expectations-v1.tsv")?) {return 2}
+    for row in rows.lines() {
         let cols=row.split("\t")
         if cols.len()<4 || cols[2]!="12" {continue}
         let id=cols[0].clone()
         let run="$report/$id"
         let log=std.sys.Fs.read_text("$run/stdout")?
-        if log.contains("No initial states satisfy") {std.sys.Stdio.eprintln("empty-init $id");continue}
-        total+=1
-        let dir="$out/$id"
-        std.sys.Fs.make_dir_all(dir)?
-        let copied=child(dir,["cp","-r","$base/.","."],"modules")?
-        if copied.status!=(.Code {code:0}) {return 2}
-        let depth=0u64
-        let path=""
+        if log.contains("No initial states satisfy") && !log.contains("Violation at ") {std.sys.Stdio.eprintln("empty-init $id");continue}
+        let latest=0u64
+        let alias=""
+        let announced=1u64
         for line in log.lines() {
+            if line.starts_with("Found ") && line.ends_with(" error(s)") {
+                announced=std.num.parse_u64(line.split(" ")[1]) ?? return 2
+            }
             if line.starts_with("Violation at ") {
                 let parts=line.split(" ")
-                depth=std.num.parse_u64(parts[2].split(".")[0]) ?? return 2
-                path="$run/${parts[3]}"
-                break
+                if parts.len()!=4 || !parts[3].ends_with("/violation.itf.json") || parts[3].contains("..") {return 2}
+                latest=std.num.parse_u64(parts[2].split(".")[0]) ?? return 2
+                alias="$run/${parts[3]}"
             }
         }
-        if path=="" {return 2}
-        let args:Vec<str>=[bin.clone(),"replay","--trace=$path"]
-        let temporal=false
-        let prop=""
-        for arg in cols[3].split(" ") {
-            if arg.starts_with("--inv=") || arg.starts_with("--temporal=") {
-                prop=arg.split("=")[1].clone()
-                temporal=arg.starts_with("--temporal=")
-                args.push(arg.clone())
-            } else if arg.starts_with("--init=") || arg.starts_with("--next=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.ends_with(".tla") {args.push(arg.clone())}
-        }
-        let generated=child(dir,args,"generate")?
-        let doc=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
-        let states=doc.field("states")?
-        let count=0u64
-        while states.next_elem()? is .Some(state) {
-            if state.get_field("#meta")? is .Some(meta) {
-                if meta.get_field("index")? is .Some(idx) && idx.as_i64()?!=count.to_i64() {return 2}
+        if alias=="" || announced==0 || announced>100000 {return 2}
+        let prefix=alias[0..alias.len()-".itf.json".len()].clone()
+        let folder=alias[0..alias.len()-"/violation.itf.json".len()].clone()
+        let listing=child(run,["find",folder,"-maxdepth","1","-name","violation*.itf.json","-print"],"inventory")?
+        if listing.status!=(.Code {code:0}) || listing.stdout.trim().lines().len()!=announced+1 {return 2}
+        for number in 1..=announced {
+            total+=1
+            let path="$prefix$number.itf.json"
+            let raw=std.sys.Fs.read_text(path)?
+            if number==announced && raw!=std.sys.Fs.read_text(alias)? {return 2}
+            let dir="$out/$id-$number"
+            std.sys.Fs.make_dir_all(dir)?
+            let copied=child(dir,["cp","-r","$base/.","."],"modules")?
+            if copied.status!=(.Code {code:0}) {return 2}
+            let module=""
+            let args:Vec<str>=[bin.clone(),"replay","--trace=$path"]
+            let temporal=false
+            let prop=""
+            for arg in cols[3].split(" ") {
+                if arg.ends_with(".tla") {module=arg[0..arg.len()-4].clone()}
+                if arg.starts_with("--inv=") || arg.starts_with("--temporal=") {
+                    prop=arg.split("=")[1].clone()
+                    temporal=arg.starts_with("--temporal=")
+                    args.push(arg.clone())
+                } else if arg.starts_with("--init=") || arg.starts_with("--next=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.ends_with(".tla") {args.push(arg.clone())}
             }
-            count+=1
-        }
-        if count!=depth+1 {return 2}
-        if temporal && doc.field("#meta")?.get_field("loopStart")?.is_none() {return 2}
-        let source=generated.stdout.clone()
-        if temporal {
-            // Keep []P in the liveness checker so TLC cannot report a bad
-            // prefix before exploring the closing edge. ReplaySpec entails the premise.
-            source=source.replace("\n====\n","\nReplayClaim == ([]<>replayPhase) => ($prop)\n====\n")
-            prop="ReplayClaim"
-        }
-        let c=ReplayCase {dir, model:id.clone(), prop, kind:"cli", depth, temporal}
-        if generated.status!=(.Code {code:0}) || !validateTrace(root,c,source)? {
-            failed+=1
-            std.sys.Stdio.eprintln("unconfirmed $id")
+            let generated=child(dir,args,"generate")?
+            let doc=std.json.Cursor.new(raw)
+            let states=doc.field("states")?
+            let count=0u64
+            while states.next_elem()? is .Some(state) {
+                if state.get_field("#meta")? is .Some(meta) {
+                    if meta.get_field("index")? is .Some(idx) && idx.as_i64()?!=count.to_i64() {return 2}
+                }
+                count+=1
+            }
+            if count==0 || (number==announced && count!=latest+1) || count>latest+1 {return 2}
+            let depth=count-1
+            if temporal && doc.field("#meta")?.get_field("loopStart")?.is_none() {return 2}
+            let source=generated.stdout.clone()
+            if temporal {
+                // Keep []P in the liveness checker so TLC cannot report a bad
+                // prefix before exploring the closing edge. ReplaySpec entails the premise.
+                source=source.replace("\n====\n","\nReplayClaim == ([]<>replayPhase) => ($prop)\n====\n")
+                prop="ReplayClaim"
+            }
+            if module=="" || generated.status!=(.Code {code:0}) {return 2}
+            let original=ReplayCase {dir:dir.clone(),model:"$id-$number",prop:prop.clone(),kind:"original",depth,temporal}
+            if validateTrace(root,original,source)? {continue}
+            for tool in ["tlc","stla"] {std.sys.write_text("$dir/original-$tool.log",std.sys.Fs.read_text("$dir/$tool.out")?)?}
+            let kind=replayMode(dir,module,raw,mut source)?
+            let c=ReplayCase {dir, model:"$id-$number", prop, kind:kind.clone(), depth, temporal}
+            if kind=="original" || !validateTrace(root,c,source)? {
+                failed+=1
+                std.sys.Stdio.eprintln("unconfirmed $id-$number")
+            }
         }
     }
     std.sys.Stdio.eprintln("$failed of $total witnesses unconfirmed")

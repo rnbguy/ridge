@@ -1,0 +1,93 @@
+namespace parity
+
+// Values and differences are candidates for existential choices only.
+// Failure to find a candidate cannot prove absence of a transition.
+fn choices(raw:str,natural:bool)->str {
+    let values:Vec<i64>=[0,1]
+    let pieces=raw.split("\"#bigint\":\"")
+    for j in 1..pieces.len() {
+        let v=std.num.parse_i64(pieces[j].split("\"")[0]) ?? continue
+        if v< -1000000000 || v>1000000000 || values.len()>=64 {continue}
+        if !values.contains(v) {values.push(v)}
+    }
+    let out=Vec.new<str>()
+    for a in values {for b in values {
+        let d=a-b
+        if natural && d<0 {continue}
+        let term="($d)"
+        if !out.contains(term) {out.push(term)}
+    }}
+    "{${std.text.join(out,",")}}"
+}
+
+// Only the action checked on recorded positive edges is instantiated.
+// Init, Inv and the final negative ENABLED obligation keep the original module.
+fn pinEdges(module:str,body:str,raw:str)->str {
+    let pinned=body.replace("MODULE $module ","MODULE ReplayFinite ")
+    let out=""
+    for line in pinned.lines() {
+        let row=line.clone()
+        if row.contains("\\E ") && !row.contains("\"") {
+            for domain in ["Int","Nat"] {
+                let key="\\in $domain:"
+                if row.contains(key) {
+                    row=row.replace(key,"\\in ${choices(raw,domain=="Nat")}:")
+                }
+            }
+        }
+        out.push("$row\n")
+    }
+    out
+}
+
+fn replayMode(dir:str,module:str,raw:str,mut source:str)->str needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    let body=std.sys.Fs.read_text("$dir/$module.tla")?
+    if (body.contains("\\in Int:") || body.contains("\\in Nat:")) && source.contains(" /\\ Next\nWitness ==") && body.contains("\\E ") {
+        let pinned=pinEdges(module,body,raw)
+        std.sys.write_text("$dir/ReplayFinite.tla",pinned)?
+        // The edge itself proves enabledness at each nonterminal prefix.
+        source=source.replace("ReplayNext == ReplayEdge /\\ (ENABLED (Next)) /\\ Next","ReplayNext == ReplayEdge /\\ Next")
+        source=source.replace("\nReplayNext ==","\nPinned == INSTANCE ReplayFinite\nReplayNext ==").replace(" /\\ Next\nWitness =="," /\\ Pinned!Next\nWitness ==")
+        return "positive-choices"
+    }
+    let doc=std.json.Cursor.new(raw)
+    let names=doc.field("vars")?
+    let vars=Vec.new<str>()
+    while names.next_elem()? is .Some(name) {vars.push(name.as_str()?)}
+    if body.contains("\nInit ==") && source.contains(" /\\ Init\nReplayEdge") {
+        let init=""
+        for line in body.split("\nInit ==")[1].lines() {
+            if line.contains("==") {break}
+            init.push("$line\n")
+        }
+        if init.contains("'") && !vars.is_empty() {
+            source=source.replace(" /\\ Init\nReplayEdge"," /\\ ENABLED (UNCHANGED <<${std.text.join(vars,",")}>> /\\ Init)\nReplayEdge")
+            return "initial-frame"
+        }
+        // Apalache's TLC stub for Gen is {} regardless of result type.
+        // For a single positive function assignment, [] is a legal choice
+        // for every positive generator bound. Check the actual domain.
+        if init.trim().contains(" = Gen(") && body.split("Gen(").len()==2 {
+            let pair=init.trim().split(" = Gen(")
+            if pair.len()!=2 || !vars.contains(pair[0]) || !pair[1].ends_with(")") {return "original"}
+            let bound=std.num.parse_u64(pair[1].split(")")[0]) ?? return "original"
+            let key=pair[0].clone()
+            let typ=doc.field("#meta")?.field("varTypes")?.field(key)?.as_str()?
+            if bound==0 || !typ.starts_with("(") || !typ.contains(" -> ") || !body.contains("@type: ${typ[1..typ.len()-1]};") {return "original"}
+            let items=doc.field("states")?.index(0)?.field(key)?.field("#map")?
+            if items.next_elem()?.is_none() {
+                source=source.replace(" /\\ Init\nReplayEdge"," /\\ DOMAIN $key = {}\nReplayEdge")
+                return "empty-function-generator"
+            }
+        }
+    }
+    "original"
+}
+
+test "only existential domains change in a positive replay copy" {
+    let body="---- MODULE M ----\nA == \\E i \\in Nat: x'=i\nB == \\A i \\in Nat: P(i)\n"
+    let reduced=pinEdges("M",body,"{}")
+    assert reduced.contains("B == \\A i \\in Nat:")
+    assert !reduced.contains("\\E i \\in Nat:")
+    assert !choices("{}",true).contains("(-1)")
+}
