@@ -6,9 +6,11 @@ Run the Blood parity binary with `semantic "$ROOT" "$RIDGE_BIN" "$fresh_director
 
 ## Successors
 
-Use --relational for predicates whose primed reads precede assignments. The scalar backend handles integers and Booleans. The arena discovers necessary generators in conjunctions in dependency order. Each remaining predicate restricts the same chosen successor. Disjuncts have separate alternatives and share the final state selectors. A private quantified successor handles enabledness. Open products have independent Int and Bool leaves. Collections need complete generators. Unsupported shapes must remain inconclusive.
+Use --relational for predicates whose primed reads precede assignments. The scalar backend handles integers and Booleans. The arena discovers necessary generators in conjunctions in dependency order. Each remaining predicate restricts the same chosen successor. Positive conjunctions distribute over action disjunctions and finite existential generators, with at most 4,096 alternatives per expansion. Each conjunct retains the scope of its witness. Disjuncts have separate alternatives and share the final state selectors. A private quantified successor handles enabledness. Open products have independent Int and Bool leaves. Collections need complete generators. Unsupported shapes must remain inconclusive.
 
 RelationProduct first reads the new function, set and sequence. Its only nonstuttering target has q = <<1>>, s = {1} and f[0] = 1. OrderedProduct expresses the same relation in assignment order. All four tools agree on that control. Only Ridge completes the unordered pair. RelationOpen permits every strictly increasing integer with a true flag, plus stuttering. A first step to 101 refutes the proposed upper bound of 100.
+
+RelationFresh invokes the same existential operator twice. Different choices are legal even though both occurrences use the same source binder. The failing property requires equality. OrderedFresh removes the redundant primed read and all four engines find unequal successors. RelationBranches also checks a nested disjunction, finite existential and open integer driving a sequence generator under both Next and ENABLED.
 
 ## Type constraints
 
@@ -28,7 +30,7 @@ ScopedIR and OrderedProduct were exported by both Ridge and Apalache. Checking e
 
 ## Remaining work
 
-- Extend successor planning through nested disjunctions, existential generators and collection constraints without an explicit candidate domain.
+- Extend successor planning to arbitrary polarity, dependent infinite binders and collection constraints without an explicit candidate domain.
 - Compare expression-level types, higher-order parameters, imported aliases and rejection locations across all Snowcat cases.
 - Add induction or a termination argument for unbounded recurrences. Extend quantified function reasoning beyond solver-supported fragments.
 - Cover higher-order and recursive JSON calls, LET, multi-binders, complete source positions and portable representations for infinite traces.
