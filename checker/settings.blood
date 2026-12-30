@@ -70,6 +70,9 @@ fn checkerSettings(mut o:Options,c:std.json.Cursor) fails {std.json.Bad,Problem,
         else if key=="next" {o.step=value.as_str()?;o.explicitNext=true}
         else if key=="config" {o.config=value.as_str()?}
         else if key=="cinit" {o.cinit=value.as_str()?}
+        else if key=="relational" {let enabled=value.as_bool()?;if o.cmd=="check" {o.relational=enabled}}
+        else if key=="infer-missing" {o.inferMissing=value.as_bool()?}
+        else if key=="output-traces" {o.outputTraces=value.as_bool()?}
         else if key=="no-deadlock" {o.skipDeadlock=value.as_bool()?}
         else if key=="view" {o.view=value.as_str()?}
         else if key=="max-error" {

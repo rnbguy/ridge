@@ -197,7 +197,9 @@ fn Encoder.trace(m:Encoder,t:Task,d:u64,result:str)->str fails { Problem } {
             if i+1>=vals.len() || vals[i]!="v_${v}_$j" { fail Problem {why:"Bad model $result"} }
             let id=std.num.parse_u64_radix(vals[i+1].replace("#x",""),16) ?? fail Problem {why:"Invalid model value"}
             if id>=m.pool.cells.len() { fail Problem {why:"Unknown cell in model"} }
-            fields.push("\"${v}\":${m.pool.itf(id)}")
+            let label="\"$v\":\""
+            let ty=if m.typeInfo.contains(label) {m.typeInfo.split(label)[1].split("\"")[0].clone()} else {""}
+            fields.push("\"$v\":${m.pool.typedITF(id,ty)}")
             i+=2
         }
         states.push("{${std.text.join(fields,",")}}")
@@ -214,9 +216,9 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     let o=input.clone()
     if o.cmd=="highlight" {std.sys.Stdio.write_out(paint(std.sys.Fs.read_text(o.file)?))?;return 0}
     if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
-    if o.cmd=="check" || o.cmd=="simulate" {settings(mut o)?}
+    if o.cmd=="check" || o.cmd=="simulate" || o.cmd=="transpile" || o.cmd=="tracee" {settings(mut o)?}
     validateParallel(o,false)?
-    if o.relational && (o.cmd!="check" || o.pathFile!="" || o.cvc || o.portfolio || o.force=="arena" || o.force=="packed") {fail Problem {why:"Unsupported relational search mode"}}
+    if o.relational && (o.cmd!="check" || o.pathFile!="" || o.cvc || o.portfolio || o.force=="packed") {fail Problem {why:"Unsupported relational search mode"}}
     if o.force!="auto" && (o.cvc || o.portfolio || o.representation!="default" || o.cmd!="check") {fail Problem {why:"Incompatible forced engine options"}}
     if o.prop=="" && o.live!="" && o.config=="" {o.prop=o.live.clone();o.live="";o.temporal=true}
     if o.pathFile!="" {
@@ -520,7 +522,7 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error,std.json.B
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        allow typed Int and Bool transition relations\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        resolve typed successor constraints including structured values\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=Name          check a state or action invariant\n  --temporal=Name     check bounded loops\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }
@@ -577,4 +579,35 @@ fn inputError(why:str)->bool {
         if why.starts_with(prefix) {return true}
     }
     false
+}
+// Tuple syntax also constructs sequences. Only the inferred type distinguishes
+// the two wire formats, including empty and nested sequences.
+fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
+    let v=p.cells[id].clone()
+    let parts=Vec.new<str>()
+    if (v.op=="TUPLE" || v.op=="Seq") && typ.starts_with("Seq(") && typ.ends_with(")") {
+        for x in v.xs {parts.push(p.typedITF(x,typ[4..typ.len()-1]))}
+        return "[${std.text.join(parts,",")}]"
+    }
+    if v.op=="Set" && typ.starts_with("Set(") && typ.ends_with(")") {
+        for x in v.xs {
+            let item=p.typedITF(x,typ[4..typ.len()-1])
+            if !parts.contains(item) {parts.push(item)}
+        }
+        return "{\"#set\":[${std.text.join(parts,",")}]}"
+    }
+    if v.op=="Record" && typ.starts_with("{") && typ.ends_with("}") {
+        let fields=splitType(typ[1..typ.len()-1],",")
+        for i in 0..v.xs.len()/2 {
+            let key=v.xs[2*i]
+            let ty=""
+            for field in fields {
+                let pair=splitType(field,":")
+                if pair.len()==2 && pair[0]==p.cells[key].text {ty=pair[1].clone()}
+            }
+            parts.push("${p.itf(key)}:${p.typedITF(v.xs[2*i+1],ty)}")
+        }
+        return "{${std.text.join(parts,",")}}"
+    }
+    p.itf(id)
 }

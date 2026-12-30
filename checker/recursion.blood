@@ -11,7 +11,7 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     // Never truncate a feasible call. The frame checks this guard against
     // the reachable prefix before accepting a result, including under negation.
     let symbolic=m.pool.hasTerm(key)
-    if symbolic && m.tables[frame].active.len()>=24 {
+    if symbolic && m.tables[frame].active.len()>=m.unroll {
         m.cutRecursion=true
         m.invalid=m.gate("or",m.invalid,m.path)
         return []
@@ -20,7 +20,7 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
         if m.tables[frame].answers.lookup(key) is .Some(done) {return done}
     }
     if m.tables[frame].active.contains(key) {fail Problem {why:"Cyclic recursive function dependency"}}
-    if m.tables[frame].calls>=4096 || m.tables[frame].active.len()>=32 {fail Problem {why:"Recursive function depth budget"}}
+    if m.tables[frame].calls>=4096 || m.tables[frame].active.len()>=m.unroll+8 {fail Problem {why:"Inconclusive: recursive depth budget"}}
 
     m.tables[frame].calls+=1
     let local=m.tables[frame].scope.clone()

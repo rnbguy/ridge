@@ -40,6 +40,20 @@ fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs
     }
 }
 priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+    // Rebuild the entire query when a cutoff may be reachable. No partial
+    // assertions or memoized answers may escape a failed coverage proof.
+    let budget=24u64
+    loop {
+        try {return boundedSearch(t,tree,o,source,types,web,probe,budget)?} catch {
+            Problem {why}=>{
+                if web || probe || budget>=96 || !why.starts_with("Inconclusive: recursive ") {fail Problem {why}}
+                budget*=2
+            },
+            _=>?
+        }
+    }
+}
+priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool,budget:u64)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     for n in t.nodes {
         if n.op=="SET_FLATTEN" {t.checkExpansion(n.xs[0])?}
         if n.op=="Seq" {fail Problem {why:"Unsupported expression: ${n.op}"}}
@@ -51,9 +65,9 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     if !t.temporal && containsTemporal(t,t.prop) {fail Problem {why:"Temporal operator in invariant"}}
     for v in t.vars { if !assigns(t,t.init,v,true) || (!o.relational && !assigns(t,t.step,v,false)) { fail Problem {why:"Incomplete assignment to $v"} } }
     let compact:Option<Program>=if o.force=="arena" || o.force=="packed" {.None} else {chooseScalar(t,tree,o,source,types)}
-    if o.relational && compact.is_none() {fail Problem {why:"Unsupported expression: relational search requires direct integer or Boolean SMT"}}
     let symmetric=if o.exact || o.relational || o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
     let m=initEncoder()
+    m.unroll=budget
     m.encoding=o.encoding.clone()
     m.typeInfo=types.clone()
     m.probe=probe
@@ -64,7 +78,9 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         m.plan=Plan {mode:o.representation.clone(),observed:t.observations()}
         m.packed=true
     }
-    if o.force=="arena" {m.packed=false}
+    m.relational=o.relational
+    if o.relational {m.symbolic=true}
+    if o.relational || o.force=="arena" {m.packed=false}
     let engine=if compact is .Some(_) {"scalar"} else if m.plan.mode!="default" {m.plan.mode.clone()} else if m.packed {"packed"} else {"arena"}
     if o.force!="auto" && engine!=o.force {fail Problem {why:"Unsupported expression: requested search engine is inapplicable"}}
     let cfg=Z3.config()
@@ -115,7 +131,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
             if defined.trim()!="unsat" {fail Problem {why:"Potential undefined transition application"}}
             extra=chunks[1].clone()
         }
-        let reach=if m.packed && !m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"} else {"(check-sat)"}
+        let reach=if extra.contains("(forall ((idx") {"(check-sat-using (then simplify propagate-values solve-eqs qe-light qe smt))"} else if m.packed && !m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"} else {"(check-sat)"}
         let check=query(ctx,"$extra\n$view\n$reach")?
         if m.invalid!="false" {
             let defined=query(ctx,"(push 1)\n(assert ${m.invalid})\n(check-sat)\n(pop 1)")?
@@ -160,7 +176,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         }
         if o.atDepth && d<t.bound {continue}
         let blocks=Vec.new<str>()
-        let tactic=if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
+        let tactic=if extra.contains("(forall ((idx") || f.bad.contains("(forall ((idx") {"(check-sat-using (then simplify propagate-values solve-eqs qe-light qe smt))"} else if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
         let bad=if o.postOnly && d==0 {"(assert false)"} else {f.bad.clone()}
         if compact is .Some(program) && !o.relational && o.pathFile=="" {
             let interval=t.intervalBad(d,program) ?? ""
@@ -206,7 +222,7 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         let _=query(ctx,"(pop 1)")?
         for block in blocks {let _=query(ctx,block)?}
         if !o.skipDeadlock && (o.exact || d<t.bound) && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
-            let enabled=if o.exact {m.enabledAt(t,t.step,d,.None,Map.new<str,u64>())?} else {m.mayStep(t,t.step,d)}
+            let enabled=if o.exact || o.relational {m.enabledAt(t,t.step,d,.None,Map.new<str,u64>())?} else {m.mayStep(t,t.step,d)}
             let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
             if dead.trim()=="sat" {
                 let trace=m.traceWithModel(t,d,query(ctx,f.read)?,ctx)?.replace("\"description\":\"Ridge Blood\"","\"description\":\"Deadlock\",\"varTypes\":$types")

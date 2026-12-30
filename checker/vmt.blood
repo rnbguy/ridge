@@ -1,0 +1,104 @@
+namespace ridge
+
+// Flatten closed products before reusing the scalar VMT emitter. Variables
+// get stable, disjoint names. Literal fields are matched by label, never order.
+struct FlatVmt {
+    pool:Pool=Pool {}, vars:Vec<str>=[], sorts:Vec<str>=[],
+    bindings:Map<str,u64>=Map.new<str,u64>(),memo:Map<u64,u64>=Map.new<u64,u64>()
+}
+fn FlatVmt.variable(mut f:FlatVmt,ty:str,name:str,fuel:u64)->u64 fails {Problem} {
+    if fuel==0 {fail Problem {why:"Unsupported expression: VMT nesting"}}
+    if ty=="Int" || ty=="Bool" {
+        f.vars.push(name.clone())
+        f.sorts.push("\"$name\":\"$ty\"")
+        return f.pool.put("Var",name,[])
+    }
+    let record=ty.starts_with("{") && ty.ends_with("}")
+    if !record && !(ty.starts_with("<<") && ty.ends_with(">>")) {fail Problem {why:"Unsupported expression: VMT sort $ty"}}
+    let offset=if record {1u64} else {2u64}
+    let parts=splitType(ty[offset..ty.len()-offset],",")
+    let xs=Vec.new<u64>()
+    for j in 0..parts.len() {
+        let field=parts[j].clone()
+        if record {
+            let pair=splitType(field,":")
+            if pair.len()!=2 {fail Problem {why:"Unsupported expression: VMT field"}}
+            xs.push(f.pool.put("Str",pair[0],[]))
+            field=pair[1].clone()
+        }
+        xs.push(f.variable(field,"${name}_$j",fuel-1)?)
+    }
+    f.pool.put(if record {"RECORD"} else {"TUPLE"},"",move xs)
+}
+fn FlatVmt.project(f:FlatVmt,k:u64,key:u64)->u64 fails {Problem} {
+    let n=f.pool.cells[k].clone()
+    let label=f.pool.cells[key].clone()
+    if n.op=="RECORD" && label.op=="Str" {
+        for j in 0..n.xs.len()/2 {if n.xs[2*j]==key {return n.xs[2*j+1]}}
+    }
+    if n.op=="TUPLE" && label.op=="Int" {
+        let i=std.num.parse_u64(label.text) ?? 0
+        if i>0 && i<=n.xs.len() {return n.xs[i-1]}
+    }
+    fail Problem {why:"Unsupported expression: VMT dynamic or missing projection"}
+}
+fn FlatVmt.combine(mut f:FlatVmt,op:str,a:u64,b:u64,cond:u64)->u64 fails {Problem} {
+    let left=f.pool.cells[a].clone()
+    if left.op!="RECORD" && left.op!="TUPLE" {
+        if op=="IF" {return f.pool.put(op,"",[cond,a,b])}
+        if op=="EQ" {return f.pool.put(op,"",[a,b])}
+        return f.pool.put(op,"",[a])
+    }
+    let binary=op=="IF" || op=="EQ"
+    if binary && (f.pool.cells[b].op!=left.op || f.pool.cells[b].xs.len()!=left.xs.len()) {fail Problem {why:"Unsupported expression: VMT shape mismatch"}}
+    let predicate=op=="EQ" || op=="UNCHANGED"
+    let record=left.op=="RECORD"
+    let xs=Vec.new<u64>()
+    for i in 0..left.xs.len() {
+        if record && i%2==0 {
+            if !predicate {xs.push(left.xs[i])}
+            continue
+        }
+        let other=if !binary {0u64} else if record {f.project(b,left.xs[i-1])?} else {f.pool.cells[b].xs[i]}
+        xs.push(f.combine(op,left.xs[i],other,cond)?)
+    }
+    f.pool.put(if predicate {"AND"} else {left.op},"",move xs)
+}
+fn FlatVmt.lowerVmt(mut f:FlatVmt,t:Task,k:u64,fuel:u64)->u64 fails {Problem} {
+    if fuel==0 {fail Problem {why:"Unsupported expression: VMT depth"}}
+    if f.memo.lookup(k) is .Some(id) {return id}
+    let n=t.nodes[k].clone()
+    if n.op=="Var" {return f.bindings.lookup(n.text) ?? fail Problem {why:"VMT free variable"}}
+    let xs=Vec.new<u64>()
+    for child in n.xs {xs.push(f.lowerVmt(t,child,fuel-1)?)}
+    let id=match n.op {
+        "FUN_APP"=>f.project(xs[0],xs[1])?,
+        "PRIME"|"UNCHANGED"=>f.combine(n.op,xs[0],0,0)?,
+        "IF"=>f.combine(n.op,xs[1],xs[2],xs[0])?,
+        "EQ"|"NE"=>{
+            let eq=f.combine("EQ",xs[0],xs[1],0)?
+            if n.op=="NE" {f.pool.put("NOT","",[eq])} else {eq}
+        },
+        _=>f.pool.put(n.op,n.text,move xs)
+    }
+    f.memo.insert(k,id)
+    id
+}
+fn vmt(t:Task,types:str)->str fails {Problem} {
+    let f=FlatVmt {}
+    let scalar=true
+    for v in t.vars {
+        let label="\"$v\":\""
+        if !types.contains(label) {fail Problem {why:"VMT missing variable type"}}
+        let ty=types.split(label)[1].split("\"")[0].clone()
+        if ty!="Int" && ty!="Bool" {scalar=false}
+        let id=f.variable(ty,"${v.len()}_$v",48)?
+        f.bindings.insert(v.clone(),id)
+    }
+    if scalar {return scalarVmt(t,types)?}
+    let init=f.lowerVmt(t,t.init,200)?
+    let step=f.lowerVmt(t,t.step,200)?
+    let prop=f.lowerVmt(t,t.prop,200)?
+    let task=Task {vars:f.vars,nodes:f.pool.cells,init,step,prop,bound:t.bound,temporal:t.temporal}
+    scalarVmt(task,"{${std.text.join(f.sorts,",")}}")?
+}

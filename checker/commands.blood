@@ -2,7 +2,7 @@ namespace ridge
 
 // VMT-LIB uses a pair of constants per variable and a :next attribute.
 // Restrict output to exact scalar SMT translations, without bounded frames.
-fn vmt(t:Task,types:str)->str fails {Problem} {
+fn scalarVmt(t:Task,types:str)->str fails {Problem} {
     if t.temporal || actionProperty(t,t.init) || actionProperty(t,t.prop) {fail Problem {why:"Unsupported expression: VMT requires state predicates"}}
     let result="; Ridge scalar transition system\n"
     for v in t.vars {
@@ -31,7 +31,7 @@ fn traceArgs(a:Vec<str>)->Options fails {Problem} {
         let arg=a[j].clone()
         if arg.starts_with("--trace=") {trace=arg[8..arg.len()].clone()}
         else if arg.starts_with("--expressions=") {names=arg[14..arg.len()].clone()}
-        else if arg.starts_with("--out-dir=") || arg.starts_with("--output=") {extra.push(arg.clone())}
+        else if arg=="--debug" || arg=="--infer-missing" || arg.starts_with("--config-file=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.starts_with("--run-dir=") || arg.starts_with("--out-dir=") || arg.starts_with("--output=") {extra.push(arg.clone())}
         else if arg.starts_with("-") {fail Problem {why:"Input error: unknown tracee option $arg"}}
         else {params.push(arg.clone())}
     }
@@ -39,7 +39,7 @@ fn traceArgs(a:Vec<str>)->Options fails {Problem} {
     else if params.len()!=1 || trace=="" || names=="" {fail Problem {why:"Input error: tracee Module.tla trace.itf.json Name,Other"}}
     extra.push(params[0].clone())
     let o=arguments(extra)?
-    o.cmd="tracee";o.prop=names;o.trace=trace
+    o.cli.push("--inv");o.cmd="tracee";o.prop=names;o.trace=trace
     o
 }
 

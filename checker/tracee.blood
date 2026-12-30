@@ -61,6 +61,8 @@ fn Pool.fromITF(mut p:Pool,c:std.json.Cursor,fuel:u64)->u64 fails {std.json.Bad,
             let items=list
             while items.next_elem()? is .Some(item) {
                 if tag=="#map" {
+                    let pair=item
+                    if pair.next_elem()?.is_none() || pair.next_elem()?.is_none() || !pair.next_elem()?.is_none() {fail Problem {why:"Expected ITF key and value"}}
                     fields.push(p.fromITF(item.index(0)?,fuel-1)?)
                     fields.push(p.fromITF(item.index(1)?,fuel-1)?)
                 } else {fields.push(p.fromITF(item,fuel-1)?)}
@@ -126,6 +128,11 @@ fn traceValues(t:Task,o:Options,types:str,source:str)->str needs {Z3} fails {std
             if actionProperty(t,keys[i]) {fail Problem {why:"Expected a state expression"}}
             let values=m.values(t,keys[i],0,env)?
             let result=m.traceValue(values)?
+            let node=t.nodes[keys[i]].clone()
+            if node.op=="Var" && values.len()==1 {
+                let label="\"${node.text}\":\""
+                if types.contains(label) {result=m.pool.typedITF(values[0].v,types.split(label)[1].split("\"")[0])}
+            }
             fields.push("${std.json.encode(names[i])}:$result")
         }
         rows.push("{${std.text.join(fields,",")}}")
@@ -164,4 +171,16 @@ test "replay captured function with override" {
     let at=copy.pool.num(4)
     let read=copy.lambdaIndex("FUN_APP",[id,at],"true")?
     assert copy.pool.int(read[0].v)?==5
+}
+
+test "ITF sequences and tuples with identical TLA syntax retain their types" {
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let pair=m.pool.put("TUPLE","",[x,x])
+    let seq=m.pool.typedITF(pair,"Seq(Int)")
+    assert seq=="[{\"#bigint\":\"1\"},{\"#bigint\":\"1\"}]"
+    assert m.pool.typedITF(pair,"<<Int,Int>>")=="{\"#tup\":$seq}"
+    let bad=std.json.Cursor.new("{\"#map\":[[1,2,3]]}")
+    let rejected=try {let _=m.pool.fromITF(bad,32)?;false} catch {Problem {..}=>true,_=>?}
+    assert rejected
 }

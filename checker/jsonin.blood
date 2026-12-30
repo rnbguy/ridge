@@ -4,6 +4,7 @@ namespace ridge
 // definitions and assumptions into the same DAG used by the SANY frontend.
 struct Imported {
     pool:Pool=Pool {}, defs:Map<str,str>=Map.new<str,str>(),
+    globals:Map<str,u64>=Map.new<str,u64>(),
     symbols:Map<str,u64>=Map.new<str,u64>(), fuel:u64=100000
 }
 priv fn identifier(name:str)->bool {
@@ -38,19 +39,52 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
     let op=node.field("oper")?.as_str()?
     let args=node.field("args")?
     if op=="OPER_APP" {
-        let .Some(target)=args.next_elem()? else {fail Problem {why:"Input error: missing operator"}}
-        if !args.next_elem()?.is_none() || target.field("kind")?.as_str()? !="NameEx" {fail Problem {why:"Only nullary IR calls supported"}}
-        return m.definition(target.field("name")?.as_str()?,depth-1)?
+        let target=args.next_elem()? ?? fail Problem {why:"Input error: missing operator"}
+        if target.field("kind")?.as_str()? !="NameEx" {fail Problem {why:"Unsupported IR operator expression"}}
+        let actual=Vec.new<u64>()
+        while args.next_elem()? is .Some(arg) {actual.push(m.expression(arg,depth-1)?)}
+        return m.call(target.field("name")?.as_str()?,actual,depth-1)?
+    }
+    let bodyFirst=op=="FUN_CTOR" || op=="SET_MAP"
+    if bodyFirst || op=="EXISTS3" || op=="FORALL3" || op=="SET_FILTER" || op=="CHOOSE3" {
+        let a=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
+        let b=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
+        let c=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
+        if !args.next_elem()?.is_none() {fail Problem {why:"Unsupported multiple IR bindings"}}
+        let binder=if bodyFirst {b} else {a}
+        if binder.field("kind")?.as_str()?!="NameEx" {fail Problem {why:"Expected IR variable binder"}}
+        let name=binder.field("name")?.as_str()?
+        if !identifier(name) {fail Problem {why:"Input error: invalid binder name"}}
+        let dom=m.expression(if bodyFirst {c} else {b},depth-1)?
+        let label="ir${m.fuel}"
+        let saved=m.symbols.clone()
+        m.symbols.insert(name.clone(),m.pool.put("Bound",label,[]))
+        let body=m.expression(if bodyFirst {a} else {c},depth-1)?
+        m.symbols=move saved
+        return m.pool.put(if op=="CHOOSE3" {"Choose"} else {op},label,[dom,body])
     }
     let xs=Vec.new<u64>()
     loop {
         let .Some(a)=args.next_elem()? else {break}
         xs.push(m.expression(a,depth-1)?)
     }
-    let symbol=match op {"IF_THEN_ELSE"=>"IF","DIV"=>"Divide","POW"=>"Power","UNARY_MINUS"=>"Negate",_=>op.clone()}
+    let symbol=match op {"IF_THEN_ELSE"=>"IF","DIV"=>"Divide","POW"=>"Power","UNARY_MINUS"=>"Negate","SET_UNARY_UNION"=>"SET_FLATTEN","SET_TIMES"=>"Product","Sequences!Len"=>"Len","Sequences!Head"=>"Head","Sequences!Tail"=>"Tail","Sequences!Append"=>"Append","Sequences!SubSeq"=>"SubSeq","FiniteSets!Cardinality"=>"Cardinality",_=>op.clone()}
     let arity=match symbol {
         "AND"|"OR"|"SET_ENUM"|"TUPLE"=>xs.len(),
-        "IF"=>3u64,
+        "IF"|"SubSeq"=>3u64,
+        "Len"|"Head"|"Tail"|"Cardinality"|"SET_FLATTEN"|"ENABLED"=>1u64,
+        "Append"|"FUN_SET"=>2u64,
+        "RECORD"|"RECORD_SET"=>{
+            if xs.len()%2!=0 {fail Problem {why:"Input error: unpaired record field"}}
+            let seen=Vec.new<str>()
+            for i in 0..xs.len()/2 {
+                let field=m.pool.cells[xs[2*i]].clone()
+                if field.op!="Str" || seen.contains(field.text) {fail Problem {why:"Invalid IR record field"}}
+                seen.push(field.text.clone())
+            }
+            xs.len()
+        },
+        "Product"=>{if xs.len()<2 {fail Problem {why:"Invalid IR product"}};xs.len()},
         "NOT"|"Negate"|"PRIME"|"UNCHANGED"|"DOMAIN"|"SET_POWERSET"=>1u64,
         "EQ"|"NE"|"GT"|"GE"|"LE"|"LT"|"PLUS"|"MINUS"|"MULT"|"Divide"|"Power"|"MOD"|"IMPLIES"|"EQUIV"|"SET_IN"|"SET_NOT_IN"|"INT_RANGE"|"SET_UNION2"|"SET_MINUS"|"SET_INTERSECT"|"SET_SUBSET_EQ"|"FUN_APP"=>2u64,
         _=>fail Problem {why:"Unsupported IR operator $op"}
@@ -59,11 +93,27 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
     m.pool.put(symbol,"",move xs)
 }
 priv fn Imported.definition(mut m:Imported,name:str,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
+    m.call(name,[],depth)?
+}
+priv fn Imported.call(mut m:Imported,name:str,actual:Vec<u64>,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
     let source=m.defs.get(name)?
     let node=std.json.Cursor.new(source)
     let params=node.field("formalParams")?
-    if !params.next_elem()?.is_none() {fail Problem {why:"IR definition requires parameters"}}
-    m.expression(node.field("body")?,depth)?
+    let saved=m.symbols.clone()
+    // Actuals have already been lowered in the caller's lexical scope.
+    m.symbols=m.globals.clone()
+    let seen=Vec.new<str>()
+    while params.next_elem()? is .Some(param) {
+        let key=param.field("name")?.as_str()?
+        if param.field("arity")?.as_i64()?!=0 {fail Problem {why:"Unsupported higher-order IR argument"}}
+        if seen.len()>=actual.len() || seen.contains(key) || !identifier(key) {fail Problem {why:"Invalid IR formal parameters"}}
+        m.symbols.insert(key.clone(),actual[seen.len()])
+        seen.push(key.clone())
+    }
+    if seen.len()!=actual.len() {fail Problem {why:"IR operator arity mismatch"}}
+    let id=m.expression(node.field("body")?,depth)?
+    m.symbols=move saved
+    id
 }
 fn importIR(source:str,o:Options)->(Task,str) fails {Problem,std.json.Bad,std.Malformed,NotFound} {
     let doc=std.json.Cursor.new(source)
@@ -95,6 +145,7 @@ fn importIR(source:str,o:Options)->(Task,str) fails {Problem,std.json.Bad,std.Ma
         vars.push(name.clone())
         if kind=="TlaConstDecl" {stable.push(m.pool.put("UNCHANGED","",[id]))}
     }
+    m.globals=m.symbols.clone()
     let conjuncts=Vec.new<u64>()
     if o.cinit!="" {conjuncts.push(m.definition(o.cinit,180)?)}
     for a in assumptions {conjuncts.push(m.expression(std.json.Cursor.new(a),180)?)}

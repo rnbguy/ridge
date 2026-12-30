@@ -221,9 +221,11 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
             body=ir.put("RecOp",std.text.join(labels,":"),move args)
         }
         // Inlining drops the formal parameter constraints of an annotated callee.
-        if ir.checking && !xs.is_empty() && t.value(t.child(k,"location"),"filename")==t.value(1,"RootModule") {
+        if ir.checking && !xs.is_empty() {
+            let moduleName=t.value(t.child(k,"location"),"filename")
+            let site=if moduleName==t.value(1,"RootModule") {t.signatureLine(k)?} else {"$moduleName/${t.line(k)}"}
             xs.push(body)
-            return ir.put("CallSite",t.signatureLine(k)?,move xs)
+            return ir.put("CallSite",site,move xs)
         }
         return body
     }

@@ -72,6 +72,12 @@ test "relational enabledness binds an integer successor instead of reusing the t
 fn Encoder.freshSuccessor(mut m:Encoder,typ:str,name:str,mut names:Vec<str>,fuel:u64)->Vec<Alt> fails {Problem} {
     if fuel==0 {fail Problem {why:"Inconclusive: successor type nesting limit"}}
     if typ=="Int" || typ=="Bool" {
+        if m.level==0 {
+            if typ=="Int" {return [Alt {v:m.integerTerm("")}]}
+            m.families=true
+            m.defs.push("(declare-const $name Bool)\n")
+            return bools(name)
+        }
         names.push("($name $typ)")
         if typ=="Bool" {return bools(name)}
         return [Alt {v:m.pool.put("Sym",name,[])}]
@@ -97,36 +103,91 @@ fn Encoder.freshSuccessor(mut m:Encoder,typ:str,name:str,mut names:Vec<str>,fuel
     [Alt {v:value}]
 }
 
-// A top-level conjunct restricts every successor. Use a state-only generator
-// even when references precede it, then check the full original predicate.
-fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
-    let names=Vec.new<str>()
+// Plan a conjunction by dependency. One necessary generator per variable
+// suffices. Other equations are extensional predicates over that same value.
+fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
     let parts=Vec.new<u64>()
     initParts(t,k,mut parts)
     let domain="true"
-    for i in 0..t.vars.len() {
-        let v=t.vars[i].clone()
+    let bound=Vec.new<str>()
+    let used=Vec.new<u64>()
+    loop {
+        let start=bound.len()
         for part in parts {
             let n=t.nodes[part].clone()
-            if n.op!="EQ" && n.op!="SET_IN" {continue}
-            let lhs=t.nodes[n.xs[0]].clone()
-            if lhs.op!="PRIME" || t.nodes[lhs.xs[0]].op!="Var" || t.nodes[lhs.xs[0]].text!=v || actionProperty(t,n.xs[1]) || t.nodes[n.xs[1]].op=="Universe" {continue}
+            if n.op!="UNCHANGED" && n.op!="EQ" && n.op!="SET_IN" {continue}
+            if n.op!="UNCHANGED" && t.nodes[n.xs[1]].op=="Universe" {continue}
+            let more=bound.clone()
+            let ready=try {t.order(part,mut more)?;true} catch {Problem {..}=>false}
+            if !ready || more.len()==bound.len() {continue}
             let g=local.rel(t,part,d+1,env)?
             domain=local.gate("and",domain,g)
-            names.push("(v_${v}_${d+1} (_ BitVec 32))")
-            break
+            if domain=="false" {return domain}
+            used.push(part)
+            bound=move more
         }
+        if bound.len()==start {break}
+    }
+    for v in bound {names.push("(v_${v}_${d+1} (_ BitVec 32))")}
+    local.branchId+=1
+    for i in 0..t.vars.len() {
+        let v=t.vars[i].clone()
         if local.next.contains(v) {continue}
-        if !t.readsSuccessor(k,v,false) && !(sub is .Some(view) && t.readsSuccessor(view,v,true)) {continue}
+        if local.level>0 && !t.readsSuccessor(k,v,false) && !(sub is .Some(view) && t.readsSuccessor(view,v,true)) {continue}
         let label="\"$v\":\""
         if !local.typeInfo.contains(label) {fail Problem {why:"Inconclusive: missing successor type for $v"}}
         let typ=local.typeInfo.split(label)[1].split("\"")[0].clone()
-        let name=if typ=="Int" || typ=="Bool" {"successor_${local.level}_$v"} else {"fieldSuccessor_${local.level}_$i"}
+        let name=if local.level==0 {"edge_${local.branchId}_$i"} else if typ=="Int" || typ=="Bool" {"successor_${local.level}_$v"} else {"fieldSuccessor_${local.level}_$i"}
         let values=local.freshSuccessor(typ,name,mut names,32)?
-        local.next.insert(v.clone(),move values)
+        if local.level==0 {
+            let g=local.assign(v,d+1,values)
+            domain=local.gate("and",domain,g)
+        } else {local.next.insert(v.clone(),move values)}
     }
-    let predicate=truth(local.values(t,k,d,env)?)?
-    let edge=local.gate("and",domain,predicate)
+    let prior=local.path.clone()
+    for part in parts {
+        if used.contains(part) {continue}
+        local.path=local.gate("and",prior,domain)
+        let predicate=truth(local.values(t,part,d,env)?)?
+        domain=local.gate("and",domain,predicate)
+    }
+    local.path=prior
+    domain
+}
+fn Encoder.successors(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    if t.nodes[k].op!="OR" {
+        let names=Vec.new<str>()
+        return m.domainEdge(t,k,d,.None,env,mut names)?
+    }
+    let merged=Map.new<str,Vec<Alt>>()
+    let result="false"
+    for arm in t.nodes[k].xs {
+        m.next=Map.new<str,Vec<Alt>>()
+        let g=m.successors(t,arm,d,env)?
+        if g=="false" {continue}
+        result=m.gate("or",result,g)
+        for v in t.vars {
+            let options=merged.lookup(v) ?? Vec.new<Alt>()
+            for a in m.next.get(v)? {if !options.contains(a) {options.push(a.clone())}}
+            merged.insert(v.clone(),move options)
+        }
+    }
+    m.next=move merged
+    result
+}
+fn Encoder.relationalEnabled(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,env:Map<str,u64>)->str fails {Problem,NotFound} {
+    if t.nodes[k].op=="OR" {
+        let result="false"
+        for arm in t.nodes[k].xs {
+            let branch=local.clone()
+            let g=branch.relationalEnabled(t,arm,d,sub,env)?
+            result=local.gate("or",result,g)
+        }
+        return result
+    }
+    let names=Vec.new<str>()
+    let edge=local.domainEdge(t,k,d,sub,env,mut names)?
+    if edge=="false" && local.invalid=="false" {return edge}
     if sub is .Some(view) {
         let before=local.values(t,view,d,env)?
         let after=local.values(t,view,d+1,env)?

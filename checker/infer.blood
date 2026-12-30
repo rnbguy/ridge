@@ -346,6 +346,20 @@ fn inferModule(t:Task,tree:Tree,source:str,extra:str,mut signatures:Map<str,str>
     u.aliasesFrom(cleanComments(extra))
     u.aliasesFrom(cleanComments(source))
     let sourceLines=source.lines()
+    // SANY line numbers are module-local. A callee can have constraints on
+    // arguments erased by inlining, including an unused accumulator.
+    for part in extra.split("\n@@module ") {
+        let body=part.lines()
+        if body.len()<2 {continue}
+        let name=body[0].clone()
+        let moduleLines=body.slice(1,body.len()).clone()
+        for j in 0..moduleLines.len() {
+            let line=moduleLines[j].trim()
+            if line=="" || line.starts_with("\\*") {continue}
+            let note=annotationAt(moduleLines,j)
+            if note!="" {u.annotations.insert("$name/${j+1}",note)}
+        }
+    }
     for j in 0..sourceLines.len() {
         let line=sourceLines[j].trim()
         if line=="" || line.starts_with("\\*") {continue}

@@ -92,7 +92,7 @@ fn Encoder.traceWithModel(mut m:Encoder,t:Task,d:u64,raw:str,ctx:u64)->str needs
     if !m.packed && !m.families && m.symbols.is_empty() {return m.trace(t,d,raw)?}
     let pool=m.materialize(ctx)?
     if m.packed || m.families {pool.realize(ctx)?}
-    let shell=Encoder {pool}
+    let shell=Encoder {pool,typeInfo:m.typeInfo.clone()}
     shell.trace(t,d,raw)?
 }
 fn Pool.hasTerm(p:Pool,k:u64)->bool {

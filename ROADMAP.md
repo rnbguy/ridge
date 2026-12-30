@@ -45,7 +45,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] Require a visible change under fairness. Cross-check FairHidden via direct formulas, configuration files and both explicit tools.
    - [x] Quantify relational scalar ENABLED predicates, return loop indices from both Z3 and cvc5 and compare a nonempty prefix with explicit engines.
    - [x] Check mixed-frontier sinks with --exact-deadlock, relational structured successors, projected changes, leads-to, nested temporal IF and equivalence. Verify loop closure and force replay to traverse the loop.
-   - [x] Check scalar relational Next predicates, enabledness and exact deadlock at the final depth. Keep structured relational Next open.
+   - [x] Check scalar relational Next predicates, enabledness and exact deadlock at the final depth. See [structured checking](research/structured.md) for the arena extension.
    - [ ] Extend fairness beyond the transition compiler's assignment fragment. Check arbitrary stuttering subscripts, lasso witnesses, deadlocks and temporal bounds. Verify simulation distributions and replay.
 5. **Compatibility and tooling**
    - [x] Exercise state-level ITF tracee, scalar VMT formulas, nested checker JSON, statistics-off config and Shai temporal checks.

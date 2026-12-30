@@ -476,5 +476,6 @@ fn Encoder.transition(mut m:Encoder,t:Task,d:u64,env:Map<str,u64>,budget:u64)->s
             return result
         }
     }
+    if m.relational {return m.successors(t,t.step,d-1,env)?}
     m.rel(t,t.step,d,env)?
 }

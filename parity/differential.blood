@@ -6,7 +6,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
     if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
-    for entry in ["BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
+    for entry in ["IndexLogic Inv pass","IndexLogic Bad bad","ScopedIR Inv pass","ScopedIR Bad bad","OrderedProduct Inv pass","OrderedProduct Bad bad","DeepSymbol Inv pass","DeepSymbol Bad bad","DeepSymbol Inv pass Finite","DeepSymbol Bad bad Finite","RelationProduct Inv pass","RelationProduct Bad bad","RelationOpen Inv pass","RelationOpen Bad bad","BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
         let p=entry.split(" ")
         let model=p[0].clone()
         let prop=p[1].clone()
@@ -14,7 +14,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
         let init=if p.len()==4 {p[3].clone()} else {"Init"}
         let label=if p.len()==4 {"$model-$init"} else {model.clone()}
         let temporal=want=="live" || want=="lasso"
-        let depth=if model=="FiniteGraphs" {"1"} else {"4"}
+        let depth=if model=="FiniteGraphs" || model=="DeepSymbol" {"1"} else {"4"}
         for tool in ["ridge","apalache","tlc","stla"] {
             if local && tool!="ridge" {continue}
             let dir="$base/$label-$prop/$tool"
@@ -32,7 +32,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
                 args.push(if tool=="ridge" {bin.clone()} else {"$root/tools/apalache/bin/apalache-mc"})
                 args.push("check")
                 args.push("--init=$init")
-                if tool=="ridge" && model=="RelationalSteps" {args.push("--relational")}
+                if tool=="ridge" && model.starts_with("Relation") {args.push("--relational")}
                 if tool=="ridge" && want=="sink" {args.push("--exact-deadlock")}
                 if want!="sink" {args.push("--no-deadlock")}
                 args.push("--length=$depth")
@@ -58,5 +58,41 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
             std.sys.Stdio.write_out("$label\t$prop\t$tool\t$status\t$result\t$want\n")?
         }
     }
+    if local && !contracts(root,bin,base)? {return 1}
     if errors==0 {0} else {1}
+}
+
+// Exercise the real CLI through both encodings and require specific failures.
+// Output files are scoped per invocation so stale witnesses cannot pass.
+fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let dir="$base/contracts"
+    std.sys.Fs.make_dir_all(dir)?
+    let specs="$root/corpus"
+    std.sys.write_text("$dir/settings.json","{\"checker\":{\"relational\":true,\"length\":2,\"inv\":[\"Bad\"],\"no-deadlock\":true}}")?
+    let cases:Vec<Vec<str>>=[
+        ["typecheck","$specs/FoldTypes.tla"],
+        ["typecheck","$specs/typing/FoldWrong.tla"],
+        ["typecheck","$specs/typing/KeepGood.tla"],
+        ["typecheck","$specs/typing/KeepBad.tla"],
+        ["typecheck","--output=ScopedIR.json","$specs/ScopedIR.tla"],
+        ["check","--inv=Inv","--length=2","--no-deadlock","ScopedIR.json"],
+        ["check","--inv=Bad","--length=2","--no-deadlock","--out-dir=ir","ScopedIR.json"],
+        ["test","--relational","$specs/RelationProduct.tla","Init","Move","Inv"],
+        ["test","--relational","--out-dir=post","$specs/RelationProduct.tla","Init","Move","Bad"],
+        ["check","--out-dir=cfg","--config-file=settings.json","$specs/RelationProduct.tla"],
+        ["tracee","--config-file=settings.json","--output=trace.json","$specs/RelationProduct.tla","cfg/violation.itf.json","q,Inv"],
+        ["transpile","--output=state.vmt","--inv=Bad","$specs/ScopedIR.tla"]
+    ]
+    let expected:Vec<u64>=[0,120,0,120,0,0,12,0,12,12,0,0]
+    for i in 0..cases.len() {
+        let args:Vec<str>=[bin.clone()]
+        for arg in cases[i] {args.push(arg.clone())}
+        let result=child(dir,args,"contract$i")?
+        if result.status is .Code {code} && code.to_u64()==expected[i] {continue}
+        std.sys.Stdio.eprintln("CLI contract $i failed ${result.stdout} ${result.stderr}")
+        return false
+    }
+    let trace=std.sys.Fs.read_text("$dir/trace.json")?
+    let program=std.sys.Fs.read_text("$dir/state.vmt")?
+    trace.contains("\"q\":[{\"#bigint\":\"1\"}]") && trace.contains("\"Inv\":true") && program.contains(":next ") && program.contains(":invar-property 0")
 }

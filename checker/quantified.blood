@@ -57,3 +57,22 @@ fn Encoder.infiniteMember(m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->
     }
     local.forIndices(good)?
 }
+
+// Quantifiers over Int and Nat use the same local SMT scope as extensional
+// function equality. A local index can never become a free state witness.
+fn Encoder.indexPredicate(m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
+    let n=t.nodes[k].clone()
+    let dom=t.nodes[n.xs[0]].text.clone()
+    if (dom!="Int" && dom!="Nat") || n.text.contains(":") {fail Problem {why:"Unsupported infinite binder"}}
+    let inner=m.underIndex()?
+    inner.states=m.states.clone()
+    inner.next=m.next.clone()
+    inner.typeInfo=m.typeInfo.clone()
+    inner.families=m.families
+    let bindings=env.clone()
+    bindings.insert(n.text.clone(),inner.indexArgument(dom))
+    let body=truth(inner.values(t,n.xs[1],d,bindings)?)?
+    if !inner.symbols.is_empty() || !inner.choices.is_empty() {fail Problem {why:"Inconclusive: unbound quantified choice"}}
+    if n.op=="EXISTS3" {return bools(neg(inner.forIndices(neg(body))?))}
+    bools(inner.forIndices(body)?)
+}
