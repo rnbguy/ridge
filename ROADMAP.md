@@ -2,21 +2,29 @@
 
 ## Correctness audit follow-up
 
-[Five P0 corrections](research/soundness/README.md) are on main. The [original audit](research/audit-9ef270f/README.md) remains a historical record. The expanded suite covers 46 CLI cases plus Explorer. The original 36-case runner still flags R06.
+[Five P0 corrections](research/soundness/README.md) are on main. The [original audit](research/audit-9ef270f/README.md) remains a historical record. The expanded suite covers 46 CLI cases plus Explorer. All 36 original audit cases now pass.
 
 - [x] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
 - [x] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.
 - [x] **R03** Preserve all initial and boxed conjuncts in SPECIFICATION or reject unsupported forms explicitly. Require order independence.
 - [x] **R04** Compare symbolic sequences extensionally, including primed operands. Check equality and its complement against the decoded ITF values.
 - [x] **R05** Share state and action classification with Explorer. Check ENABLED, slot order and invariant identity over RPC.
+- [x] **R06** Check all shorter prefixes before accepting a restricted search witness.
+- [x] **R07** Check one enabled transition and its postcondition, including terminal destinations.
+- [x] **R08** Record observed sample depths and distinguish finite exhaustion from solver failure.
+- [x] **R09** Decode ITF values against module types and require nonvacuous replay.
+- [x] **R10** Check unused local definitions in their lexical environment.
+- [x] **R11** Share computed UNCHANGED lowering across frontends and publish structured results atomically.
+- [x] **R12** Verify the web module inventory and display the search assumptions of each worker.
+- [x] **R13** Gate completed checks on structured claims, depth and witness integrity.
 
-Next address earliest failures, one-step tests, simulation depth, replay, local typing, JSON round trips, browser packaging and evidence checks (R06–R13). Keep the A01 self-loop and monitor pair as a control for reference disagreements.
+See [the follow-up and reference comparisons](research/audit-followup.md). Keep the A01 self-loop and monitor pair as a control for reference disagreements. Next expand source and JSON round trips beyond the supported fragment, and extend model-based tests to larger structured relations.
 
 ## Broader work queue
 
 See the [parity execution plan](docs/parity-plan.md) for the next implementation order, subsystem acceptance tests and how to adjudicate disagreements with Apalache.
 
-After the blockers above, use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
+Use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
 
 1. **Soundness and differential testing**
    - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Keep the 12 resolved [tutorial statuses](evidence/current/tutorial.tsv) separate from the eight historical reference timeouts.

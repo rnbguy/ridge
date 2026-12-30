@@ -1,0 +1,14 @@
+case	ridge	apalache	tlc	stla	observation
+Product.Next	12	12	12	12	First failure at 1
+Product.Flip	12	12	12	12	First failure at 1
+Terminal.C	0	0	0	0	Deadlocks off, one transition
+Terminal.test.After	0	0	0	0	Explicit control checks C
+Terminal.test.Init	12	12	12	12	Explicit control checks Init at all states
+Enabled.test.Blocked	12	12	11	11	Explicit control checks for deadlock at Init
+Terminal.simulate	0	0	na	na	Ridge reached 1 and Apalache reported ExecutionsTooShort
+Label.Inv	12	12	12	12	Bad initial state
+Label.replay	0	na	12	12	Replay generation, then Witness failure
+Shadow.Ok	120	120	0	0	Unused ill-typed local, explicit evaluation never visits it
+EnabledView.Inv	0	75	0	0	Apalache rejects this ENABLED operand
+PackageOption.Inv	0	0	0	0	Packaged Option available
+Obligations.Returns	0	0	13	13	Bounded Next loops vs explicit stuttering

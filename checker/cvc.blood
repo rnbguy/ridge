@@ -25,6 +25,9 @@ fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.
         prefix.push(f.extend)
         prefix.push("\n")
         let reached=cvcQuery("$prefix(check-sat)",o)?
+        if reached=="unsat" && (d==0 || (o.skipDeadlock && !t.temporal && !o.atDepth && o.pathFile=="")) {
+            return Report {engine:"cvc5",initialEmpty:d==0,frontierExhausted:d>0,depth:if d==0 {0} else {d-1},trace:"",cells:0,guards:0,bytes:prefix.len()}
+        }
         if reached!="sat" {fail Problem {why:"cvc5 frontier: $reached"}}
         let bad="$prefix\n${f.bad}\n(check-sat)"
         let result=cvcQuery(bad,o)?

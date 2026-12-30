@@ -1,5 +1,19 @@
 namespace ridge
-struct Report { outcomes:Vec<Outcome>=[],engine:str="unknown",deadlock:bool=false, plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+struct Report { frontierExhausted:bool=false, shortestRun:u64=0,exhaustedRuns:u64=0, outcomes:Vec<Outcome>=[],engine:str="unknown",deadlock:bool=false, plan:Plan=Plan {}, initialEmpty:bool=false, inductive:bool=false,bytes:u64=0, all:Vec<str>=[],example:str="",depth:u64, trace:str, cells:u64, guards:u64 }
+// A restricted search can witness an upper bound on the first failure.
+// Discharge every earlier frame on the original relation, with no branch
+// selection or sampling inherited from the probe.
+priv fn earliest(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,candidate:Report)->Report needs {Z3} fails {Problem,NotFound,std.Malformed} {
+    if candidate.depth==0 || o.atDepth || o.cmd!="check" {return candidate.clone()}
+    let prefix=t.clone()
+    prefix.bound=candidate.depth-1
+    let opts=o.clone()
+    opts.bound=prefix.bound
+    let prior=search(prefix,tree,opts,source,types,web,false)?
+    if prior.initialEmpty {fail Problem {why:"Inconsistent initial frontier during witness validation"}}
+    if prior.trace!="" {return prior}
+    candidate.clone()
+}
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     if o.relational {return search(t,tree,o,source,types,web,false)?}
     if o.force=="auto" && t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
@@ -11,7 +25,7 @@ fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs
             for start in 0..count {
                 opts.prefix.choices=[0,start,end]
                 let first:Option<Report>=try {.Some(search(plan,tree,opts,source,types,web,false)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
-                if first is .Some(r) && !r.initialEmpty && r.trace!="" {return r}
+                if first is .Some(r) && !r.initialEmpty && r.trace!="" {return earliest(t,tree,o,source,types,web,r)?}
             }
         }
     }
@@ -22,7 +36,8 @@ fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs
     if o.force=="auto" && probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
         let first:Option<Report>=try {.Some(search(t,tree,o,source,types,web,true)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
         if first is .Some(r) {
-            if r.initialEmpty || r.trace!="" || ((o.prop=="" || r.inductive) && r.depth==t.bound) {return r}
+            if r.trace!="" {return earliest(t,tree,o,source,types,web,r)?}
+            if r.initialEmpty || ((o.prop=="" || r.inductive) && r.depth==t.bound) {return r}
         }
     }
     // An empty successor set is only a hint. Require an independent
@@ -144,7 +159,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             if !all.is_empty() {break}
             if probe {fail Problem {why:"No path in preliminary search"}}
             if d==0 {return Report {engine:engine.clone(),initialEmpty:true,bytes,depth:0,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
-            if o.skipDeadlock && !t.temporal && !o.outputTraces && !o.atDepth {return Report {engine:engine.clone(),bytes,depth:d-1,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
+            if o.skipDeadlock && !t.temporal && !o.atDepth && o.pathFile=="" {return Report {engine:engine.clone(),bytes,depth:d-1,frontierExhausted:true,example,trace:"",cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             fail Problem {why:"Empty frontier at $d"}
         }
         if check.trim()!="sat" { fail Problem {why:"Frontier at depth $d: $check"} }
@@ -162,8 +177,9 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             let _=m.prune(t,d,ctx)?
             if o.outputTraces {let _=query(ctx,"(check-sat)")?}
         }
-        if o.outputTraces && d==t.bound {
-            if m.invalid!="false" {let _=query(ctx,"(check-sat)")?}
+        // Save a feasible prefix before an unsatisfiable extension invalidates the model.
+        if o.outputTraces && (d==t.bound || (o.skipDeadlock && !o.atDepth && !t.temporal)) {
+            if (m.invalid!="false" || d<t.bound) && query(ctx,"(check-sat)")?.trim()!="sat" {fail Problem {why:"No model for trace prefix"}}
             let raw=query(ctx,f.read)?
             example=if compact is .Some(p) {modelTrace(t,p,d,raw,ctx)?} else {m.traceWithModel(t,d,raw,ctx)?}
         }
@@ -222,7 +238,8 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
         if s.trim()!="unsat" { fail Problem {why:"Property at depth $d: $s"} }
         let _=query(ctx,"(pop 1)")?
         for block in blocks {let _=query(ctx,block)?}
-        if !o.skipDeadlock && (o.exact || d<t.bound) && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
+        let checkSource= !o.postOnly || d<t.bound
+        if checkSource && !o.skipDeadlock && (o.exact || d<t.bound) && compact.is_none() && !probe && (o.exact || m.witnessOnly || m.symbolic) {
             let enabled=if o.exact || o.relational {m.enabledAt(t,t.step,d,.None,Map.new<str,u64>())?} else {m.mayStep(t,t.step,d)}
             let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
             if dead.trim()=="sat" {
@@ -249,7 +266,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
                 }
             }
         }
-        if o.exact {
+        if checkSource && o.exact {
             if compact is .Some(p) {
                 let dead=query(ctx,"(push 1)\n${p.frames[d].deadlock}\n(check-sat)")?
                 if dead.trim()=="sat" {

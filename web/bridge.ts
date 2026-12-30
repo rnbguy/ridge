@@ -1,3 +1,4 @@
+declare const nativeModules: string[]
 type Z3Function = (...args: number[]) => number
 type Solver = Record<`_Z3_${string}`, Z3Function> & {
   _malloc(size: number): number
@@ -89,19 +90,17 @@ async function check(request: RequestData) {
   if (!quint)
     await Promise.all(
       [
-        "Apalache",
-        ...(source.match(/\bFolds\b/)
-          ? backend === "ridge"
-            ? ["RidgeFolds", "__apalache_internal"]
-            : ["Folds"]
-          : []),
-        "Variants",
+        ...nativeModules.filter(
+          (name) =>
+            backend === "ridge" || !["Sequences", "Bags"].includes(name),
+        ),
         "TwoPhaseTyped",
         "TwoPhaseTyped_typedefs",
       ].map(async (k) => {
-        const r = await fetch("../specs/" + k + ".tla")
+        const asset = k === "Folds" && backend === "ridge" ? "RidgeFolds" : k
+        const r = await fetch("../specs/" + asset + ".tla")
         if (!r.ok) throw Error("Missing support module " + k)
-        files[(k === "RidgeFolds" ? "Folds" : k) + ".tla"] = await r.text()
+        files[k + ".tla"] = await r.text()
       }),
     )
   files[file] = source

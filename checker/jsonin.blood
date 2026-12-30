@@ -141,6 +141,7 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         _=>fail Problem {why:"Unsupported IR operator $op"}
     }
     if arity!=xs.len() {fail Problem {why:"Input error: IR operator arity"}}
+    if symbol=="UNCHANGED" {return m.pool.unchanged(xs[0])}
     m.pool.put(symbol,"",move xs)
 }
 priv fn Imported.definition(mut m:Imported,name:str,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {

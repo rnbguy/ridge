@@ -161,6 +161,14 @@ function clear() {
   selectPane(false)
 }
 function changed() {
+  el("scope").textContent =
+    backend.value === "stla"
+      ? mode.value === "temporal"
+        ? "sTLA+ explores the finite graph with stuttering. Deadlock checks are off."
+        : "sTLA+ explores the finite graph. Deadlock checks are off."
+      : mode.value === "temporal"
+        ? "Ridge checks bounded loops over Next. Stuttering requires a matching transition."
+        : "Ridge checks bounded paths and reports deadlocks when no path can continue."
   clear()
   status("Ready")
   if (mode.value === "temporal") {
@@ -386,7 +394,7 @@ function check(preview = false) {
     } else
       status(
         message.backend === "ridge"
-          ? "No violation through depth " + message.bound
+          ? data.text.split(".")[0]
           : "No violation found",
         "ok",
         "check-circle",

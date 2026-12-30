@@ -1,54 +1,30 @@
 namespace ridge
-fn tlaValue(c:std.json.Cursor)->str fails {std.json.Bad,std.Malformed,Problem} {
-    let kind=c.kind()?
-    if kind==.Str {return std.json.encode(c.as_str()?)}
-    if kind==.Bool {return if c.as_bool()? {"TRUE"} else {"FALSE"}}
-    if kind==.Number {return "${c.as_i64()?}"}
+fn Pool.tlaLiteral(p:Pool,k:u64)->str fails {Problem} {
+    let v=p.cells[k].clone()
+    if v.op=="Int" {return "(${v.text})"}
+    if v.op=="Str" {return std.json.encode(v.text)}
+    if v.op=="Bool" {return if v.text=="true" {"TRUE"} else {"FALSE"}}
     let parts=Vec.new<str>()
-    if kind==.Array {
-        let list=c
-        loop {
-            let .Some(e)=list.next_elem()? else {break}
-            parts.push(tlaValue(e)?)
-        }
-        return "<<${std.text.join(parts,",")}>>"
-    }
-    if c.get_field("#bigint")? is .Some(i) {
-        let n=std.num.parse_i64(i.as_str()?) ?? fail Problem {why:"Replay integer too large"}
-        return "($n)"
-    }
-    if c.get_field("#tup")? is .Some(t) { return tlaValue(t)? }
-    if c.get_field("#set")? is .Some(items) {
-        let list=items
-        loop {
-            let .Some(e)=list.next_elem()? else {break}
-            parts.push(tlaValue(e)?)
-        }
-        return "{${std.text.join(parts,",")}}"
-    }
-    if c.get_field("#map")? is .Some(items) {
-        let list=items
-        loop {
-            let .Some(e)=list.next_elem()? else {break}
-            let key=tlaValue(e.index(0)?)?
-            let value=tlaValue(e.index(1)?)?
-            parts.push("($key :> $value)")
-        }
+    for x in v.xs {parts.push(p.tlaLiteral(x)?)}
+    if v.op=="TUPLE" || v.op=="Seq" {return "<<${std.text.join(parts,",")}>>"}
+    if v.op=="Set" {return "{${std.text.join(parts,",")}}"}
+    if v.op=="Variant" {return "(${parts[0]} :> ${parts[1]})"}
+    let fields=Vec.new<str>()
+    if v.op=="Map" {
         if parts.is_empty() {return "[dummy \\in {} |-> TRUE]"}
-        return "(${std.text.join(parts," @@ ")})"
+        for i in 0..parts.len()/2 {fields.push("(${parts[2*i]} :> ${parts[2*i+1]})")}
+        return "(${std.text.join(fields," @@ ")})"
     }
-    if c.get_field("tag")? is .Some(tag) {
-        let k=tlaValue(tag)?
-        let v=tlaValue(c.field("value")?)?
-        return "($k :> $v)"
+    if v.op=="Record" {
+        for i in 0..parts.len()/2 {fields.push("${p.cells[v.xs[2*i]].text} |-> ${parts[2*i+1]}")}
+        return "[${std.text.join(fields,",")}]"
     }
-    let record=c
-    loop {
-        let .Some(field)=record.next_field()? else {break}
-        let key=std.text.from_utf8_slice(field.key_raw)?
-        parts.push("$key |-> ${tlaValue(field.value)?}")
-    }
-    "[${std.text.join(parts,",")}]"
+    fail Problem {why:"Unsupported replay value: ${v.op}"}
+}
+fn replayValue(c:std.json.Cursor,types:str,name:str)->str fails {std.json.Bad,std.Malformed,Problem} {
+    let m=initEncoder()
+    let v=m.pool.readValue(c,types,name)?
+    m.pool.tlaLiteral(v)?
 }
 // Replay names must denote the same declarations as the checked task.
 // Unsupported anonymous clauses fail explicitly instead of using defaults.
@@ -97,7 +73,7 @@ priv fn replayLiteral(p:Pool,k:u64)->str fails {Problem} {
 }
 // Emit a constrained TLC model. Only arrival at the recorded final violation
 // causes Witness to fail. All intermediate states must satisfy the invariant.
-fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std.Malformed,std.sys.IoError,Problem,NotFound} {
+fn replay(tree:Tree,o:Options,types:str)->str needs { std.sys.Fs } fails {std.json.Bad,std.Malformed,std.sys.IoError,Problem,NotFound} {
     let raw=std.sys.Fs.read_text(o.trace)?
     let doc=std.json.Cursor.new(raw)
     let name=tree.value(1,"RootModule")
@@ -119,7 +95,7 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
             let first=doc.field("states")?.index(0)?
             while params.next_elem()? is .Some(entry) {
                 let key=entry.as_str()?
-                let value=tlaValue(first.field(key)?)?
+                let value=replayValue(first.field(key)?,types,key)?
                 source.push("ReplayValue$key == $value\n\\* CONSTANT $key <- ReplayValue$key\n")
             }
         } else {
@@ -154,7 +130,7 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
         let projection=Vec.new<str>()
         let fields=Vec.new<str>()
         for v in vars {
-            let value=tlaValue(state.field(v)?)?
+            let value=replayValue(state.field(v)?,types,v)?
             projection.push(value.clone())
             if traceProp {fields.push("$v |-> $value")}
             row.push(" /\\ $v$suffix = $value")

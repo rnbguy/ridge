@@ -1,0 +1,101 @@
+namespace parity
+
+// Freeze semantic scope only. Models, timing, search engines and cell counts
+// may differ. The witness is tied to this run and replayed separately.
+fn scopeRow(kind:str,id:str,doc:std.json.Cursor)->str fails {std.json.Bad} {
+    let bound=doc.field("bound")?.as_u64()?
+    let depth=doc.field("reached")?.as_u64()?
+    let verdict=doc.field("verdict")?.as_str()?
+    let mode=doc.field("deadlockMode")?.as_str()?
+    let property=doc.field("property")?.as_str()?
+    let jobs=doc.field("obligations")?
+    let claims=Vec.new<str>()
+    while jobs.next_elem()? is .Some(job) {
+        let name=job.field("property")?.as_str()?
+        let level=job.field("level")?.as_str()?
+        let what=job.field("verdict")?.as_str()?
+        let at=job.field("reached")?.as_u64()?
+        claims.push("$name/$level/$what/$at")
+    }
+    if claims.is_empty() {claims.push("-")}
+    "$kind\t$id\t$bound\t$depth\t$verdict\t$mode\t$property\t${std.text.join(claims,",")}"
+}
+
+fn claimMatches(kind:str,cols:Vec<str>,expected:str)->bool fails {std.json.Bad} {
+    if cols.len()!=8 {return false}
+    let doc=std.json.Cursor.new(cols[5])
+    if doc.field("version")?.as_u64()?!=1 || scopeRow(kind,cols[0],doc)?!=expected {return false}
+    let bound=doc.field("bound")?.as_u64()?
+    let depth=doc.field("reached")?.as_u64()?
+    let verdict=doc.field("verdict")?.as_str()?
+    let property=doc.field("property")?.as_str()?
+    let sample=verdict=="sample"
+    let failure=verdict=="deadlock" || verdict=="violation"
+    if depth>bound || (cols[2]=="12")!=(failure || verdict=="empty-init") {return false}
+    if sample {
+        let min=doc.field("shortestRun")?.as_u64()?
+        let exhausted=doc.field("exhaustedRuns")?.as_u64()?
+        if min>depth || (min<bound)!=(exhausted>0) || !cols[4].contains("Depth range $min..$depth, $exhausted exhausted before bound $bound.") {return false}
+    } else {
+        if !cols[4].starts_with("Depth $depth ·") {return false}
+        let early=cols[2]=="0" && depth<bound
+        if doc.field("frontierExhausted")?.as_bool()?!=early || (early && doc.field("deadlockMode")?.as_str()?!="off") {return false}
+    }
+    let raw=cols[6].clone()
+    if fingerprint(raw)!=cols[7] || failure==(raw=="-") {return false}
+    if !failure {return true}
+    if !framesMatch(raw,depth.to_i64())? {return false}
+    let meta=std.json.Cursor.new(raw).field("#meta")?
+    if meta.get_field("ridgeProperty")? is .Some(name) && name.as_str()?!=property {return false}
+    let jobs=doc.field("obligations")?
+    let temporal=false
+    while jobs.next_elem()? is .Some(job) {
+        if job.field("property")?.as_str()?==property {temporal=job.field("level")?.as_str()?=="temporal"}
+    }
+    if meta.get_field("loopStart")? is .Some(start) {return temporal && start.as_u64()?<depth}
+    !temporal
+}
+
+fn verifyScopes(kind:str,rows:str,pins:str)->bool {
+    let expected=[row.clone() for row in pins.lines() if row.starts_with("$kind\t")]
+    let i=0u64
+    for row in rows.lines() {
+        if row=="" {continue}
+        let cols=row.split("\t")
+        if cols.len()<5 {return false}
+        if (cols[2]=="0" || cols[2]=="12") && (cols[3].starts_with("check ") || cols[3].starts_with("simulate ")) {
+            if i>=expected.len() {return false}
+            let valid=try {claimMatches(kind,cols,expected[i])?} catch {std.json.Bad {..}=>false}
+            if !valid {return false}
+            i+=1
+        } else if cols.len()!=5 {return false}
+    }
+    i==expected.len() && i>0
+}
+
+test "independent edits of depth, property, frame, loop or state invalidate the evidence" {
+    let trace="{\"#meta\":{\"loopStart\":0},\"states\":[{\"#meta\":{\"index\":0},\"x\":0},{\"#meta\":{\"index\":1},\"x\":0}]}"
+    let doc="{\"version\":1,\"bound\":3,\"reached\":1,\"verdict\":\"violation\",\"deadlockMode\":\"off\",\"property\":\"Live\",\"frontierExhausted\":false,\"obligations\":[{\"property\":\"Live\",\"level\":\"temporal\",\"verdict\":\"violation\",\"reached\":1}]}"
+    let pin="cli\t1\t3\t1\tviolation\toff\tLive\tLive/temporal/violation/1"
+    let row="1\t12\t12\tcheck --temporal=Live M.tla\tDepth 1 · log\t$doc\t$trace\t${fingerprint(trace)}"
+    assert verifyScopes("cli",row,pin)
+    for field in ["Depth 1","\"property\":\"Live\"","\"index\":1","\"loopStart\":0","\"x\":0","\"reached\":1"] {
+        let changed=if field=="Depth 1" {"Depth 0"} else if field.ends_with("\"Live\"") {"\"property\":\"Safe\""} else {"${field[0..field.len()-1]}2"}
+        assert !verifyScopes("cli",row.replace(field,changed),pin)
+    }
+    assert !verifyScopes("cli",row.replace(trace,"-"),pin)
+    let invalid=trace.replace("index\":1","index\":2")
+    assert !verifyScopes("cli",row.replace(trace,invalid).replace(fingerprint(trace),fingerprint(invalid)),pin)
+    let invalidLoop=trace.replace("loopStart\":0","loopStart\":1")
+    assert !verifyScopes("cli",row.replace(trace,invalidLoop).replace(fingerprint(trace),fingerprint(invalidLoop)),pin)
+}
+
+test "a bounded pass short of the requested depth needs frontier evidence" {
+    let doc="{\"version\":1,\"bound\":5,\"reached\":4,\"verdict\":\"bounded\",\"deadlockMode\":\"off\",\"property\":\"Inv\",\"frontierExhausted\":true,\"obligations\":[{\"property\":\"Inv\",\"level\":\"state\",\"verdict\":\"bounded\",\"reached\":4}]}"
+    let pin="cli\t1\t5\t4\tbounded\toff\tInv\tInv/state/bounded/4"
+    let row="1\t0\t0\tcheck --length=5 --inv=Inv M.tla\tDepth 4 · log\t$doc\t-\t${fingerprint("-")}"
+    assert verifyScopes("cli",row,pin)
+    assert !verifyScopes("cli",row.replace("Depth 4","Depth 0"),pin)
+    assert !verifyScopes("cli",row.replace("true","false"),pin)
+    assert !verifyScopes("cli",row.replace("reached\":4","reached\":0"),pin)
+}

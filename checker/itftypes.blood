@@ -1,0 +1,109 @@
+namespace ridge
+
+// ITF uses the same JSON object for a record and for a tagged sum. Resolve
+// the ambiguity from the module, recursively, before evaluating any term.
+fn Pool.readValue(mut p:Pool,c:std.json.Cursor,types:str,name:str)->u64 fails {std.json.Bad,std.Malformed,Problem} {
+    let typ=std.json.Cursor.new(types).field(name)?.as_str()?
+    let u=Types {}
+    let ty=u.read(typ,96)?
+    let v=p.fromITF(c,96)?
+    try {p.conform(v,u,ty)?} catch {
+        Problem {why}=>fail Problem {why:"Input error: ITF value for $name requires $typ. $why"}
+    }
+}
+
+fn Pool.conform(mut p:Pool,k:u64,u:Types,id:u64)->u64 fails {Problem} {
+    let v=p.cells[k].clone()
+    let ty=u.get(id)
+    let tag=ty.tag.clone()
+    if tag==v.op && (tag=="Int" || tag=="Bool" || tag=="Str") {return k}
+    if v.op=="Str" && ty.args.is_empty() && v.text.ends_with("_OF_$tag") && tag!="Int" && tag!="Bool" {return k}
+    let args=Vec.new<u64>()
+    if (tag=="Seq" || tag=="Set") && v.op==tag {
+        for x in v.xs {args.push(p.conform(x,u,ty.args[0])?)}
+        if tag=="Set" {return p.set(args)}
+        return p.put("Seq","",move args)
+    }
+    if tag=="Tuple" && v.op=="TUPLE" && v.xs.len()==ty.args.len() {
+        for i in 0..v.xs.len() {args.push(p.conform(v.xs[i],u,ty.args[i])?)}
+        return p.put("TUPLE","",move args)
+    }
+    if tag=="Fun" && v.op=="Map" {
+        for i in 0..v.xs.len() {args.push(p.conform(v.xs[i],u,ty.args[i%2])?)}
+        return p.obj("Map",args)?
+    }
+    if tag=="Fun" && v.op=="Total" {
+        let base=p.conform(v.xs[0],u,ty.args[1])?
+        let changes=p.conform(v.xs[1],u,id)?
+        return p.put("Total","",[base,changes])
+    }
+    if tag=="Fun" && v.op=="Lambda" && u.get(ty.args[0]).tag=="Int" {
+        // The captured body is a Ridge expression, not a finite ITF value.
+        args.push(v.xs[0]);args.push(v.xs[1])
+        for i in 2..v.xs.len() {args.push(p.conform(v.xs[i],u,ty.args[i%2])?)}
+        return p.put("Lambda",v.text,move args)
+    }
+    if tag=="Record" && v.op=="Record" && v.xs.len()==2*ty.labels.len() {
+        for i in 0..ty.labels.len() {
+            let found=false
+            for j in 0..ty.labels.len() {
+                let key=v.xs[2*j]
+                if p.cells[key].text!=ty.labels[i] {continue}
+                args.push(key)
+                args.push(p.conform(v.xs[2*j+1],u,ty.args[i])?)
+                found=true
+            }
+            if !found {fail Problem {why:"Missing field ${ty.labels[i]}"}}
+        }
+        return p.obj("Record",args)?
+    }
+    if tag=="Variant" && v.op=="Record" && v.xs.len()==4 {
+        let key=if p.cells[v.xs[0]].text=="tag" {0u64} else {2u64}
+        let label=p.cells[v.xs[key+1]].clone()
+        if p.cells[v.xs[key]].text=="tag" && p.cells[v.xs[2-key]].text=="value" && label.op=="Str" {
+            for j in 0..ty.labels.len() {
+                if ty.labels[j]==label.text {
+                    let payload=p.conform(v.xs[3-key],u,ty.args[j])?
+                    return p.put("Variant","",[v.xs[key+1],payload])
+                }
+            }
+        }
+        fail Problem {why:"Invalid variant tag or payload"}
+    }
+    fail Problem {why:"Expected ${u.render(id)}, got ${v.op}"}
+}
+
+test "nested tag records and sum payloads are interpreted by their declarations" {
+    let m=initEncoder()
+    let raw="[{\"value\":{\"tag\":\"Some\",\"value\":1},\"tag\":\"key\"}]"
+    let ty="{\"r\":\"Seq({tag:Str,value:Some(Int) | None(Bool)})\"}"
+    let v=m.pool.readValue(std.json.Cursor.new(raw),ty,"r")?
+    let item=m.pool.cells[v].xs[0]
+    assert m.pool.cells[item].op=="Record"
+    assert m.pool.tlaLiteral(v)?.contains("(\"Some\" :> (1))")
+    for bad in [raw.replace("Some","Other"),raw.replace("1","false"),raw.replace("key\"","key\" ,\"other\":0"),raw.replace("tag","missing")] {
+        let rejected=try {let _=m.pool.readValue(std.json.Cursor.new(bad),ty,"r")?;false} catch {Problem {..}=>true,_=>?}
+        assert rejected
+    }
+}
+
+test "the selected variant payload preserves a sequence stored as an arena tuple" {
+    let m=initEncoder()
+    let x=m.pool.num(1)
+    let pair=m.pool.put("TUPLE","",[x,x])
+    let label=m.pool.put("Str","Items",[])
+    let v=m.pool.put("Variant","",[label,pair])
+    let typ="Empty(Bool) | Items(Seq(Int))"
+    let raw=m.pool.typedITF(v,typ)
+    assert !raw.contains("#tup")
+    let decoded=m.pool.readValue(std.json.Cursor.new(raw),"{\"v\":\"$typ\"}","v")?
+    assert m.pool.typedITF(decoded,typ)==raw
+}
+
+test "ITF tagged containers may not silently discard extra fields" {
+    let m=initEncoder()
+    for raw in ["{\"#bigint\":\"1\",\"bad\":2}","{\"#bigint\":\"1\",\"#bigint\":\"2\"}"] {
+        let rejected=try {let _=m.pool.readValue(std.json.Cursor.new(raw),"{\"v\":\"Int\"}","v")?;false} catch {Problem {..}=>true,_=>?}
+        assert rejected
+    }
+}

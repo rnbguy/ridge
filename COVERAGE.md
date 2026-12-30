@@ -8,7 +8,7 @@ This is an experimental Blood checker. A command matching a documented status ca
 
 | Status | Capability | Observed behavior and limits |
 |---|---|---|
-| 🟡 | Audit follow-up | [All 46 P0 regression cases and the Explorer test pass](research/soundness/README.md). [R06–R13](research/audit-9ef270f/README.md) remain open, including shortest failure depth, replay and local typing. |
+| 🟢 | Audit follow-up | [All 46 P0 regression cases and the Explorer test pass](research/soundness/README.md). [R06–R13](research/audit-followup.md) are covered by regression tests. All 36 original audit cases match. |
 | 🟢 | CLI status tests | All 17 parse, 75 typecheck and 2 simulation cases. 237 of 250 check statuses. All 236 expected successes across commands. Ridge also checks 11 unsupported recursion cases and TestFolds. |
 | 🟡 | Front end | sTLA+ SANY XML with UID resolution, inlining, operator arguments, selected instances and aliases. 71/71 Snowcat statuses, including 40 formerly rejected positive examples. 14/14 documentation statuses, 13 of which are rejections. |
 | 🟡 | Upstream protocols | [Nine original Tendermint and IBC inputs](research/upstream/README.md). Legacy annotations and inferred state types require explicit options. |

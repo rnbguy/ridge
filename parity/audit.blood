@@ -9,6 +9,7 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
     let total=0u64
     let rows=std.sys.Fs.read_text("$report.tsv")?
     if !adjudicate("cli",rows,Expectations {baseline:std.sys.Fs.read_text("$root/evidence/baseline/cli.tsv")?,manifest:std.sys.Fs.read_text("$root/evidence/expectations-v1.tsv")?}) {return 2}
+    if !verifyScopes("cli",rows,std.sys.Fs.read_text("$root/evidence/scopes-v1.tsv")?) {return 2}
     for row in rows.lines() {
         let cols=row.split("\t")
         if cols.len()<4 || cols[2]!="12" {continue}
@@ -45,7 +46,7 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
             total+=1
             let path="$prefix$number.itf.json"
             let raw=std.sys.Fs.read_text(path)?
-            if number==announced && raw!=std.sys.Fs.read_text(alias)? {return 2}
+            if number==announced && (raw!=std.sys.Fs.read_text(alias)? || raw!=cols[6]) {return 2}
             let dir="$out/$id-$number"
             std.sys.Fs.make_dir_all(dir)?
             let copied=child(dir,["cp","-r","$base/.","."],"modules")?

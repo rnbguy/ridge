@@ -21,6 +21,22 @@ fn fixture(dir:str,id:str) needs {std.sys.Fs} fails {std.sys.IoError} {
     if id=="4066" || id=="4078" {std.sys.write_text("$dir/cli-config.json",cfg)?}
 }
 
+fn evidenceDir(dir:str)->str needs {std.sys.Fs} fails {std.sys.IoError} {
+    let path=""
+    for entry in std.sys.Fs.list(dir)? {
+        let sub="$dir/${entry.name}"
+        if entry.kind==.Dir && std.sys.Fs.exists("$sub/result.json")? {
+            if path!="" {return ""}
+            path=sub.clone()
+        }
+    }
+    path
+}
+fn fingerprint(value:str)->str {
+    let bytes=std.text.into_bytes(value.clone())
+    std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+}
+
 struct Suite { bin:str, base:str, root:str, limit:str }
 priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
     let root=suite.root.clone()
@@ -37,7 +53,10 @@ priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.
     let cmd=std.sys.command("timeout")
     std.sys.in_dir(mut cmd,dir)
     for arg in ["-k","2",suite.limit.clone(),suite.bin.clone()] {std.sys.arg(mut cmd,arg)}
+    let checking=c.argv[0]=="check" || c.argv[0]=="simulate"
+    let firstArg=true
     for arg in c.argv {
+        if firstArg && checking {std.sys.arg(mut cmd,arg);std.sys.arg(mut cmd,"--ridge-result");firstArg=false;continue}
         if arg.starts_with("--tuning-options-file=") {
             let path=arg.split("=")[1].clone()
             std.sys.arg(mut cmd,"--tuning-options-file=$base/$path")
@@ -58,9 +77,22 @@ priv fn runCase(c:Case,suite:Suite) ->u64 needs {std.sys.Fs,std.sys.Process,std.
     let detail=if result.stderr!="" {result.stderr.clone()} else {result.stdout.clone()}
     let first=detail.split("\n")[0].replace("\t"," ")
     let excerpt=if first.len()>180 {"[see log]"} else {first.clone()}
+    let evidence=""
+    if checking && (code==0 || code==12) {
+        let path=evidenceDir(dir)?
+        if path!="" {
+            let claim=std.sys.Fs.read_text("$path/result.json")?
+            let witness="$path/violation.itf.json"
+            let trace=if std.sys.Fs.exists(witness)? {std.sys.Fs.read_text(witness)?} else {"-"}
+            evidence="\t$claim\t$trace\t${fingerprint(trace)}"
+        }
+        for line in result.stdout.lines() {
+            if line.starts_with("Depth ") || line.starts_with("Simulated ") {excerpt=line.clone();break}
+        }
+    }
     let expected=c.expected
     let args=std.text.join(c.argv," ")
-    std.sys.Stdio.write_out("$id\t$expected\t$code\t$args\t$excerpt\n")?
+    std.sys.Stdio.write_out("$id\t$expected\t$code\t$args\t$excerpt$evidence\n")?
     code
 }
 
@@ -68,6 +100,7 @@ pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad
     provide {std.sys.Host} {
         let args=std.os.args()
         if args.len()==4 && args[0]=="findings" {return findings(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="consumers" {return consumers(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="schedule" {return schedule(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="finite" {return finiteControls(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="metamorphic" {return metamorphic(args[1],args[2],args[3])?}

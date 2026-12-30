@@ -28,7 +28,9 @@ ridge check --ridge-result --relational --exact-deadlock --inv=Inv --length=3 --
 cat "$out/result.json"
 ```
 
-`--ridge-result` opts into a versioned JSON summary in a fresh output directory. Successful searches include the requested bound, reached depth, actual engine, property and deadlock mode. With multiple errors, the reported depth identifies the last recorded violation. Keep reading the CLI exit code. Argument, I/O and process failures can occur before any summary is written.
+`--ridge-result` opts into a versioned JSON summary in a fresh output directory. Successful searches include the requested bound, reached depth, actual engine, property and deadlock mode. With multiple errors, the reported depth identifies the last recorded violation. Keep reading the CLI exit code. Use an absent or empty destination. Ridge publishes a structured check or simulation by renaming a private sibling directory. A conflicting run fails and cannot add traces to the winner. Invalid flags produce an invalid-input result when the target is available. I/O errors or process termination may prevent publication.
+
+For a successful simulation, `reached` is the maximum sampled depth, `shortestRun` is the minimum and `exhaustedRuns` counts samples that stopped before the bound. A successful safety check with `frontierExhausted` set to true has ruled out any longer prefix. A simulation only describes the sampled paths.
 
 | Verdict | Scope |
 |---|---|
@@ -60,6 +62,8 @@ For older specs, `--infer-missing` infers unannotated state variables from the c
 - Download drafts before leaving. A share link contains a compressed copy of the specification.
 
 ## Technical notes
+
+The [browser module inventory](../modules/SHA256SUMS) matches the native package. The explicit backend keeps its standard Sequences and Bags and community Folds. Ridge checks bounded loops over Next. Explicit temporal exploration allows stuttering, which can change recurrence results.
 
 The Blood core resolves sTLA+ XML, checks types and translates expressions into incremental Z3 queries. Scalar and structured programs can take different paths. See [design decisions](adr/README.md), [algorithm notes](../ALGORITHMS.md) and [experiments](../research/README.md).
 

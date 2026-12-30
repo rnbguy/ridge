@@ -99,6 +99,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
         let vars=if v.op=="TUPLE" { v.xs.clone() } else { xs.clone() }
         let result="true"
         for j in vars {
+            if t.nodes[j].op!="Var" || t.nodes[j].text=="" {fail Problem {why:"Unlowered UNCHANGED expression"}}
             let vals=m.values(t,j,prev,env)?
             let s=m.assign(t.nodes[j].text,d,vals)
             result=m.gate("and",result,s)

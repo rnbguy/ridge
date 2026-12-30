@@ -6,7 +6,7 @@ The [December audit](../audit-9ef270f/README.md) records the behavior of older b
 |---|---|
 | [Before](../../evidence/soundness/before.tsv), Linux x86-64 [22771c7](https://github.com/rnbguy/ridge/actions/runs/52760070946) | 11 of 46 matched. The mismatches include 18 false passes, ten false alarms and seven rejected or unsupported cases. Several cases test the same defect. |
 | [After](../../evidence/soundness/after.tsv) | All 46 match the expected property, verdict, exit status, bound and reached frame. Violation traces have contiguous indices and the expected length. |
-| [Original audit rerun](../../evidence/soundness/audit.tsv) | 35 of 36 match, up from 26. The one remaining mismatch is R06. Product still reports a valid two-step trace when a one-step counterexample exists. |
+| [Original audit rerun](../../evidence/soundness/audit.tsv) | 35 of 36 match, up from 26. The remaining R06 mismatch at that revision was [corrected in the next pass](../audit-followup.md). |
 | [Reference runs](../../evidence/soundness/references.tsv) | 39 source cases compared with Apalache 0.63.0, TLC 1.8.0 and sTLA+ 1.13.0 where supported. The other seven cases check Ridge's typed JSON round trip. |
 | [Witness replay](../../evidence/soundness/replay.tsv) | 23 applicable counterexamples, including the five from typed JSON, reproduced the expected Witness failure with both explicit tools. |
 

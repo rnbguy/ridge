@@ -41,7 +41,7 @@ fn adjudicate(kind:str,run:str,data:Expectations)->bool {
             used+=1
             expected=entry[3].clone()
             if expected!="0" && expected!="12" {return false}
-            if cols.len()!=5 || !cols[4].starts_with("Depth ${entry[4]} ·") {return false}
+            if cols.len()<5 || !cols[4].starts_with("Depth ${entry[4]} ·") {return false}
         }
         if status!=expected {return false}
     }
@@ -58,6 +58,7 @@ fn gate(root:str,base:str)->u8 needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.I
         let ref=std.sys.Fs.read_text("$root/evidence/baseline/$name.tsv")?
         let actual=std.sys.Fs.read_text("$base-$kind.tsv")?
         let pass=adjudicate(kind,actual,Expectations {baseline:ref,manifest:manifest.clone()})
+        if kind=="cli" || kind=="tut" {pass=pass && verifyScopes(kind,actual,std.sys.Fs.read_text("$root/evidence/scopes-v1.tsv")?)}
         std.sys.Stdio.write_out("$kind $pass\n")?
         if !pass {ok=false}
     }

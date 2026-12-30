@@ -28,6 +28,11 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
         u.unify(initial,value)?
         return initial
     }
+    if op=="LetIn" {
+        let last=xs.len()-1
+        for i in 0..last {let _=u.infer(t,xs[i],env)?}
+        return u.infer(t,xs[last],env)?
+    }
     if op=="LocalValue" {
         let value=u.infer(t,xs[0],env)?
         if u.annotations.lookup(n.text) is .Some(note) {
@@ -285,7 +290,13 @@ fn Types.inferNode(mut u:Types,t:Task,k:u64,env:Map<str,u64>)->u64 fails { Probl
     if op=="Variant" {
         return u.push(Ty {tag:"Variant",labels:[t.nodes[xs[0]].text.clone()],args:[b]})
     }
-    if op=="VariantTag" { if u.get(a).tag!="Variant" { fail Problem {why:"Expected variant"} };return 2 }
+    if op=="VariantTag" {
+        // An unconstrained formal acquires an open variant row here. Later
+        // uses (or an application) can determine its payload alternatives.
+        let variant=u.push(Ty {tag:"Variant"})
+        u.unify(a,variant)?
+        return 2
+    }
     if op=="VariantFilter" || op=="VariantGetUnsafe" || op=="VariantGetOrElse" {
         let v=if op=="VariantFilter" { u.element(b,"Set")? } else { b }
         let payload=u.field(v,t.nodes[xs[0]].text,"Variant")?

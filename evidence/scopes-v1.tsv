@@ -1,0 +1,244 @@
+suite	id	bound	reached	verdict	deadlock_mode	property	obligations
+cli	409	0	0	path	compatibility		/state/path/0
+cli	519	10	10	path	compatibility		/state/path/10
+cli	530	2	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	541	1	1	path	compatibility		/state/path/1
+cli	551	1	1	path	compatibility		/state/path/1
+cli	563	1	1	path	compatibility		/state/path/1
+cli	573	1	1	path	compatibility		/state/path/1
+cli	583	1	1	bounded	compatibility	InvSub	InvSub/state/bounded/1
+cli	593	1	1	bounded	compatibility	InvAdd	InvAdd/state/bounded/1
+cli	603	10	10	path	compatibility		/state/path/10
+cli	613	10	10	path	compatibility		/state/path/10
+cli	623	10	10	path	compatibility		/state/path/10
+cli	633	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	643	2	2	bounded	compatibility	Inv	Inv/state/bounded/2
+cli	653	10	10	path	compatibility		/state/path/10
+cli	671	0	0	bounded	compatibility	Inv	Inv/state/bounded/0
+cli	695	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	705	5	5	bounded	compatibility	IsIndependent	IsIndependent/state/bounded/5
+cli	715	5	1	violation	compatibility	IsIndependent	IsIndependent/state/violation/1
+cli	727	5	5	path	compatibility		/state/path/5
+cli	737	2	2	path	compatibility		/state/path/2
+cli	747	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	757	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	767	1	1	path	compatibility		/state/path/1
+cli	777	5	5	path	compatibility		/state/path/5
+cli	787	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	797	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	807	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	817	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	827	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	837	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	847	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	857	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	867	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	877	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	887	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	897	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	907	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	917	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	927	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	937	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	947	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	957	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	967	0	0	bounded	compatibility	Inv	Inv/state/bounded/0
+cli	985	10	7	violation	compatibility	Inv	Inv/state/violation/7
+cli	998	20	12	violation	compatibility	Safety	Safety/state/violation/12
+cli	1009	19	19	bounded	compatibility	Safety	Safety/state/bounded/19
+cli	1020	30	21	violation	compatibility	Safety	Safety/state/violation/21
+cli	1031	10	7	violation	compatibility	Inv	Inv/state/violation/7
+cli	1042	10	4	violation	compatibility	Inv	Inv/state/violation/4
+cli	1052	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1062	4	4	bounded	compatibility	Inv	Inv/state/bounded/4
+cli	1072	5	4	deadlock	compatibility	Inv	Inv/state/deadlock/4
+cli	1086	5	4	bounded	off	Inv	Inv/state/bounded/4
+cli	1099	5	4	bounded	off	Inv	Inv/state/bounded/4
+cli	1112	5	4	deadlock	exact	Inv	Inv/state/deadlock/4
+cli	1122	2	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	1141	5	5	path	compatibility		/state/path/5
+cli	1161	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	1179	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	1196	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1216	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1234	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	1252	5	5	bounded	compatibility	Inv	Inv/state/bounded/5
+cli	1270	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1288	3	3	bounded	compatibility	Inv	Inv/state/bounded/3
+cli	1306	10	10	path	compatibility		/state/path/10
+cli	1324	10	10	path	compatibility		/state/path/10
+cli	1342	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1350	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1360	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1370	10	10	path	compatibility		/state/path/10
+cli	1398	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	1435	10	10	path	compatibility		/state/path/10
+cli	1445	10	10	path	compatibility		/state/path/10
+cli	1455	10	10	path	compatibility		/state/path/10
+cli	1468	10	10	path	compatibility		/state/path/10
+cli	1488	10	10	path	compatibility		/state/path/10
+cli	1509	10	10	path	compatibility		/state/path/10
+cli	1520	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1529	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1556	10	10	path	compatibility		/state/path/10
+cli	1567	10	10	path	compatibility		/state/path/10
+cli	1597	10	3	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/3
+cli	1606	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1614	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1622	10	2	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/2
+cli	1631	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1637	10	10	no-lasso	compatibility	FalseLiveness	FalseLiveness/temporal/no-lasso/10
+cli	1645	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1651	10	2	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/2
+cli	1660	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1666	10	8	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/8
+cli	1675	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1681	10	8	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/8
+cli	1690	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1696	10	2	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/2
+cli	1705	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1711	10	2	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/2
+cli	1720	10	10	no-lasso	compatibility	Property	Property/temporal/no-lasso/10
+cli	1726	10	10	no-lasso	compatibility	PropertyWithTemporal	PropertyWithTemporal/temporal/no-lasso/10
+cli	1732	10	2	violation	compatibility	ExplicitInvariant	ExplicitInvariant/temporal/violation/2
+cli	1741	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1747	10	4	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/4
+cli	1756	10	10	no-lasso	compatibility	Liveness	Liveness/temporal/no-lasso/10
+cli	1762	10	2	violation	compatibility	FalseLiveness	FalseLiveness/temporal/violation/2
+cli	1773	10	10	no-lasso	compatibility	P1	P1/temporal/no-lasso/10
+cli	1779	10	10	no-lasso	compatibility	P2	P2/temporal/no-lasso/10
+cli	1785	10	10	no-lasso	compatibility	P3	P3/temporal/no-lasso/10
+cli	1796	6	6	bounded	compatibility	Inv	Inv/state/bounded/6
+cli	1807	6	6	bounded	compatibility	Inv	Inv/state/bounded/6
+cli	1815	10	5	violation	compatibility	NoDoubleDelivery	NoDoubleDelivery/state/violation/5
+cli	1828	10	10	path	compatibility		/state/path/10
+cli	1839	10	0	empty-init	compatibility		/state/empty-init/0
+cli	1849	10	10	path	compatibility		/state/path/10
+cli	1859	10	10	path	compatibility		/state/path/10
+cli	1869	10	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	1881	0	0	bounded	compatibility	Inv	Inv/state/bounded/0
+cli	1895	10	10	sample	compatibility	Inv	-
+cli	1902	10	10	sample	compatibility	Safety	-
+cli	1957	0	0	bounded	compatibility	SquareNonNegative	SquareNonNegative/state/bounded/0
+cli	1971	10	10	path	compatibility		/state/path/10
+cli	1984	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	1996	10	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	2010	10	10	bounded	compatibility	Inv1	Inv1/state/bounded/10,AwesomeLiveness/temporal/no-lasso/10
+cli	2025	10	7	violation	compatibility	Inv1	Inv1/state/violation/7,AwesomeLiveness/temporal/no-lasso/10
+cli	2057	10	10	bounded	compatibility	Inv2	Inv2/state/bounded/10
+cli	2075	10	10	bounded	compatibility	Inv2	Inv2/state/bounded/10
+cli	2093	10	10	bounded	compatibility	Inv2	Inv2/state/bounded/10
+cli	2119	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2142	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2180	10	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	2190	0	0	path	compatibility		/state/path/0
+cli	2204	0	0	path	compatibility		/state/path/0
+cli	2220	0	0	path	compatibility		/state/path/0
+cli	2235	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	2245	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	2255	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	2265	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	2275	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	2285	10	10	bounded	compatibility	IncreaseInv	IncreaseInv/action/bounded/10
+cli	2295	10	1	violation	compatibility	KeepInv	KeepInv/action/violation/1
+cli	2305	10	10	bounded	compatibility	StateInv	StateInv/state/bounded/10
+cli	2315	10	1	violation	compatibility	BuggyStateInv	BuggyStateInv/state/violation/1
+cli	2325	10	10	bounded	compatibility	ActionInv	ActionInv/action/bounded/10
+cli	2335	10	1	violation	compatibility	BuggyActionInv	BuggyActionInv/action/violation/1
+cli	2345	10	10	bounded	compatibility	TraceInv	TraceInv/history/bounded/10
+cli	2355	10	3	violation	compatibility	BuggyTraceInv	BuggyTraceInv/history/violation/3
+cli	2365	10	10	violation	compatibility	Inv	Inv/state/violation/10
+cli	2376	10	10	violation	compatibility	Inv	Inv/state/violation/10
+cli	2415	10	10	path	compatibility		/state/path/10
+cli	2425	10	10	path	compatibility		/state/path/10
+cli	2435	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2445	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2465	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	2473	1	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	2481	1	1	path	compatibility		/state/path/1
+cli	2489	1	1	path	compatibility		/state/path/1
+cli	2497	1	1	path	compatibility		/state/path/1
+cli	2505	1	1	path	compatibility		/state/path/1
+cli	2521	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2541	1	1	bounded	compatibility	OkInv	OkInv/state/bounded/1
+cli	2553	10	10	path	compatibility		/state/path/10
+cli	2564	10	10	bounded	compatibility	Safety	Safety/state/bounded/10
+cli	2592	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2612	10	10	bounded	compatibility	TCConsistent	TCConsistent/state/bounded/10
+cli	2622	3	3	bounded	compatibility	TCConsistent	TCConsistent/state/bounded/3
+cli	2632	0	0	path	compatibility		/state/path/0
+cli	2640	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	2660	10	10	path	compatibility		/state/path/10
+cli	2668	0	0	bounded	off	Inv	Inv/state/bounded/0
+cli	2676	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2684	1	1	bounded	compatibility	NoFail	NoFail/state/bounded/1
+cli	2702	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2710	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2718	10	10	path	compatibility		/state/path/10
+cli	2726	1	1	bounded	compatibility	Inv	Inv/state/bounded/1
+cli	2734	10	10	path	compatibility		/state/path/10
+cli	2744	10	10	violation	compatibility	Inv	Inv/state/violation/10
+cli	2754	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2762	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2770	0	0	bounded	compatibility	Inv	Inv/state/bounded/0
+cli	2781	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2789	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2797	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2809	2	2	path	compatibility		/state/path/2
+cli	2817	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2835	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2843	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2856	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2864	0	0	bounded	compatibility	AllTests	AllTests/state/bounded/0
+cli	2874	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2884	1	1	path	compatibility		/state/path/1
+cli	2894	3	3	bounded	compatibility	Inv	Inv/state/bounded/3
+cli	2904	10	10	bounded	compatibility	DriftInv	DriftInv/action/bounded/10
+cli	2914	10	10	bounded	compatibility	DriftInv	DriftInv/action/bounded/10
+cli	2924	1	1	bounded	compatibility	TypeOK	TypeOK/state/bounded/1
+cli	2934	1	1	bounded	compatibility	Inv	Inv/action/bounded/1
+cli	2944	10	10	path	compatibility		/state/path/10
+cli	2954	4	4	path	compatibility		/state/path/4
+cli	2964	10	10	bounded	compatibility	AllTests	AllTests/state/bounded/10
+cli	2972	10	10	path	compatibility		/state/path/10
+cli	2982	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	2992	10	10	bounded	compatibility	Safety	Safety/state/bounded/10
+cli	3002	10	10	bounded	compatibility	Sanity	Sanity/state/bounded/10
+cli	3012	10	10	bounded	compatibility	Sanity	Sanity/state/bounded/10
+cli	3022	10	10	bounded	compatibility	Sanity	Sanity/state/bounded/10
+cli	3034	1	1	bounded	compatibility	TypeOkay	TypeOkay/state/bounded/1
+cli	3042	5	5	inductive	compatibility	NoNegativeBalances	NoNegativeBalances/state/inductive/5
+cli	3054	1	1	path	compatibility		/state/path/1
+cli	3066	1	1	path	compatibility		/state/path/1
+cli	3079	0	0	violation	compatibility	Inv	Inv/state/violation/0
+cli	3089	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	3101	10	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	3123	10	10	bounded	compatibility	Inv	Inv/state/bounded/10
+cli	3866	0	0	path	compatibility		/state/path/0
+cli	3908	0	0	path	compatibility		/state/path/0
+cli	3947	0	0	path	compatibility		/state/path/0
+cli	3957	2	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	3978	0	0	path	compatibility		/state/path/0
+cli	4017	2	1	violation	compatibility	Inv	Inv/state/violation/1
+cli	4041	0	0	path	compatibility		/state/path/0
+cli	4066	0	0	path	compatibility		/state/path/0
+cli	4078	0	0	path	compatibility		/state/path/0
+tut	1	10	10	path	compatibility		/state/path/10
+tut	2	10	10	path	compatibility		/state/path/10
+tut	4	10	10	path	compatibility		/state/path/10
+tut	5	10	0	violation	compatibility	ReturnValueIsCorrect	ReturnValueIsCorrect/state/violation/0
+tut	6	10	10	bounded	compatibility	Postcondition	Postcondition/state/bounded/10
+tut	7	10	10	bounded	compatibility	Postcondition	Postcondition/state/bounded/10
+tut	8	10	10	bounded	compatibility	Postcondition	Postcondition/state/bounded/10
+tut	9	10	2	violation	compatibility	Postcondition	Postcondition/state/violation/2
+tut	10	10	2	violation	compatibility	Postcondition	Postcondition/state/violation/2
+tut	11	10	10	bounded	compatibility	PostconditionSorted	PostconditionSorted/state/bounded/10
+tut	12	10	10	bounded	compatibility	Termination	Termination/state/bounded/10
+tut	13	10	2	violation	compatibility	PostconditionSorted	PostconditionSorted/state/violation/2
+tut	14	10	2	violation	compatibility	Progress	Progress/action/violation/2
+tut	15	10	8	violation	compatibility	Termination	Termination/state/violation/8
+tut	16	10	1	violation	compatibility	InBounds	InBounds/state/violation/1
+tut	17	10	10	bounded	compatibility	InBounds	InBounds/state/bounded/10
+tut	18	10	10	bounded	compatibility	Progress	Progress/action/bounded/10
+tut	19	10	10	bounded	compatibility	Termination	Termination/state/bounded/10
+tut	20	10	10	bounded	compatibility	PostconditionSorted	PostconditionSorted/state/bounded/10

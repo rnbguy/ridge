@@ -13,6 +13,15 @@ fn Pool.fromITF(mut p:Pool,c:std.json.Cursor,fuel:u64)->u64 fails {std.json.Bad,
         while list.next_elem()? is .Some(item) {fields.push(p.fromITF(item,fuel-1)?)}
         return p.put("Seq","",fields)
     }
+    if kind!=.Object {fail Problem {why:"Invalid ITF value"}}
+    let tags=c
+    let count=0u64
+    let tagged=false
+    while tags.next_field()? is .Some(field) {
+        count+=1
+        if std.text.from_utf8_slice(field.key_raw)?.starts_with("#") {tagged=true}
+    }
+    if tagged && count!=1 {fail Problem {why:"Expected exactly one ITF tag"}}
     if c.get_field("#bigint")? is .Some(item) {
         let value=std.num.parse_i64(item.as_str()?) ?? fail Problem {why:"ITF integer out of range"}
         return p.num(value)
@@ -119,7 +128,7 @@ fn traceValues(t:Task,o:Options,types:str,signatures:Map<str,str>,source:str)->s
         m.typeInfo=types.clone()
         let current=Map.new<str,Vec<Alt>>()
         for v in t.vars {
-            let x=m.pool.fromITF(state.field(v)?,96)?
+            let x=m.pool.readValue(state.field(v)?,types,v)?
             current.insert(v.clone(),[Alt {v:x}])
         }
         m.states.push(current)

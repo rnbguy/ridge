@@ -115,18 +115,30 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
     if tag=="LabelNode" || tag=="AssumeDef" {return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)?}
     if tag=="LetInNode" {
         if !ir.checking {return t.lower(mut ir,t.first(t.child(id,"body")),env,fuel-1)?}
-        // Retain local nullary type annotations. An operator parameter can
-        // return a heterogeneous tuple whose projections have different types.
+        // Local definitions are obligations in their enclosing lexical scope,
+        // even when inlining would erase their only use or they have none.
         let scope=env.clone()
+        let defs=Vec.new<u64>()
         for ref in t.nodes[t.child(id,"opDefs")].kids {
             let uid=t.refs.get(t.value(ref,"UID"))?
-            if t.value(uid,"arity")!="0" {continue}
-            let body=t.lowerBody(mut ir,uid,scope,fuel-1)?
             let owner=t.value(t.child(uid,"location"),"filename")
             let site=if owner==t.value(1,"RootModule") {"local/${t.line(uid)}"} else {"local/$owner/${t.line(uid)}"}
-            scope.insert(uid,ir.put("LocalValue",site,[body]))
+            let body=t.lowerBody(mut ir,uid,scope,fuel-1)?
+            if t.value(uid,"arity")=="0" {
+                let value=ir.put("LocalValue",site,[body])
+                scope.insert(uid,value)
+                defs.push(value)
+            } else {
+                let labels:Vec<str>=[site]
+                for param in t.nodes[t.child(uid,"params")].kids {
+                    let key=t.refs.get(t.value(t.first(param),"UID"))?
+                    labels.push("$key")
+                }
+                defs.push(ir.put("Definition",std.text.join(labels,":"),[body]))
+            }
         }
-        return t.lower(mut ir,t.first(t.child(id,"body")),scope,fuel-1)?
+        defs.push(t.lower(mut ir,t.first(t.child(id,"body")),scope,fuel-1)?)
+        return ir.put("LetIn","",move defs)
     }
     if tag=="SubstInNode" {
         let scope=env.clone()

@@ -64,6 +64,7 @@ section{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hid
 #report[data-state=bad] #symbol{color:var(--cds-support-error)}
 #report[data-state=ok] #symbol{color:var(--cds-support-success)}
 #scroll{padding:16px}
+#scope{margin:0 0 8px;color:var(--sub);font-size:12px;line-height:1.4}
 #lesson{margin:0 0 16px;color:var(--sub);font-size:14px}
 pre,.value{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--code);margin:0}
 summary{gap:8px;font-size:14px;cursor:pointer;min-height:40px;padding:4px 8px;list-style:none}

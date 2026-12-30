@@ -1,5 +1,30 @@
 import { build, type PluginBuild } from "esbuild"
 import { mkdir, copyFile, readdir, readFile, writeFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+// Package the same pinned modules as the native distribution. Generate the
+// worker list and offline assets from that one inventory.
+const nativeModules: string[] = []
+for (const row of (await readFile("../modules/SHA256SUMS", "utf8"))
+  .trim()
+  .split("\n")) {
+  const match = row.match(/^([0-9a-f]{64})  modules\/(\w+)\.tla$/)
+  if (!match) throw Error("Malformed module manifest")
+  const [, digest, name] = match
+  const body = await readFile("../modules/" + name + ".tla")
+  if (createHash("sha256").update(body).digest("hex") !== digest)
+    throw Error("Module differs from native package " + name)
+  nativeModules.push(name)
+}
+const modulesOnDisk = (await readdir("../modules"))
+  .filter((name) => name.endsWith(".tla"))
+  .sort()
+if (
+  nativeModules
+    .map((name) => name + ".tla")
+    .sort()
+    .join() !== modulesOnDisk.join()
+)
+  throw Error("Module inventory differs from native package")
 await mkdir("dist", { recursive: true })
 const common = {
   bundle: true,
@@ -36,6 +61,7 @@ const outputs = await Promise.all([
   build({
     ...common,
     entryPoints: ["bridge.ts"],
+    define: { nativeModules: JSON.stringify(nativeModules) },
     outfile: "dist/bridge.js",
     format: "iife",
   }),
@@ -54,20 +80,16 @@ const outputs = await Promise.all([
   }),
 ])
 await mkdir("specs", { recursive: true })
-// The offline worker only needs paired lessons and their import modules.
-const specs = new Map<string, string>([
-  ["RidgeFolds.tla", "../modules/Folds.tla"],
-  ["__apalache_internal.tla", "../modules/__apalache_internal.tla"],
-  ["Folds.tla", "../corpus/community/Folds.tla"],
-])
-for (const name of [
-  "Apalache",
-  "Variants",
-  "TwoPhaseTyped",
-  "TwoPhaseTyped_typedefs",
-]) {
+const specs = new Map<string, string>()
+for (const name of nativeModules)
+  specs.set(
+    (name === "Folds" ? "RidgeFolds" : name) + ".tla",
+    "../modules/" + name + ".tla",
+  )
+// The explicit engine uses the community Folds implementation.
+specs.set("Folds.tla", "../corpus/community/Folds.tla")
+for (const name of ["TwoPhaseTyped", "TwoPhaseTyped_typedefs"])
   specs.set(name + ".tla", "../corpus/" + name + ".tla")
-}
 const html = await readFile("index.html", "utf8")
 for (const [, name] of html.matchAll(
   /<option\s+value="([a-z0-9_-]+)"\s+data-tla=/g,
@@ -114,7 +136,6 @@ for (const pkg of packages) {
 }
 await writeFile("dist/notices.txt", notices)
 
-import { createHash } from "node:crypto"
 await copyFile(
   "node_modules/brotli-wasm/pkg.web/brotli_wasm_bg.wasm",
   "dist/brotli_wasm_bg.wasm",

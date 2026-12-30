@@ -1,5 +1,6 @@
 namespace ridge
 struct Options {
+    destination:str="",
     startNs:u64=0,parsedNs:u64=0,loweredNs:u64=0,typedNs:u64=0,
     relational:bool=false,result:bool=false,force:str="auto",
     legacyRecords:bool=false,
@@ -213,7 +214,6 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     if o.profile {o.startNs=std.sys.Clock.now()}
     if o.cmd=="highlight" {std.sys.Stdio.write_out(paint(std.sys.Fs.read_text(o.file)?))?;return 0}
     if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
-    if o.cmd=="check" || o.cmd=="simulate" || o.cmd=="transpile" || o.cmd=="tracee" {settings(mut o)?}
     validateParallel(o,false)?
     if o.relational && (o.cmd!="check" || o.pathFile!="" || o.cvc || o.portfolio || o.force=="packed") {fail Problem {why:"Unsupported relational search mode"}}
     if o.force!="auto" && (o.cvc || o.portfolio || o.representation!="default" || o.cmd!="check") {fail Problem {why:"Incompatible forced engine options"}}
@@ -293,10 +293,8 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
             }
             if selected==request.len() {fail Problem {why:"Input error: witness property not requested"}}
         }
-        std.sys.Stdio.write_out(replay(tree,request[selected])?)?
-        return 0
-    }
-    o=request[0].clone()
+        o=request[selected].clone()
+    } else {o=request[0].clone()}
     if o.debug {std.sys.Stdio.eprintln("Lowering module")}
     if o.profile {o.parsedNs=std.sys.Clock.now()}
     let t=prepare(tree,o)?
@@ -329,6 +327,7 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
         },
         _=>?
     }
+    if o.cmd=="replay" {std.sys.Stdio.write_out(replay(tree,o,types)?)?;return 0}
     if o.cmd=="typecheck" { if o.output!="" {
         for name in signatures.keys_view() {tree.types.insert(name.clone(),signatures.get(name)?)}
         emitSource(o,tree)?
@@ -353,10 +352,7 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     if request.len()>1 {
         for job in prepareChecks(tree,request.slice(1,request.len()).clone(),source,extra,false)? {jobs.push(job.clone())}
     }
-    try {execute(jobs,tree,source)?} catch {
-        Problem {why}=>{recordFailure(o,failureKind(why).label(),why)?;fail Problem {why}},
-        _=>?
-    }
+    execute(jobs,tree,source)?
 }
 priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Clock,std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
     let o=jobs[0].options.clone()
@@ -378,6 +374,9 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
         if o.cvc || o.temporal || o.exact || o.maxErrors!=1 || o.maxRuns==0 {fail Problem {why:"Unsupported simulation options"}}
         let initial=std.num.parse_u64(o.seed) ?? 0
         let start=0u64
+        let farthest=0u64
+        let shortest=o.bound
+        let exhausted=0u64
         while start<o.maxRuns {
             let samples:Vec<Sample>=if o.workers==1 {
                 o.seed=sampleSeed(initial,start)
@@ -394,9 +393,12 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
                     if std.sys.Fs.exists(file)? {fail Problem {why:"Trace exists"}}
                     std.sys.write_text(file,sample.trace)?
                     sample.publish(o)?
-                    std.sys.Stdio.write_out("Violation at ${sample.depth}. $file\n")?
+                    std.sys.Stdio.write_out("Violation at ${sample.depth}. ${o.displayDir()}/violation.itf.json\n")?
                     return 12
                 }
+                if sample.depth>farthest {farthest=sample.depth}
+                if sample.depth<shortest {shortest=sample.depth}
+                if sample.depth<o.bound {exhausted+=1}
                 if o.outputTraces {
                     std.sys.Fs.make_dir_all(o.dir)?
                     let file="${o.dir}/example${j+1}.itf.json"
@@ -405,8 +407,8 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
                 }
             }
         }
-        Report {engine:"simulation",depth:o.bound,trace:"",cells:0,guards:0}.publish(o)?
-        std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths through depth ${o.bound}. No violation observed.\n")?
+        Report {engine:"simulation",depth:farthest,shortestRun:shortest,exhaustedRuns:exhausted,trace:"",cells:0,guards:0}.publish(o)?
+        std.sys.Stdio.write_out("Simulated ${o.maxRuns} paths. Depth range $shortest..$farthest, $exhausted exhausted before bound ${o.bound}. No violation observed.\n")?
         return 0
     }
     let results=Results {}
@@ -462,11 +464,12 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
         }
         std.sys.write_text(file,report.trace)?
         report.publish(o)?
-        std.sys.Stdio.write_out("Violation at ${report.depth}. $file\n")?
+        std.sys.Stdio.write_out("Violation at ${report.depth}. ${o.displayDir()}/violation.itf.json\n")?
         return 12
     }
     report.publish(o)?
     if o.atDepth {std.sys.Stdio.write_out("No violation at the requested depth ${t.bound} on this symbolic prefix.\n")?}
+    else if report.depth<t.bound {std.sys.Stdio.write_out("No violation through ${report.depth}. Frontier exhausted before bound ${t.bound}.\n")?}
     else {std.sys.Stdio.write_out("No violation through ${t.bound}\n")?}
     0
 }
@@ -588,7 +591,17 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error } {
                 }
             }
             try {
-                let opts=arguments(argv)?
+                let opts=try {arguments(argv)?} catch {
+                    Problem {why}=>{badInput(resultTarget(argv),why)?;fail Problem {why}}
+                }
+                if opts.cmd=="check" || opts.cmd=="simulate" || opts.cmd=="transpile" || opts.cmd=="tracee" {
+                    try {settings(mut opts)?} catch {
+                        Problem {why}=>{badInput(opts,why)?;fail Problem {why}},
+                        std.json.Bad {..}=>{badInput(opts,"Invalid settings JSON")?;fail Problem {why:"Input error: invalid JSON"}},
+                        _=>?
+                    }
+                }
+                opts.stage()?
                 try {run(opts)?} catch {
                     Problem {why}=>{recordFailure(opts,failureKind(why).label(),why)?;fail Problem {why}},
                     NotFound {..}=>{recordFailure(opts,"invalid-input","Unresolved name or binding")?;fail Problem {why:"Unresolved name or binding"}},
@@ -653,6 +666,16 @@ fn inputError(why:str)->bool {
 fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
     let v=p.cells[id].clone()
     let parts=Vec.new<str>()
+    if v.op=="Variant" {
+        let key=v.xs[0]
+        let label="${p.cells[key].text}("
+        for choice in splitType(typ,"|") {
+            if choice.starts_with(label) && choice.ends_with(")") {
+                let item=p.typedITF(v.xs[1],choice[label.len()..choice.len()-1])
+                return "{\"tag\":${p.itf(key)},\"value\":$item}"
+            }
+        }
+    }
     if v.op=="Map" && typ.starts_with("(") && typ.ends_with(")") {
         let pair=splitType(typ[1..typ.len()-1],"->")
         if pair.len()==2 {

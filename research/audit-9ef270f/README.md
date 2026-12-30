@@ -1,6 +1,6 @@
 # Ridge correctness and compatibility audit
 
-> **Follow-up** — [R01–R05 were corrected on main](../soundness/README.md). The results below describe the audited versions. R06–R13 and the A01 reference discrepancy remain open.
+> **Follow-up** — [R01–R05 were corrected on main](../soundness/README.md). The results below describe the audited versions. [R06–R13 corrections and evidence](../audit-followup.md) are also on main. A01 remains a reference discrepancy.
 
 30 December 2026 · [Source under test](https://github.com/rnbguy/ridge/tree/9ef270fa388de8f37bb47c20a50d41370550e845) · [CI artifacts](https://github.com/rnbguy/ridge/actions/runs/52752662305) · [Reduced models](fixtures/) · [Raw comparisons](../../evidence/audit-9ef270f/comparisons.tsv) · [94-module sweep](../../evidence/audit-9ef270f/roundtrip.tsv)
 

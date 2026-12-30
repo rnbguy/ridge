@@ -1,0 +1,108 @@
+namespace parity
+
+// The product component is independent. Projecting it away leaves x = 0,
+// with successors 1 and 2. A breadth-first search therefore fails at 1
+// regardless of ordering, bound, or a tie with another invariant.
+fn consumers(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let data="$root/research/audit-9ef270f/fixtures"
+    std.sys.Fs.make_dir_all(base)?
+    let model=std.sys.Fs.read_text("$data/Product.tla")?.replace("====","Other == x # 1\n====")
+    std.sys.write_text("$base/Product.tla",model)?
+    let failures=0u64
+    for step in ["Next","Flip"] {
+        for bound in ["1","2"] {
+            for inv in ["Inv","Inv,Other","Other,Inv"] {
+                let dir="$base/$step-$bound-$inv"
+                std.sys.Fs.make_dir_all(dir)?
+                let r=child(dir,[bin.clone(),"check","--ridge-result","--next=$step","--length=$bound","--inv=$inv","--no-deadlock","$base/Product.tla"],"product")?
+                let res=std.json.Cursor.new(std.sys.Fs.read_text("$dir/_ridge-out/result.json")?)
+                let trace=std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?
+                let prop=inv.split(",")[0].clone()
+                let want=if prop=="Inv" {"2"} else {"1"}
+                let ok=r.status==(.Code {code:12}) && res.field("property")?.as_str()?==prop && res.field("reached")?.as_i64()?==1 && framesMatch(trace,1)? && std.json.Cursor.new(trace).field("states")?.index(1)?.field("x")?.field("#bigint")?.as_str()?==want
+                std.sys.Stdio.write_out("product\t$step\t$bound\t$inv\t$ok\n")?
+                if !ok {failures+=1}
+            }
+        }
+    }
+    for row in ["Terminal Init Next After 0","Terminal Init Next Init 12","Enabled Init Blocked Safe 12"] {
+        let q=row.split(" ")
+        let dir="$base/test-${q[3]}"
+        std.sys.Fs.make_dir_all(dir)?
+        let r=child(dir,[bin.clone(),"test","$data/${q[0]}.tla",q[1].clone(),q[2].clone(),q[3].clone()],"test")?
+        let ok=if q[4]=="0" {r.status==(.Code {code:0})} else {
+            let raw=std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?
+            let disabled=q[2]=="Blocked"
+            r.status==(.Code {code:12}) && raw.contains("Deadlock")==disabled && framesMatch(raw,if disabled {0} else {1})?
+        }
+        std.sys.Stdio.write_out("post\t$row\t$ok\n")?
+        if !ok {failures+=1}
+    }
+    for mode in ["sample","traces","z3","cvc5"] {
+        let dir="$base/$mode"
+        std.sys.Fs.make_dir_all(dir)?
+        let sim=mode=="sample" || mode=="traces"
+        let cmd=if sim {"simulate"} else {"check"}
+        let args:Vec<str>=[bin.clone(),cmd,"--ridge-result","--no-deadlock","--inv=C","--length=3","$data/Terminal.tla"]
+        if sim {args.push("--max-run=3")}
+        if mode=="traces" {args.push("--output-traces=true");args.push("--workers=2")}
+        if mode=="cvc5" {args.push("--smt-solver=cvc5")}
+        let r=child(dir,args,"run")?
+        let res=std.json.Cursor.new(std.sys.Fs.read_text("$dir/_ridge-out/result.json")?)
+        let ok=r.status==(.Code {code:0}) && res.field("reached")?.as_i64()?==1 && res.field("bound")?.as_i64()?==3 && !r.stdout.contains("through 3")
+        if ok && sim {ok=res.field("verdict")?.as_str()?=="sample" && res.field("exhaustedRuns")?.as_i64()?==3}
+        if ok && mode=="traces" {
+            for i in 1..4 {if !framesMatch(std.sys.Fs.read_text("$dir/_ridge-out/example$i.itf.json")?,1)? {ok=false}}
+        }
+        std.sys.Stdio.write_out("finite\t$mode\t$ok\n")?
+        if !ok {failures+=1}
+    }
+    // Reaching the final invariant failure rules out a vacuous replay.
+    let replay="$base/replay"
+    std.sys.Fs.make_dir_all(replay)?
+    std.sys.write_text("$replay/Label.tla",std.sys.Fs.read_text("$data/Label.tla")?)?
+    let witness="$root/evidence/audit-9ef270f/tag-record.itf.json"
+    let generated=child(replay,[bin.clone(),"replay","--inv=Inv","--trace=$witness","Label.tla"],"generate")?
+    if generated.status!=(.Code {code:0}) || !validateTrace(root,ReplayCase {dir:replay.clone(),model:"Label",kind:"record",prop:"Inv",depth:0},generated.stdout)? {failures+=1}
+    for bad in [true,false] {
+        let c=if bad {"true"} else {"1"}
+        std.sys.write_text("$base/$c.itf.json","{\"vars\":[\"x\"],\"states\":[{\"x\":0},{\"x\":$c}]}")?
+        let r=child(base,[bin.clone(),"tracee","$data/Enabled.tla","$base/$c.itf.json","x","--output=$base/$c.json"],"trace-$c")?
+        let ok=(r.status==(.Code {code:0}))!=bad && std.sys.Fs.exists("$base/$c.json")?!=bad
+        std.sys.Stdio.write_out("tracee\t$c\t$ok\n")?
+        if !ok {failures+=1}
+    }
+    let shadow=std.sys.Fs.read_text("$data/Shadow.tla")?
+    for local in ["Ill == 1 + TRUE IN x","Ill == 1 + TRUE IN Ill","Ill(y) == y + TRUE IN x","Good(y) == y + x IN x","Good == 1 + x IN Good"] {
+        let src=shadow.replace("Ill == 1 + TRUE IN x",local)
+        std.sys.write_text("$base/Shadow.tla",src)?
+        let r=child(base,[bin.clone(),"check","--inv=Ok","$base/Shadow.tla"],"let-$local")?
+        let ok=if local.starts_with("Good") {r.status==(.Code {code:0})} else {r.status==(.Code {code:120})}
+        std.sys.Stdio.write_out("let\t$local\t$ok\n")?
+        if !ok {failures+=1}
+    }
+    let exported=child(base,[bin.clone(),"typecheck","--output=$base/view.json","$root/corpus/EnabledView.tla"],"export")?
+    if exported.status!=(.Code {code:0}) {return 1}
+    for input in ["$base/view.json","$root/corpus/EnabledView.tla"] {
+        for inv in ["Inv","Bad"] {
+            let format=if input.ends_with(".json") {"json"} else {"tla"}
+            let dir="$base/$format-$inv"
+            let r=child(base,[bin.clone(),"check","--inv=$inv","--length=2","--ridge-result","--out-dir=$dir",input.clone()],"check-$format-$inv")?
+            let ok=if inv=="Inv" {r.status==(.Code {code:0}) && r.stdout.contains("Depth 2 ")} else {r.status==(.Code {code:12}) && r.stdout.contains("Depth 1 ")}
+            std.sys.Stdio.write_out("view\t$format\t$inv\t$ok\n")?
+            if !ok {failures+=1}
+        }
+    }
+    let shared="$base/shared"
+    let file="$shared/result.json"
+    let a=child(base,[bin.clone(),"check","--inv=Safe","--ridge-result","--out-dir=$shared","$data/Enabled.tla"],"safe")?
+    let original=std.sys.Fs.read_text(file)?
+    let b=child(base,[bin.clone(),"check","--inv=Avail","--ridge-result","--out-dir=$shared","$data/Enabled.tla"],"collision")?
+    let clean=a.status==(.Code {code:0}) && b.status==(.Code {code:1}) && std.sys.Fs.read_text(file)?==original && std.sys.Fs.list(shared)?.len()==1
+    let invalid=child(base,[bin.clone(),"check","--nonexistent=flag","--ridge-result","--out-dir=$base/error","$data/Enabled.tla"],"invalid")?
+    let recorded=invalid.status==(.Code {code:1}) && std.sys.Fs.exists("$base/error/result.json")? && std.json.Cursor.new(std.sys.Fs.read_text("$base/error/result.json")?).field("verdict")?.as_str()?=="invalid-input"
+    std.sys.Stdio.write_out("collision\t$clean\ninvalid\t$recorded\n")?
+    if !clean || !recorded {failures+=1}
+    if failures==0 {0} else {1}
+}

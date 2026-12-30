@@ -1,0 +1,34 @@
+product	Next	1	Inv	true
+product	Next	1	Inv,Other	true
+product	Next	1	Other,Inv	true
+product	Next	2	Inv	true
+product	Next	2	Inv,Other	true
+product	Next	2	Other,Inv	true
+product	Flip	1	Inv	true
+product	Flip	1	Inv,Other	true
+product	Flip	1	Other,Inv	true
+product	Flip	2	Inv	true
+product	Flip	2	Inv,Other	true
+product	Flip	2	Other,Inv	true
+post	Terminal Init Next After 0	true
+post	Terminal Init Next Init 12	true
+post	Enabled Init Blocked Safe 12	true
+finite	sample	true
+finite	traces	true
+finite	z3	true
+finite	cvc5	true
+Label	Inv	0	record	tlc	validated
+Label	Inv	0	record	stla	validated
+tracee	true	true
+tracee	1	true
+let	Ill == 1 + TRUE IN x	true
+let	Ill == 1 + TRUE IN Ill	true
+let	Ill(y) == y + TRUE IN x	true
+let	Good(y) == y + x IN x	true
+let	Good == 1 + x IN Good	true
+view	json	Inv	true
+view	json	Bad	true
+view	tla	Inv	true
+view	tla	Bad	true
+collision	true
+invalid	true
