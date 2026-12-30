@@ -1,0 +1,40 @@
+# Symbolic sizes and recursive sums
+
+## What the solver sees
+
+Run the following checks with the packaged Ridge binary.
+
+    ridge check --relational --no-deadlock --length=4 --inv=Inv corpus/RelationLength.tla
+    ridge check --relational --no-deadlock --length=4 --inv=Bad corpus/RelationLength.tla
+    ridge check --relational --no-deadlock --length=4 --inv=Inv corpus/RelationCarrier.tla
+    ridge check --no-deadlock --length=4 --inv=Inv corpus/PolySum.tla
+
+The [integer sequence encoding](../checker/sized.blood) uses one array per variable per frame. Cell zero is a nonnegative integer length. Positive cells up to that length are observable. Equality checks the length and exactly that prefix. An array with a different unused tail represents the same sequence. Private successors under ENABLED and the deadlock test have the same length constraints as ordinary transitions.
+
+Only reads with a checked index scope enter this encoding. The bound index can range over DOMAIN q or 1..Len(q). A conjunct equating Len(q) with the upper limit also suffices. Facts never cross a disjunction from one arm to another. Other reads fall back to the arena or fail explicitly. The direct path covers integer sequences alongside integer and Boolean state in relational safety checks. It does not cover nested sequences, arbitrary slicing, symbolic concatenation, temporal loops or every quantified formula. Z3 can return unknown.
+
+The solver can pick a very large length even for a short counterexample. Ridge reads lengths first and then queries the same model for elements. When a length exceeds 4096 it asks for another satisfying model with smaller lengths. A failed retry cannot certify the property. The Large contract requires an inconclusive result and no truncated trace.
+
+For sets and maps, [shape planning](../checker/shapes.blood) retains each candidate's membership guard. A subset may include a candidate only if it was present. A function over that subset receives a fresh result for each distinct present key. Equivalent keys are coalesced via the same equality test as ordinary function constructors. The carrier and the number of map alternatives are each limited to 4096. Arbitrary infinite carriers remain open.
+
+## Why the recursive shortcut is exact
+
+For a fixed base c at m, the recursive branch must simplify to F(n-1) + P(n). The [recognizer](../checker/summation.blood) checks the identity of the callee, the argument, unit stride and coefficient of the recursive result. It computes a polynomial of degree at most six by checked convolution. A multiplier that depends on n cannot scale a recursive call.
+
+Let k = n-m. Write D_j for the j-th forward difference of P at m+1. For k nonnegative the answer is
+
+    c + sum over j from 0 to degree(P) of D_j * choose(k, j+1).
+
+It gives c at k=0. Subtracting the value at k-1 uses Pascal's identity and yields the Newton expansion of P(n). This proves the recurrence independently of the unrolling budget. The main SMT query clears denominators with (degree+1)! and keeps a unique integer solution. Under quantifiers the expression stays inline. Host overflow fails explicitly. The equality base case keeps a lower-bound obligation. Unsupported recurrences retain guarded evaluation, including the possibility of an inconclusive result.
+
+PolySum exercises a sum of squares and a signed cubic increment above a nonzero cutoff. The false bound already fails at x=120. Both explicit engines confirm this on the finite control. Unit tests compare 2,541 evaluations with direct iteration, in addition to the affine tests. Multiple changing arguments, general mutual recursion, termination proofs and structural induction remain open.
+
+## Oracle and interoperability
+
+The [Blood word generator](../parity/words.blood) independently enumerates every binary word of lengths one through four for a family of 512 coefficient and length choices. It computes a tight bound on a weighted observation of each bit, its position and its cyclic successor. Each instance has four runs. One pair uses symbolic sequences and universal quantifiers. The other enumerates words and excludes an existential violation. Both forms have a strict mutant. Every mutant must produce a one-state ITF witness with the right length, binary entries and exact maximum. There were 2,048 successful runs including 1,024 verified mutants. CI samples eight seeds. To repeat the full campaign use a fresh output directory.
+
+    runs/parity words "$PWD/runs/ridge" "$PWD/runs/word-campaign" 512
+
+The [comparison](../evidence/semantics/polynomial.tsv) distinguishes unsupported inputs from disagreements. OrderedLength is a finite restriction of the unbounded relation. OrderedCarrier enumerates the same successor graphs as RelationCarrier. BoundIR exercises multi-variable comprehensions and function constructors. Ridge checked both the Ridge and Apalache 0.63.0 typed JSON exports of BoundIR, passing Inv through depth two and finding Bad at depth one. The importer resolves all domains in the enclosing scope and binds fresh names for the body. General tuple patterns, fully typed expression exports and diagnostic parity remain open.
+
+Native profiling with --profiling=true appends elapsed nanoseconds for frontend, lowering, type inference and search to profile.tsv. For JSON input the import is entirely in frontend. Search includes encoding, solver work and any model decoding. The counters exclude launcher extraction and final artifact writes. The three release assets include a SHA256SUMS file for integrity checks. Keep the prior executable until the new package passes the isolated smoke tests. To roll back, restore that executable and its symlink.

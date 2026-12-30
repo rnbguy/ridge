@@ -1,5 +1,6 @@
 namespace ridge
 struct Options {
+    startNs:u64=0,parsedNs:u64=0,loweredNs:u64=0,typedNs:u64=0,
     relational:bool=false,result:bool=false,force:str="auto",
     legacyRecords:bool=false,
     inferMissing:bool=false,
@@ -212,8 +213,9 @@ fn initEncoder()->Encoder {
     let _=m.pool.put("Bool","true",[])
     m
 }
-fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std.sys.Env,std.tasks.Tasks,Z3 } fails { Problem, std.Malformed, std.sys.IoError, xml.Error,std.json.Bad,NotFound } {
+fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.sys.Process,std.sys.Env,std.tasks.Tasks,Z3 } fails { Problem, std.Malformed, std.sys.IoError, xml.Error,std.json.Bad,NotFound } {
     let o=input.clone()
+    if o.profile {o.startNs=std.sys.Clock.now()}
     if o.cmd=="highlight" {std.sys.Stdio.write_out(paint(std.sys.Fs.read_text(o.file)?))?;return 0}
     if !std.sys.Fs.exists(o.file)? || o.file.ends_with(".itf.json") {fail Problem {why:"Input error: expected a TLA+ module"}}
     if o.cmd=="check" || o.cmd=="simulate" || o.cmd=="transpile" || o.cmd=="tracee" {settings(mut o)?}
@@ -230,6 +232,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         if o.config!="" || o.view!="" || o.output!="" || o.temporal {fail Problem {why:"Unsupported JSON check options"}}
         let (task,types)=importIR(std.sys.Fs.read_text(o.file)?,o)?
         let tree=Tree {nodes:[Node {tag:""},Node {tag:"modules"}],refs:Map.new<str,u64>()}
+        if o.profile {o.parsedNs=std.sys.Clock.now();o.loweredNs=o.parsedNs;o.typedNs=o.parsedNs}
         return execute(task,tree,o,"",types,"")?
     }
     let cmd=std.sys.command("stla")
@@ -280,6 +283,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     }
     if o.cmd=="replay" { std.sys.Stdio.write_out(replay(tree,o)?)?;return 0 }
     if o.debug {std.sys.Stdio.eprintln("Lowering module")}
+    if o.profile {o.parsedNs=std.sys.Clock.now()}
     let t=prepare(tree,o)?
     let source=std.sys.Fs.read_text(o.file)?
     let extra=""
@@ -295,6 +299,7 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
     }
     let signatures=Map.new<str,str>()
     if o.debug {std.sys.Stdio.eprintln("Inferring types for ${t.nodes.len()} nodes")}
+    if o.profile {o.loweredNs=std.sys.Clock.now()}
     let types=try {inferModule(t,tree,source,extra,mut signatures)?} catch {
         Problem {why}=>{
             std.sys.Stdio.eprintln("Ridge: $why")
@@ -318,12 +323,13 @@ fn run(input:Options) -> u8 needs { std.sys.Stdio,std.sys.Fs,std.sys.Process,std
         return 0
     }
     if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
+    if o.profile {o.typedNs=std.sys.Clock.now()}
     try {execute(t,tree,o,source,types,extra)?} catch {
         Problem {why}=>{recordFailure(o,failureKind(why).label(),why)?;fail Problem {why}},
         _=>?
     }
 }
-priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
+priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->u8 needs {std.sys.Clock,std.sys.Stdio,std.sys.Fs,std.sys.Process,std.tasks.Tasks,Z3} fails {Problem,std.Malformed,std.sys.IoError,NotFound} {
     let o=input.clone()
     if o.runDir!="" || o.intermediate {
         std.sys.Fs.make_dir_all(o.dir)?
@@ -383,13 +389,14 @@ priv fn execute(t:Task,tree:Tree,input:Options,source:str,types:str,extra:str)->
     }
     std.sys.Stdio.write_out("Depth ${report.depth} · ${report.cells} cells · ${report.guards} guards\n")?
     if o.profile {
+        let endNs=std.sys.Clock.now()
         std.sys.Fs.make_dir_all(o.dir)?
         let dest="${o.dir}/profile.tsv"
         if std.sys.Fs.exists(dest)? {fail Problem {why:"Profile already exists"}}
         if o.portfolio || o.representation!="default" {
             std.sys.Stdio.write_out("Plan ${report.plan.mode} · ${report.plan.merges} merges · ${report.plan.switches} changes\n")?
         }
-        std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\n${report.depth}\t${t.nodes.len()}\t${report.cells}\t${report.guards}\t${report.bytes}\n")?
+        std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\tfrontend_ns\tlower_ns\ttype_ns\tsearch_ns\n${report.depth}\t${t.nodes.len()}\t${report.cells}\t${report.guards}\t${report.bytes}\t${o.parsedNs-o.startNs}\t${o.loweredNs-o.parsedNs}\t${o.typedNs-o.loweredNs}\t${endNs-o.typedNs}\n")?
     }
     if report.example!="" {
         std.sys.Fs.make_dir_all(o.dir)?

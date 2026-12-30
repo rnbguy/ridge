@@ -8,10 +8,11 @@ if [[ $(uname -s) == Darwin ]]; then asset=ridge-macos-arm64; else asset=ridge-l
 cp runs/ridge "release/$asset"
 exe="$PWD/release/$asset"
 distribution/parallel.sh "$exe"
-cp examples/NatCounter.tla "$work/"
+cp corpus/RelationLength.tla examples/NatCounter.tla "$work/"
 cd "$work"
 for solver in z3 cvc5; do
   status=0
   env -i HOME="$work" PATH=/usr/bin:/bin "$exe" check --smt-solver="$solver" --length=4 --inv=Inv --out-dir="$solver" NatCounter.tla || status=$?
   test "$status" = 12 && test -s "$solver/violation.itf.json" || exit 1
 done
+env -i HOME="$work" PATH=/usr/bin:/bin "$exe" check --relational --no-deadlock --length=2 --inv=Inv RelationLength.tla |grep -F 'No violation through 2'

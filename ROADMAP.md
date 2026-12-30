@@ -12,10 +12,13 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] [Audit 112 numbered witnesses and 48 aliases](research/validation.md) with TLC and sTLA+, separating direct replay, positive choices and dialect interpretations.
    - [x] Reject flipped tutorial verdicts and validate the sorted oracle against versioned expectations.
    - [x] Check 52 engine combinations and 64 fairness cases against an independent finite oracle.
+   - [x] Run [2,048 generated binary-word checks](research/sized.md), including two equivalent quantifier forms and independent replay of 1,024 mutants.
    - [ ] Expand mutation tests to all witness classes and diagnose solver interruptions across every consumer. Verify uniqueness under each projected view.
    - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
 2. **Symbolic arena and encodings**
    - [x] [Summarize unary affine predecessor recurrences](research/unbounded.md) and generate successors from sequence lengths, finite map domains and set carriers.
+   - [x] Encode [symbolic integer sequence lengths](research/sized.md), propagate guarded set and function domains and sum unary polynomial increments through degree six.
+   - [ ] Extend the proof of index safety to expression guards and slices. Cover nested symbolic collections and maps without enumerating every possible domain.
    - [x] Handle finite symbolic key aliases, record defaults independent of integer indices and guarded construction. Retain the zero-fallback probes in [the algorithm log](ALGORITHMS.md).
    - [x] Exercise symbolic indices, nested record and sequence values, aliasing updates to constant total maps and finite controls in the 34-case matrix. Use guarded alternatives for structured values.
    - [x] Add recursive guarded set membership, equality, intersection, flatten and duplicate-aware cardinality tests.
@@ -30,6 +33,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
    - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.
+   - [x] Import simultaneous function and set-map binders and check both typed JSON exports of BoundIR.
    - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay the initial five negative controls.
    - [x] Encode light-client and relay products symbolically. Preserve packet-delay Append correlations. Replay eight controls and the relay witness in both explicit engines, with pinned existential choices for light-client replay.
    - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
@@ -66,6 +70,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [x] Resolve MC5_8 and MC9_8 PostconditionSorted. Require full encoding confirmation for speculative counterexamples. Compare nine reduced inputs on the two solver paths.
    - [x] Record optimized timings and validate all 80 processes for five four-engine comparisons.
    - [x] Reduce FiniteGraphs to 105 guards at depth 1 and packet delay to 1.86 s at depth 3. See [measurements](research/semantics.md). Keep all 27 states, both invariants and replay of both engines' constant-map witnesses.
+   - [x] Add native frontend, lowering, inference and search timings, clean-package sequence checks and checksums for three release assets.
    - [ ] Profile time by stage on larger models, including transition encoding, solving, and trace extraction. Rerun the four-engine suite on each release.
 7. **Release**
    - [x] Package a single x86-64 ELF, verify frozen dependencies, test isolated launch and reject truncated payloads. Complete the source archive test with the existing host toolchain. Consolidate nine local Blood packages into workspace.blood.

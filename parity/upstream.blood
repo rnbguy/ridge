@@ -63,7 +63,7 @@ fn upstream(study:Study)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fa
             } else {
                 args.push(if tool=="ridge" {study.bin.clone()} else {"$root/tools/apalache/bin/apalache-mc"})
                 args.push("check")
-                if tool=="ridge" {args.push("--infer-missing");args.push("--features=no-rows")}
+                if tool=="ridge" {args.push("--profiling=true");args.push("--infer-missing");args.push("--features=no-rows")}
                 for a in ["--inv=$prop","--length=$bound","$model.tla"] {args.push(a.clone())}
             }
             let run=child(dir,args,"check")?

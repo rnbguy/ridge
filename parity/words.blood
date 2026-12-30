@@ -1,0 +1,88 @@
+namespace parity
+
+// A small independent interpreter for integer observations of binary
+// sequences. For each seed compute a tight bound by exhaustive search.
+// Check both the bound and its strict mutant, with two equivalent domains.
+@derive(Copy) struct WordCase {length:u64,a:i64,b:i64,c:i64}
+fn wordCase(seed:u64)->WordCase {
+    let v=(seed*173+31)%512
+    WordCase {length:1+v%4,a:((v/4)%8).to_i64()-4,b:((v/32)%8).to_i64()-4,c:(v/256).to_i64()+1}
+}
+fn WordCase.score(w:WordCase,word:Vec<i64>)->i64 {
+    let best= -1000i64
+    for i in 0..word.len() {
+        let v=w.a*word[i]+w.b*(i.to_i64()+1)+w.c*word[(i+1)%word.len()]
+        if v>best {best=v}
+    }
+    best
+}
+fn WordCase.enumerate(w:WordCase)->(i64,str) {
+    let count=1u64
+    for j in 0..w.length {count*=2}
+    let best= -1000i64
+    let arms=Vec.new<str>()
+    for mask in 0..count {
+        let m=mask
+        let word=Vec.new<i64>()
+        for i in 0..w.length {word.push((m%2).to_i64());m/=2}
+        let value=w.score(word)
+        if value>best {best=value}
+        let bits=["$bit" for bit in word]
+        arms.push("q = <<${std.text.join(bits,",")}>>")
+    }
+    (best,std.text.join(arms," \\/ "))
+}
+priv fn WordCase.source(w:WordCase,explicit:bool,strict:bool)->str {
+    let (best,arms)=w.enumerate()
+    let init=if explicit {arms.clone()} else {"q \\in Seq(Int) /\\ Len(q) = ${w.length} /\\ (\\A i \\in DOMAIN q: q[i] \\in 0..1)"}
+    let relation=if strict {"<"} else {"<="}
+    let other=if strict {">="} else {">"}
+    let expression="(${w.a})*q[i]+(${w.b})*i+${w.c}*q[j]"
+    let next="j = (IF i = Len(q) THEN 1 ELSE i+1)"
+    let prop=if explicit {"~(\\E i \\in DOMAIN q: \\E j \\in DOMAIN q: $next /\\ $expression $other ($best))"}
+        else {"\\A i \\in 1..Len(q): \\A j \\in 1..Len(q): $next => $expression $relation ($best)"}
+    "---- MODULE Words ----\nEXTENDS Integers, Sequences\nVARIABLE\n  \\* @type: Seq(Int);\n  q\nInit == $init\nNext == UNCHANGED q\nInv == $prop\n====\n"
+}
+fn WordCase.replay(w:WordCase,raw:str)->bool fails {std.json.Bad} {
+    let states=std.json.Cursor.new(raw).field("states")?
+    let .Some(s)=states.next_elem()? else {return false}
+    if !states.next_elem()?.is_none() {return false}
+    let sequence=s.field("q")?
+    let word=Vec.new<i64>()
+    while sequence.next_elem()? is .Some(item) {
+        let bit=std.num.parse_i64(item.field("#bigint")?.as_str()?) ?? return false
+        if bit!=0 && bit!=1 {return false}
+        word.push(bit)
+    }
+    let (best,_)=w.enumerate()
+    word.len()==w.length && w.score(word)==best
+}
+fn words(bin:str,base:str,count:u64)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || !bin.starts_with("/") || count==0 || count>512 || std.sys.Fs.exists(base)? {return 2}
+    std.sys.Stdio.write_out("seed\tlength\ta\tb\tc\texplicit\tstrict\tverified\n")?
+    for seed in 0..count {
+        let w=wordCase(seed)
+        for explicit in [false,true] {
+            for strict in [false,true] {
+                let dir="$base/$seed-$explicit-$strict"
+                std.sys.Fs.make_dir_all(dir)?
+                std.sys.write_text("$dir/Words.tla",w.source(explicit,strict))?
+                let r=child(dir,[bin.clone(),"check","--relational","--no-deadlock","--inv=Inv","--length=0","Words.tla"],"check")?
+                let valid=if strict {
+                    r.status==(.Code {code:12}) && r.stdout.contains("Violation at 0.") && w.replay(std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?)?
+                } else {r.status==(.Code {code:0}) && r.stdout.contains("No violation through 0")}
+                std.sys.Stdio.write_out("$seed\t${w.length}\t${w.a}\t${w.b}\t${w.c}\t$explicit\t$strict\t$valid\n")?
+                if !valid {return 1}
+            }
+        }
+    }
+    0
+}
+
+test "word oracle checks membership and tightness" {
+    let w=WordCase {length:2,a:3,b:1,c:1}
+    let (best,_)=w.enumerate()
+    assert best==6
+    assert w.replay("{\"states\":[{\"q\":[{\"#bigint\":\"1\"},{\"#bigint\":\"1\"}]}]}")?
+    assert !w.replay("{\"states\":[{\"q\":[{\"#bigint\":\"0\"},{\"#bigint\":\"1\"}]}]}")?
+}

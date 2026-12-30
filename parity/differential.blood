@@ -6,7 +6,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
     if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
-    for entry in ["OrderedShapes Inv pass","OrderedShapes Bad bad","RelationWitness Inv pass","RelationWitness Bad bad","SetMachine Inv pass","SetMachine Bad bad","UnrollFree Inv pass","UnrollFree Bad bad","UnrollFree Inv pass Finite","UnrollFree Bad bad Finite","RelationShapes Inv pass","RelationShapes Bad bad","LocalOps Inv pass","LocalOps Bad bad","OrderedFresh Inv pass","OrderedFresh Bad bad","RelationFresh Inv pass","RelationFresh Bad bad","RelationBranches Inv pass","RelationBranches Bad bad","IndexLogic Inv pass","IndexLogic Bad bad","ScopedIR Inv pass","ScopedIR Bad bad","OrderedProduct Inv pass","OrderedProduct Bad bad","DeepSymbol Inv pass","DeepSymbol Bad bad","DeepSymbol Inv pass Finite","DeepSymbol Bad bad Finite","RelationProduct Inv pass","RelationProduct Bad bad","RelationOpen Inv pass","RelationOpen Bad bad","BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
+    for entry in ["RelationCarrier Inv pass","RelationCarrier Bad bad","OrderedCarrier Inv pass","OrderedCarrier Bad bad","RelationUniverse Inv pass","RelationUniverse Bad bad","RelationLength Inv pass","RelationLength Bad bad","RelationLength Available pass","OrderedLength Inv pass","OrderedLength Bad bad","PolySum Inv pass","PolySum Bad bad","PolySum Inv pass Finite","PolySum Bad bad Finite","BoundIR Inv pass","BoundIR Bad bad","OrderedShapes Inv pass","OrderedShapes Bad bad","RelationWitness Inv pass","RelationWitness Bad bad","SetMachine Inv pass","SetMachine Bad bad","UnrollFree Inv pass","UnrollFree Bad bad","UnrollFree Inv pass Finite","UnrollFree Bad bad Finite","RelationShapes Inv pass","RelationShapes Bad bad","LocalOps Inv pass","LocalOps Bad bad","OrderedFresh Inv pass","OrderedFresh Bad bad","RelationFresh Inv pass","RelationFresh Bad bad","RelationBranches Inv pass","RelationBranches Bad bad","IndexLogic Inv pass","IndexLogic Bad bad","ScopedIR Inv pass","ScopedIR Bad bad","OrderedProduct Inv pass","OrderedProduct Bad bad","DeepSymbol Inv pass","DeepSymbol Bad bad","DeepSymbol Inv pass Finite","DeepSymbol Bad bad Finite","RelationProduct Inv pass","RelationProduct Bad bad","RelationOpen Inv pass","RelationOpen Bad bad","BranchStop Inv sink","BranchStop CanMove bad","BoundedBox Inv pass","BoundedBox Bad bad","BoundedBox Live live","BoundedBox FalseLive lasso","RelationBox Inv pass","RelationBox Bad bad","RelationBox Live live","RelationBox FalseLive lasso","FairRecord WeakTick lasso","FairRecord StrongTick live","FiniteGraphs Inv pass","FiniteGraphs Bad bad","ProgressBox Respond lasso","ProgressBox Live live","ProgressBox Conditional live","ProgressBox Equiv live","ProgressBox Inv pass","FiniteRecInput Inv pass","FiniteRecInput Bad bad","ProductIndex Inv pass","ProductIndex Bad bad","RecSymbol Inv pass","RecSymbol Bad bad","ProductIndex Inv pass Finite","ProductIndex Bad bad Finite","RecSymbol Inv pass Finite","RecSymbol Bad bad Finite","SignedSteps Inv pass","SignedSteps Bad bad","RelationalSteps InitiallyFalse bad","RelationalSteps Inv pass","RelationalSteps Bad bad","RelationalSteps Live live","RelationalSteps Stuck lasso"] {
         let p=entry.split(" ")
         let model=p[0].clone()
         let prop=p[1].clone()
@@ -70,6 +70,13 @@ fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,
     let specs="$root/corpus"
     std.sys.write_text("$dir/settings.json","{\"checker\":{\"relational\":true,\"length\":2,\"inv\":[\"Bad\"],\"no-deadlock\":true}}")?
     let cases:Vec<Vec<str>>=[
+        ["typecheck","--output=BoundIR.json","$specs/BoundIR.tla"],
+        ["check","--inv=Inv","--length=2","--no-deadlock","--profiling=true","--out-dir=measured","BoundIR.json"],
+        ["check","--inv=Bad","--length=2","--no-deadlock","--out-dir=product","BoundIR.json"],
+        ["check","--inv=Large","--length=1","--relational","--no-deadlock","--out-dir=large","$specs/RelationLength.tla"],
+        ["check","--inv=Equal","--length=2","--relational","--no-deadlock","$specs/RelationLength.tla"],
+        ["check","--inv=Inv","--length=2","--relational","--no-deadlock","$specs/RelationUniverse.tla"],
+        ["check","--inv=Bad","--length=2","--relational","--no-deadlock","--out-dir=unequal","$specs/RelationUniverse.tla"],
         ["typecheck","$specs/FoldTypes.tla"],
         ["typecheck","$specs/typing/FoldWrong.tla"],
         ["typecheck","$specs/typing/KeepGood.tla"],
@@ -92,7 +99,7 @@ fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,
         ["tracee","--output=derived.json","$specs/RelationShapes.tla","shapes/violation.itf.json","Extended,Inv"],
         ["check","--inv=Inv","--length=2","--relational","--exact-deadlock","$specs/RelationWitness.tla"]
     ]
-    let expected:Vec<u64>=[0,120,0,120,0,0,12,0,12,12,0,0,120,120,0,0,12,0,12,0,0]
+    let expected:Vec<u64>=[0,0,12,1,0,0,12,0,120,0,120,0,0,12,0,12,12,0,0,120,120,0,0,12,0,12,0,0]
     if cases.len()!=expected.len() {return false}
     for i in 0..cases.len() {
         let args:Vec<str>=[bin.clone()]
@@ -102,6 +109,7 @@ fn contracts(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs,
         std.sys.Stdio.eprintln("CLI contract $i failed ${result.stdout} ${result.stderr}")
         return false
     }
+    if !std.sys.Fs.read_text("$dir/measured/profile.tsv")?.contains("search_ns") || !std.sys.Fs.read_text("$dir/contract3.err")?.contains("Inconclusive:") || std.sys.Fs.exists("$dir/large/violation.itf.json")? {return false}
     let trace=std.sys.Fs.read_text("$dir/trace.json")?
     let setProgram=std.sys.Fs.read_text("$dir/sets.vmt")?
     let derived=std.sys.Fs.read_text("$dir/derived.json")?

@@ -71,6 +71,7 @@ pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad
         if args.len()==4 && (args[0]=="cycles" || args[0]=="cycles-local") {return cycles(args[1],args[2],args[3],args[0]=="cycles")?}
         if args.len()==6 && args[0]=="audit" {return auditWitnesses(args[1],Suite {bin:args[2].clone(),base:args[3].clone(),root:args[4].clone(),limit:"120"},args[5])?}
         if args.len()==4 &&  (args[0]=="differential" || args[0]=="semantic") {return differential(args[1],args[2],args[3],args[0]=="semantic")?}
+        if args.len()==4 && args[0]=="words" {return words(args[1],args[2],std.num.parse_u64(args[3]) ?? return 2)?}
         if args.len()==5 && args[0]=="graphs" {return graphs(args[1],args[2],std.num.parse_u64(args[3]) ?? return 2,std.num.parse_u64(args[4]) ?? return 2)?}
         if args.len()==4 && args[0]=="protocol-replay" {return protocolReplay(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="controls" {return controls(args[1],args[2],args[3])?}

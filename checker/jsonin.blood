@@ -73,20 +73,44 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         return m.call(target.field("name")?.as_str()?,actual,depth-1)?
     }
     let bodyFirst=op=="FUN_CTOR" || op=="SET_MAP"
-    if bodyFirst || op=="EXISTS3" || op=="FORALL3" || op=="SET_FILTER" || op=="CHOOSE3" {
+    if bodyFirst {
+        let bodyArg=args.next_elem()? ?? fail Problem {why:"Input error: missing constructor body"}
+        let names=Vec.new<str>()
+        let domains=Vec.new<u64>()
+        let labels=Vec.new<str>()
+        // Simultaneous domains use the enclosing scope, even when a
+        // formal shadows a name referenced by a later domain.
+        while args.next_elem()? is .Some(binder) {
+            if binder.field("kind")?.as_str()?!="NameEx" {fail Problem {why:"Expected IR variable binder"}}
+            let name=binder.field("name")?.as_str()?
+            if !identifier(name) || names.contains(name) {fail Problem {why:"Input error: invalid or duplicate binder"}}
+            let domain=args.next_elem()? ?? fail Problem {why:"Input error: missing constructor domain"}
+            domains.push(m.expression(domain,depth-1)?)
+            names.push(name.clone())
+            labels.push("ir${m.fuel}")
+        }
+        if names.is_empty() {fail Problem {why:"Input error: missing constructor binder"}}
+        let saved=m.symbols.clone()
+        for i in 0..names.len() {m.symbols.insert(names[i].clone(),m.pool.put("Bound",labels[i],[]))}
+        let body=m.expression(bodyArg,depth-1)?
+        m.symbols=move saved
+        let dom=if domains.len()==1 {domains[0]} else {m.pool.put("Product","",move domains)}
+        return m.pool.put(op,std.text.join(labels,":"),[dom,body])
+    }
+    if op=="EXISTS3" || op=="FORALL3" || op=="SET_FILTER" || op=="CHOOSE3" {
         let a=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
         let b=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
         let c=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
         if !args.next_elem()?.is_none() {fail Problem {why:"Unsupported multiple IR bindings"}}
-        let binder=if bodyFirst {b} else {a}
+        let binder=a
         if binder.field("kind")?.as_str()?!="NameEx" {fail Problem {why:"Expected IR variable binder"}}
         let name=binder.field("name")?.as_str()?
         if !identifier(name) {fail Problem {why:"Input error: invalid binder name"}}
-        let dom=m.expression(if bodyFirst {c} else {b},depth-1)?
+        let dom=m.expression(b,depth-1)?
         let label="ir${m.fuel}"
         let saved=m.symbols.clone()
         m.symbols.insert(name.clone(),m.pool.put("Bound",label,[]))
-        let body=m.expression(if bodyFirst {a} else {c},depth-1)?
+        let body=m.expression(c,depth-1)?
         m.symbols=move saved
         return m.pool.put(if op=="CHOOSE3" {"Choose"} else {op},label,[dom,body])
     }

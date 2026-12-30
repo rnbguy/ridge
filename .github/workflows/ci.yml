@@ -44,6 +44,7 @@ jobs:
           runs/parity sorted >runs/sorted.tsv
           runs/parity cycles-local "$ROOT" "$RIDGE_BIN" "$ROOT/runs/cycles" >runs/cycles.tsv
           runs/parity engines "$ROOT" "$RIDGE_BIN" "$ROOT/runs/engine-checks" >runs/engine-checks.tsv
+          runs/parity words "$RIDGE_BIN" "$ROOT/runs/words" 8 >runs/words.tsv
           runs/parity graphs "$RIDGE_BIN" "$ROOT/runs/graph-smoke" 0 128 >runs/graph-smoke.tsv
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
@@ -139,4 +140,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64
+          sha256sum ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64 SHA256SUMS
