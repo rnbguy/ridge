@@ -1,6 +1,8 @@
 # Ridge work queue
 
-Run in order. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
+See the [parity execution plan](docs/parity-plan.md) for the next implementation order, subsystem acceptance tests and how to adjudicate disagreements with Apalache.
+
+Use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
 
 1. **Soundness and differential testing**
    - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Separate the 18 definitive tutorial cases from the two reference timeouts.
