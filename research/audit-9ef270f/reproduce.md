@@ -34,7 +34,7 @@ stla tlc -workers 1 -deadlock Override
 "$bin" transpile --config=Override.cfg --output=Swap.vmt Override.tla
 ```
 
-The emitted transition copies v_x_0 into v_x_1. To test it directly, append the following to a copy of Swap.vmt and use Z3 or cvc5 with incremental SMT-LIB input. The observed pair was sat, unsat. The replacement requires sat, sat.
+The emitted transition copies v_x_0 into v_x_1. To test it directly, prepend `(set-logic QF_LIA)` to a copy of Swap.vmt, append the following commands and use Z3 or cvc5 with incremental SMT-LIB input. The observed pair was sat, unsat. The replacement requires sat, sat.
 
 ```smt2
 (assert ridge_init)
@@ -89,7 +89,7 @@ Expect two state slots (Avail, Safe) and one action slot (Act). On the audited b
 
 ```bash
 "$apa" test Terminal.tla Init Next After
-"$bin" test Terminal.tla Init Next After
+"$bin" test Terminal.tla Init Next After --out-dir=terminal
 "$bin" simulate --ridge-result --no-deadlock --inv=C --max-run=3 --length=3 --out-dir=sim Terminal.tla
 "$bin" simulate --ridge-result --no-deadlock --inv=C --max-run=2 --length=3 --output-traces=true --out-dir=traces Terminal.tla
 "$bin" check --ridge-result --no-deadlock --inv=C --smt-solver=cvc5 --length=2 --out-dir=cvc Terminal.tla
