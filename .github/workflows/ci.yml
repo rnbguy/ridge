@@ -5,6 +5,12 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: Apple Silicon host for native package tests
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
 
 permissions:
   contents: read
@@ -80,15 +86,7 @@ jobs:
           path: runs/public/ridge
 
   arm:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-          - runner: macos-26
-            platform: macos-arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +95,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - if: runner.os == 'Linux'
+      - name: Install Linux build tools
         run: sudo apt-get update -qq && sudo apt-get install -y clang-18 lld-18
       - name: Build and exercise native ARM64 package
         run: |
@@ -106,10 +104,50 @@ jobs:
           distribution/arm-smoke.sh
       - uses: actions/upload-artifact@v7
         with:
-          name: ridge-${{ matrix.platform }}
+          name: ridge-linux-arm64
           path: release/
           if-no-files-found: error
           retention-days: 7
+
+  macos-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cross-compile and inspect the Apple Silicon bundle
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18
+          distribution/bootstrap.sh --blood-only
+          distribution/build.sh --macos-arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ridge-macos-arm64
+          path: runs/ridge-macos-arm64
+          if-no-files-found: error
+          retention-days: 7
+
+  macos-test:
+    needs: macos-package
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: ridge-macos-arm64
+          path: runs
+      - name: Verify and exercise the Linux-built package on Apple Silicon
+        run: |
+          mv runs/ridge-macos-arm64 runs/ridge
+          chmod +x runs/ridge
+          codesign --verify --strict runs/ridge
+          distribution/arm-smoke.sh
 
   pages:
     needs: build
@@ -126,7 +164,7 @@ jobs:
         uses: actions/deploy-pages@v5
 
   release:
-    needs: [build, arm]
+    needs: [build, arm, macos-package, macos-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:

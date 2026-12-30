@@ -25,6 +25,26 @@ On Linux, use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, G
 
 On ARM64, run `distribution/arm.sh`, `distribution/build.sh` and `distribution/arm-smoke.sh` in a fresh checkout. The ARM packages use static cvc5 1.5.0. The macOS package uses a relative library path and ad hoc signing.
 
+### Cross-compile for Apple silicon on Linux
+
+Ordinary pushes and pull requests use Linux runners. Ubuntu x86-64 builds a second package targeting macOS ARM64. Ubuntu ARM64 builds and exercises Linux ARM64. The main Ubuntu x86-64 job runs the workspace, RPC, solver, browser and editor checks.
+
+On a clean Ubuntu 24.04 x86-64 checkout with Clang 18, LLVM 18 and LLD 18 installed, run the following commands.
+
+    distribution/bootstrap.sh --blood-only
+    distribution/build.sh --macos-arm64
+    file runs/ridge-macos-arm64
+
+Blood targets aarch64-apple-darwin. The linker uses the [Zig Darwin system library stub](https://github.com/ziglang/zig/blob/0.14.1/lib/libc/darwin/libSystem.tbd) and a link-only copy of Z3 with a loader-relative install name. The package carries the original Apple Silicon dylib. LLD embeds the compressed payload before applying the ad hoc signature. The Linux job checks the architecture, signature commands, Z3 load path and payload section. It cannot execute the Mac binary.
+
+Release tags and manual runs download that same artifact onto an Apple Silicon runner. They verify signatures and exercise the solvers and parallel checks. A failed or unallocated native job blocks publication. The default host is macos-26. To try the older host without publishing a release, run the following from the repository.
+
+    gh workflow run ci.yml --ref main -f macos_runner=macos-15
+
+For a capacity failure before any step starts, rerun the failed job with gh run rerun RUN_ID --failed. Check the logs first if a build or test actually ran.
+
+
+### Native builds
 
 After [provisioning](../SETUP.md), run these commands at the repository root.
 

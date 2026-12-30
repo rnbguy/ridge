@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Blood supplies the target triple. Use LLD only for links, with the
+# Darwin imports before any host library search paths.
+set -eu
+for arg in "$@"; do
+  case "$arg" in
+    -c|-E|-S|-###|-v|--version) exec clang-18 "$@" ;;
+  esac
+done
+extra=()
+if [[ -n ${RIDGE_SECTION:-} ]]; then
+  extra=(-Xlinker -sectcreate -Xlinker __RIDGE -Xlinker __payload -Xlinker "$RIDGE_SECTION")
+fi
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    -F/System/Library/Frameworks|-F/Library/Frameworks) continue ;;
+  esac
+  args+=("$arg")
+done
+exec clang-18 -fuse-ld=lld -L"$RIDGE_DARWIN_LINK" "${args[@]}" -Wl,-adhoc_codesign "${extra[@]}"

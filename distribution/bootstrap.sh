@@ -12,6 +12,14 @@ fetch() {
 }
 fetch https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz blood-0.0.26-linux-x86_64.tar.gz 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 tar xf blood-0.0.26-linux-x86_64.tar.gz
+if [[ ${1:-} == --blood-only ]]; then
+  cd ..
+  source ./env.sh
+  blood pkg fetch
+  git diff --exit-code package.lock
+  blood pkg fetch --frozen
+  exit 0
+fi
 fetch https://github.com/vjeux/stlaplus/releases/download/v1.13.0/stla-linux-x86_64.tar.gz stla-linux-x86_64.tar.gz 40dcb7d4868328000ee64f5499514ce30efc5b78f973e8304ffca2f02c7cf0f4
 tar xf stla-linux-x86_64.tar.gz
 fetch https://raw.githubusercontent.com/vjeux/stlaplus/30e09e7adc58f12a560ddb78469c11d97dc539ae/check/stla.wasm.gz ../web/stla.wasm.gz 69ea307927a2303350b3f10b8018cb6e595f286e29185e64a8ae6d10a4bacbce

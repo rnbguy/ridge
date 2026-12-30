@@ -16,3 +16,8 @@ for solver in z3 cvc5; do
   test "$status" = 12 && test -s "$solver/violation.itf.json" || exit 1
 done
 env -i HOME="$work" PATH=/usr/bin:/bin "$exe" check --relational --no-deadlock --length=2 --inv=Inv RelationLength.tla |grep -F 'No violation through 2'
+if [[ $(uname -s) == Darwin ]]; then
+  for component in ridge-core ridge-rpc; do
+    codesign --verify --strict "$work"/.cache/ridge/*/bin/"$component"
+  done
+fi
