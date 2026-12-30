@@ -8,7 +8,7 @@ fn testOptions(argv:Vec<str>)->Options fails {Problem} {
     for i in 1..argv.len() {
         let v=argv[i].clone()
         if !v.starts_with("-") {positional.push(v);continue}
-        if v=="--debug" || v=="--relational" || v=="--infer-missing" || v.starts_with("--config=") || v.starts_with("--timeout-smt=") || v.starts_with("--smt-encoding=") || v.starts_with("--features=") || v.starts_with("--cinit=") || v.starts_with("--out-dir=") || v.starts_with("--run-dir=") || v.starts_with("--config-file=") {
+        if v=="--debug" || v.starts_with("--debug=") || v=="--relational" || v=="--infer-missing" || v.starts_with("--config=") || v.starts_with("--timeout-smt=") || v.starts_with("--smt-encoding=") || v.starts_with("--features=") || v.starts_with("--cinit=") || v.starts_with("--out-dir=") || v.starts_with("--run-dir=") || v.starts_with("--config-file=") {
             opts.push(v)
         } else {fail Problem {why:"Input error: unsupported test option $v"}}
     }

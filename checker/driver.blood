@@ -243,7 +243,7 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     let folder=std.text.join(path.slice(0,path.len()-1),"/")
     let useModules=o.cmd!="fmt" && baseDir!="" && (o.output.ends_with(".json") || usesFolds(std.sys.Fs.read_text(o.file)?) || path.len()>1 && !std.sys.Fs.exists("$folder/Apalache.tla")? && (std.sys.Fs.exists("$folder/../Apalache.tla")? || std.sys.Fs.exists("$folder/../../Apalache.tla")?))
     if useModules {
-        let src=if o.file.starts_with("/") {o.file.clone()} else {"${std.sys.Env.var("PWD") ?? "."}/${o.file}"}
+        let src=if o.file.starts_with("/") {o.file.clone()} else {"${std.sys.Fs.resolve(".")?}/${o.file}"}
         let pieces=src.split("/")
         std.sys.in_dir(mut cmd,baseDir)
         std.sys.arg(mut cmd,"-I")
@@ -437,10 +437,31 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
     if !a.is_empty() && a[0]=="test" {return testOptions(a)?}
     if a.len()<2 { fail Problem {why:"check --inv=Inv --length=10 file.tla"} }
     let o=Options {cmd:a[0].clone()}
+    let switches:Vec<str>=["--debug","--profiling","--smtprof","--no-deadlock","--output-traces","--write-intermediate"]
+    let profile=false
+    let smtprof=false
     for j in 1..a.len() {
         if a[j].starts_with("--") {o.cli.push(a[j].split("=")[0].clone())}
         if a[j]=="--relational" {o.relational=true;continue}
         if a[j]=="--ridge-result" {o.result=true;continue}
+        let flag=a[j].split("=")
+        if switches.contains(flag[0]) {
+            if flag.len()>2 {fail Problem {why:"Invalid boolean option ${a[j]}"}}
+            let enabled=if flag.len()==1 {true} else {match flag[1] {
+                "true"|"yes"|"1"=>true,
+                "false"|"no"|"0"=>false,
+                _=>fail Problem {why:"Expected a boolean (true, yes, 1, false, no or 0) for ${flag[0]}"}
+            }}
+            match flag[0] {
+                "--debug"=>o.debug=enabled,
+                "--profiling"=>profile=enabled,
+                "--smtprof"=>smtprof=enabled,
+                "--write-intermediate"=>o.intermediate=enabled,
+                "--no-deadlock"=>{if enabled {o.exact=false};o.skipDeadlock=enabled},
+                _=>o.outputTraces=enabled
+            }
+            continue
+        }
         if a[j]=="--portfolio" {o.portfolio=true;continue}
         if a[j].starts_with("--tuning-options=z3.sat.threads=") || a[j].starts_with("--tuning-options=z3.smt.threads=") {
             let parts=a[j].split("=")
@@ -459,14 +480,9 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             continue
         }
         if a[j]=="--discard-disabled=0" || a[j]=="--discard-disabled=false" {continue}
-        if a[j]=="--output-traces" {o.outputTraces=true;continue}
         if a[j]=="--tuning-options=search.invariant.mode=after" {continue}
-        if a[j]=="--smtprof" || a[j]=="--profiling=true" {o.profile=true;continue}
-        if a[j]=="--profiling=false" {continue}
-        if a[j]=="--debug" {o.debug=true;continue}
         if a[j]=="--smt-solver=cvc5" {o.cvc=true;continue}
         if a[j]=="--smt-solver=z3" {continue}
-        if a[j]=="--no-deadlock" || a[j]=="--no-deadlock=1" || a[j]=="--no-deadlock=true" {o.exact=false;o.skipDeadlock=true;continue}
         if a[j].starts_with("--tuning-options=smt.randomSeed=") {
             let seed=std.num.parse_u64(a[j].split("=")[2]) ?? fail Problem {why:"Bad random seed"}
             o.seed="$seed"
@@ -495,7 +511,6 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
                 if sec>4294967 {fail Problem {why:"Invalid timeout"}}
                 o.timeoutMs=sec*1000
             },
-            "--write-intermediate"=>o.intermediate=match v {"true"|"1"=>true,"false"|"0"=>false,_=>fail Problem {why:"Invalid write-intermediate"}},
             "--output"=>o.output=v,
             "--trace"=>o.trace=v,
             "--next"=>{o.step=v;o.explicitNext=true},
@@ -508,6 +523,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             _=>fail Problem {why:a[j].clone()}
         }
     }
+    o.profile=profile || smtprof
     if o.cmd!="transpile" && o.cmd!="simulate" && o.cmd!="parse" && o.cmd!="check" && o.cmd!="typecheck" && o.cmd!="fmt" && o.cmd!="ir" && o.cmd!="highlight" && o.cmd!="replay" { fail Problem {why:"Unknown command"} }
     o
 }

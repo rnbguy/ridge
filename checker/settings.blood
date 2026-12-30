@@ -123,3 +123,16 @@ test "exact deadlock mode cannot be silently disabled by settings" {
     checkerSettings(mut o,std.json.Cursor.new("{\"no-deadlock\":true}"))?
     assert o.exact && !o.skipDeadlock
 }
+
+test "explicit Boolean command values including false override checker JSON" {
+    for v in ["false","true","0","1","yes","no"] {
+        let o=arguments(["check","--output-traces=$v","--debug=$v","--profiling=$v","--no-deadlock=$v","M.tla"])?
+        let expected=v=="1" || v=="true" || v=="yes"
+        checkerSettings(mut o,std.json.Cursor.new("{\"no-deadlock\":${!expected},\"output-traces\":${!expected}}"))?
+        assert o.skipDeadlock==expected && o.outputTraces==expected && o.debug==expected && o.profile==expected
+    }
+    for bad in ["--debug=maybe","--profiling=2","--output-traces=","--no-deadlock=1=1"] {
+        let rejected=try {let _=arguments(["check",bad.clone(),"M.tla"])?;false} catch {Problem {..}=>true}
+        assert rejected
+    }
+}

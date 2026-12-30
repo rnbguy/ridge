@@ -37,7 +37,7 @@ fn traceArgs(a:Vec<str>)->Options fails {Problem} {
         let arg=a[j].clone()
         if arg.starts_with("--trace=") {trace=arg[8..arg.len()].clone()}
         else if arg.starts_with("--expressions=") {names=arg[14..arg.len()].clone()}
-        else if arg=="--debug" || arg=="--infer-missing" || arg.starts_with("--config-file=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.starts_with("--run-dir=") || arg.starts_with("--out-dir=") || arg.starts_with("--output=") {extra.push(arg.clone())}
+        else if arg=="--debug" || arg.starts_with("--debug=") || arg=="--infer-missing" || arg.starts_with("--config-file=") || arg.starts_with("--config=") || arg.starts_with("--cinit=") || arg.starts_with("--run-dir=") || arg.starts_with("--out-dir=") || arg.starts_with("--output=") {extra.push(arg.clone())}
         else if arg.starts_with("-") {fail Problem {why:"Input error: unknown tracee option $arg"}}
         else {params.push(arg.clone())}
     }

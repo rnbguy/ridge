@@ -33,7 +33,7 @@ Use the execution plan for sequencing. A checked item records a specific accepta
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
    - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.
-   - [x] Import simultaneous function and set-map binders and check both typed JSON exports of BoundIR.
+   - [x] Import simultaneous function and set-map binders and check both typed JSON exports of BoundIR. Compare [17 Boolean flag cases](evidence/semantics/boolean-options.tsv) against Apalache.
    - [x] Reproduce the [nine upstream cases](research/upstream/README.md), resolve exported operators across nested instances, parse nested record aliases, and check fast sync through depth four. Replay the initial five negative controls.
    - [x] Encode light-client and relay products symbolically. Preserve packet-delay Append correlations. Replay eight controls and the relay witness in both explicit engines, with pinned existential choices for light-client replay.
    - [x] Scope declaration annotations, normalize indexed type variables and compare a27 polymorphism with a positive and negative Snowcat control.
