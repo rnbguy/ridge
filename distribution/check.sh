@@ -42,6 +42,7 @@ diff -u <(cut -f1,2,5 evidence/guarded/signatures.tsv) <(cut -f1,2,5 "$out/signa
 run_suite cli evidence/cli.tsv "$RIDGE_BIN" "$ROOT/runs/audit/tla" "$r-cli" 90 >"$r-cli.tsv"
 run_suite snowcat evidence/snowcat.tsv "$RIDGE_BIN" "$ROOT/runs/audit/tla" "$r-types" 8 >"$r-types.tsv"
 run_suite docs evidence/current/docs.tsv "$RIDGE_BIN" "$ROOT/runs/audit" "$r-docs" 18 >"$r-docs.tsv"
+(cd "$ROOT/runs/audit/tla/bin-search" && sha256sum -c "$ROOT/evidence/tutorial-v1.sha256")
 run_suite tutorial evidence/current/tutorial.tsv "$RIDGE_BIN" "$ROOT/runs/audit/tla/bin-search" "$r-tut" 65 >"$r-tut.tsv"
 for mode in regress explicit e2e matrix; do
   "$out/parity" "$mode" "$ROOT" "$RIDGE_BIN" "$r-$mode" >"$r-$mode.tsv"
