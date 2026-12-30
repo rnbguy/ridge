@@ -43,6 +43,8 @@ fn metamorphic(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,
     cases.push(Trial {args:["--inv=Range,Act","--temporal=Returns","--length=3"],depth:3,code:0,names:3})
     cases.push(Trial {file:"typing/UnusedError.tla",args:["--inv=Range"],code:120})
     cases.push(Trial {file:"typed.json",args:["--inv=Act,Safe","--length=1"],depth:1})
+    cases.push(Trial {args:["--config=lists.cfg","--length=2"],depth:1,names:4})
+    cases.push(Trial {args:["--config=lists.cfg","--inv=Range","--length=2"],depth:2,looped:true,names:3})
     let failures=0u64
     for i in 0..cases.len() {
         let c=cases[i].clone()
@@ -51,6 +53,7 @@ fn metamorphic(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,
         std.sys.write_text("$dir/live.json","{\"checker\":{\"temporal\":[\"Live\"],\"length\":4}}")?
         std.sys.write_text("$dir/safe.json","{\"checker\":{\"inv\":[\"Safe\"],\"length\":4}}")?
         std.sys.write_text("$dir/mixed.cfg","INIT Init\nNEXT Next\nINVARIANTS Safe Act\n")?
+        std.sys.write_text("$dir/lists.cfg","INIT Init\nNEXT Next\nINVARIANTS\n  Range\n  Safe\nPROPERTIES\n  Returns\n  Live\n")?
         let file="$root/corpus/${c.file}"
         if c.file=="typed.json" {
             let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json","$root/corpus/Obligations.tla"],"export")?

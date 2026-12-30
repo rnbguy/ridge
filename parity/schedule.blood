@@ -39,6 +39,38 @@ fn Schedule.valid(s:Schedule,raw:str)->bool fails {std.json.Bad} {
     }
     s.first>=0 && j==s.first+1
 }
+fn Schedule.key(s:Schedule)->str {"${s.zero}${s.one}-${s.seed}-${s.forbid}-${s.policy}-${s.depth}"}
+
+// TLC already explored both individual obligations. Policy zero permits
+// every edge and forbidding two permits both states. Reuse these runs to
+// detect a dropped or misreported check even if the other one fails first.
+fn Schedule.outcomes(s:Schedule,oracle:Map<str,i64>,props:str,raw:str,trace:str)->bool fails {std.json.Bad} {
+    let alone=s
+    alone.policy=0
+    let state=oracle.lookup(alone.key()) ?? return false
+    alone=s
+    alone.forbid=2
+    let action=oracle.lookup(alone.key()) ?? return false
+    let result=std.json.Cursor.new(raw)
+    let rows=result.field("obligations")?
+    let selected=""
+    let level=""
+    for name in props.split(",") {
+        let .Some(row)=rows.next_elem()? else {return false}
+        let at=if name=="StateOK" {state} else {action}
+        let kind=if name=="StateOK" {"state"} else {"action"}
+        let verdict=if at<0 {"bounded"} else {"violation"}
+        let depth=if at<0 {s.depth.to_i64()} else {at}
+        if row.field("property")?.as_str()?!=name || row.field("level")?.as_str()?!=kind ||
+           row.field("verdict")?.as_str()?!=verdict || row.field("reached")?.as_i64()?!=depth {return false}
+        if selected=="" && at==s.first {selected=name.clone();level=kind}
+    }
+    if !rows.next_elem()?.is_none() || selected=="" || result.field("property")?.as_str()?!=selected {return false}
+    if s.first<0 {return trace==""}
+    let meta=std.json.Cursor.new(trace).field("#meta")?
+    meta.field("ridgeProperty")?.as_str()?==selected && meta.field("ridgeLevel")?.as_str()?==level
+}
+
 fn schedule(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
     if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
     std.sys.Fs.make_dir_all(base)?
@@ -65,14 +97,20 @@ fn schedule(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std
         } else if reference.status!=(.Code {code:12}) || !reference.stdout.contains("Invariant Mutant is violated") {return 2}
     }
     let graph=std.sys.Fs.read_text("$base/graph.dump")?
-    let seen=Map.new<str,bool>()
+    let seen=Map.new<str,i64>()
+    let scenarios=Vec.new<Schedule>()
     let errors=0u64
     std.sys.Stdio.write_out("machine\tproperties\tfirst_bad\tverified\n")?
     for raw in graph.trim().split("\n\n") {
         let c=scenario(raw) ?? return 2
-        let key="${c.zero}${c.one}-${c.seed}-${c.forbid}-${c.policy}-${c.depth}"
+        let key=c.key()
         if seen.contains(key) {return 2}
-        seen.insert(key.clone(),true)
+        seen.insert(key,c.first)
+        scenarios.push(c)
+    }
+    if seen.len()!=216 {return 2}
+    for c in scenarios {
+        let key=c.key()
         for props in ["StateOK,ActionOK","ActionOK,StateOK"] {
             let dir="$base/$key-$props"
             std.sys.Fs.make_dir_all(dir)?
@@ -82,11 +120,14 @@ fn schedule(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std
             let ok=r.status==(.Code {code})
             let trace="$dir/_ridge-out/violation.itf.json"
             if ok {
-                let info=std.json.Cursor.new(std.sys.Fs.read_text("$dir/_ridge-out/result.json")?)
+                let raw=std.sys.Fs.read_text("$dir/_ridge-out/result.json")?
+                let info=std.json.Cursor.new(raw)
+                let witness=if std.sys.Fs.exists(trace)? {std.sys.Fs.read_text(trace)?} else {""}
                 let verdict=info.field("verdict")?.as_str()?
                 let reached=info.field("reached")?.as_i64()?
                 ok=if c.first<0 {verdict=="bounded" && reached==c.depth.to_i64() && !std.sys.Fs.exists(trace)?}
-                    else {verdict=="violation" && reached==c.first && c.valid(std.sys.Fs.read_text(trace)?)?}
+                    else {verdict=="violation" && reached==c.first && c.valid(witness)?}
+                if ok {ok=c.outcomes(seen,props,raw,witness)?}
             }
             if !ok {errors+=1}
             std.sys.Stdio.write_out("$key\t$props\t${c.first}\t$ok\n")?
@@ -104,4 +145,18 @@ test "model replay rejects changes to state values, depth and index" {
     assert !c.valid(trace.replace("index\":1","index\":0"))?
     c.first=0
     assert !c.valid(trace)?
+}
+
+test "the correct winner cannot hide a missing or misclassified second check" {
+    let s=Schedule {zero:1,one:0,seed:0,forbid:0,policy:2,depth:1,first:0}
+    let oracle=Map.new<str,i64>()
+    oracle.insert("10-0-0-0-1",0)
+    oracle.insert("10-0-2-2-1",1)
+    let names="StateOK,ActionOK"
+    let raw="{\"property\":\"StateOK\",\"obligations\":[{\"property\":\"StateOK\",\"level\":\"state\",\"verdict\":\"violation\",\"reached\":0},{\"property\":\"ActionOK\",\"level\":\"action\",\"verdict\":\"violation\",\"reached\":1}]}"
+    let trace="{\"#meta\":{\"ridgeProperty\":\"StateOK\",\"ridgeLevel\":\"state\"}}"
+    assert s.outcomes(oracle,names,raw,trace)?
+    assert !s.outcomes(oracle,names,raw.replace("action","state"),trace)?
+    assert !s.outcomes(oracle,names,raw.replace("reached\":1","reached\":0"),trace)?
+    assert !s.outcomes(oracle,names,raw,trace.replace("StateOK","ActionOK"))?
 }
