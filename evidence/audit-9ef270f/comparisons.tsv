@@ -1,0 +1,31 @@
+case	module	cfg_or_flags	ridge	apalache	tlc	stla
+SetOK	Names	SetOK	0	12	12	12
+SetAlpha	Names	SetAlpha	12	12	12	12
+CountOK	Names	CountOK	0	12	12	12
+CountAlpha	Names	CountAlpha	12	12	12	12
+InitSwap	Override	InitSwap	0	12	12	12
+InvSwap	Override	InvSwap	0	12	12	12
+InvWrap	Override	InvWrap	12	12	12	12
+StepSwap	Override	StepSwap	0	12	12	12
+StepWrap	Override	StepWrap	12	12	12	12
+A	Config	A	12	255	0	0
+B	Config	B	0	255	0	0
+C	Config	C	12	255	151	151
+D	Config	D	0	255	151	151
+Product	Product	Prod	12	12	12	12
+Shadow	Shadow	Local	0	120	0	0
+Plain	Empty	Empty	0	0	0	0
+Moved	IdleMonitor	Moved	12	12	12	12
+AtOne	IdleMonitor	AtOne	12	12	12	12
+AtZero	IdleMonitor	AtZero	0	0	0	0
+GEqual	GenSeq	--inv=PrimeEq	12	0	na	na
+GDiff	GenSeq	--inv=Diff	12	0	na	na
+PlainAction	Empty	--inv=PrimeEq	0	0	na	na
+PlainDiff	Empty	--inv=Diff	12	0	na	na
+NextDifferent	Idle	--next=Next --inv=Different	12	0	na	na
+NextOne	Idle	--next=Next --inv=One	12	0	na	na
+CopyDifferent	Idle	--next=Copy --inv=Different	12	0	na	na
+CopyOne	Idle	--next=Copy --inv=One	12	0	na	na
+ZeroDifferent	Idle	--next=Zero --inv=Different	12	0	na	na
+ZeroOne	Idle	--next=Zero --inv=One	12	0	na	na
+control	Idle	--inv=Bad	12	12	na	na

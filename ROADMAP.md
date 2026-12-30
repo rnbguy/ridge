@@ -1,11 +1,25 @@
 # Ridge work queue
 
+## Release blockers from the [correctness audit](research/audit-9ef270f/README.md)
+
+Use the [reproduction guide](research/audit-9ef270f/reproduce.md) and [semantic expectations](research/audit-9ef270f/expected.tsv) first. Both audited Linux binaries failed ten of the 36 focused CLI checks. The RPC finding needs its own integration test.
+
+- [ ] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
+- [ ] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.
+- [ ] **R03** Preserve all initial and boxed conjuncts in SPECIFICATION or reject unsupported forms explicitly. Require order independence.
+- [ ] **R04** Compare symbolic sequences extensionally, including primed operands. Check equality and its complement against the decoded ITF values.
+- [ ] **R05** Share state and action classification with Explorer. Check ENABLED, slot order and invariant identity over RPC.
+
+Next address earliest failures, one-step tests, simulation depth, replay, local typing, JSON round trips, browser packaging and evidence checks (R06–R13). Keep the A01 self-loop and monitor pair as a control for reference disagreements.
+
+## Broader work queue
+
 See the [parity execution plan](docs/parity-plan.md) for the next implementation order, subsystem acceptance tests and how to adjudicate disagreements with Apalache.
 
-Use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
+After the blockers above, use the execution plan for sequencing. A checked item records a specific acceptance test. A partial item remains open until the broader condition holds. Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and existing upstream sources unchanged. Do not copy build outputs between machines.
 
 1. **Soundness and differential testing**
-   - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Separate the 18 definitive tutorial cases from the two reference timeouts.
+   - [x] Recheck the packaged CLI against all 236 expected successes and check the original 24 replay results. Keep the 12 resolved [tutorial statuses](evidence/current/tutorial.tsv) separate from the eight historical reference timeouts.
    - [x] Reproduce Apalache #1798 with the three SMT options, a finite control and a negative control. Keep the exact answer separate from bug compatibility.
    - [x] Independently check all 357,760 sorted input classes per 8-bit tutorial variant in [Blood](parity/sorted.blood). Keep the original timeouts separate.
    - [x] Check 10,240 generated graphs against BFS and [compare 29 checks on four engines](research/semantics.md). Validate 43 of 48 primary CLI witnesses with both explicit tools, including all ten temporal loops.

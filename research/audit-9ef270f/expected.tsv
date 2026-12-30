@@ -1,0 +1,37 @@
+case	module	options	property	verdict	reached
+SetOK	Names	SetOK.cfg	SetOK	violation	0
+SetAlpha	Names	SetAlpha.cfg	SetAlpha	violation	0
+CountOK	Names	CountOK.cfg	CountOK	violation	0
+CountAlpha	Names	CountAlpha.cfg	CountAlpha	violation	0
+InitSwap	Override	InitSwap.cfg	Good	violation	0
+InvSwap	Override	InvSwap.cfg	Good	violation	0
+InvWrap	Override	InvWrap.cfg	Wrap	violation	0
+StepSwap	Override	StepSwap.cfg	Good	violation	1
+StepWrap	Override	StepWrap.cfg	Good	violation	1
+A	Config	A.cfg	Good	bounded	2
+B	Config	B.cfg	Good	bounded	2
+C	Config	C.cfg	Good	bounded	2
+D	Config	D.cfg	Good	bounded	2
+Product	Product	Prod.cfg	Inv	violation	1
+ProductFlip	Product	--inv=Inv --next=Flip	Inv	violation	1
+ProductArena	Product	--inv=Inv --ridge-engine=arena	Inv	violation	1
+Plain	Empty	Empty.cfg	Eq	bounded	2
+GEqual	GenSeq	--inv=PrimeEq	PrimeEq	bounded	2
+GNotDiff	GenSeq	--inv=NotDiff	NotDiff	bounded	2
+GDiff	GenSeq	--inv=Diff	Diff	violation	1
+PlainAction	Empty	--inv=PrimeEq	PrimeEq	bounded	2
+PlainDiff	Empty	--inv=Diff	Diff	violation	1
+Available	Enabled	--inv=Avail	Avail	violation	0
+AvailableRel	Enabled	--inv=Avail --relational	Avail	violation	0
+Safe	Enabled	--inv=Safe	Safe	bounded	2
+TagRecord	Label	--inv=Inv	Inv	violation	0
+NextDifferent	Idle	--next=Next --inv=Different	Different	violation	1
+NextOne	Idle	--next=Next --inv=One	One	violation	1
+CopyDifferent	Idle	--next=Copy --inv=Different	Different	violation	1
+CopyOne	Idle	--next=Copy --inv=One	One	violation	1
+ZeroDifferent	Idle	--next=Zero --inv=Different	Different	violation	1
+ZeroOne	Idle	--next=Zero --inv=One	One	violation	1
+control	Idle	--inv=Bad	Bad	violation	0
+Moved	IdleMonitor	Moved.cfg	Moved	violation	1
+AtOne	IdleMonitor	AtOne.cfg	AtOne	violation	1
+AtZero	IdleMonitor	AtZero.cfg	AtZero	bounded	2

@@ -1,0 +1,66 @@
+namespace parity
+
+// A semantic expectation is independent of every engine's observed answer.
+// Check a bounded safety claim and the frame numbering of any counterexample.
+fn framesMatch(raw:str,depth:i64)->bool fails {std.json.Bad} {
+    let states=std.json.Cursor.new(raw).field("states")?
+    let count=0i64
+    while states.next_elem()? is .Some(state) {
+        if state.field("#meta")?.field("index")?.as_i64()?!=count {return false}
+        count+=1
+    }
+    count>0 && count-1==depth
+}
+
+fn findings(data:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !data.starts_with("/") || !bin.starts_with("/") || !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let rows=std.sys.Fs.read_text("$data/expected.tsv")?.lines()
+    if rows.len()<2 || rows[0]!="case\tmodule\toptions\tproperty\tverdict\treached" {return 2}
+    let errors=0u64
+    let total=0u64
+    std.sys.Stdio.write_out("case\texit\tproperty\tverdict\treached\tframes_ok\tmatches\n")?
+    for j in 1..rows.len() {
+        if rows[j]=="" {continue}
+        let p=rows[j].split("\t")
+        if p.len()!=6 || (p[4]!="bounded" && p[4]!="violation") {return 2}
+        let dir="$base/$total"
+        std.sys.Fs.make_dir_all(dir)?
+        let argv:Vec<str>=[bin.clone(),"check","--ridge-result","--no-deadlock","--length=2"]
+        if p[2].ends_with(".cfg") {argv.push("--config=$data/fixtures/${p[2]}")}
+        else {for arg in p[2].split(" ") {argv.push(arg.clone())}}
+        argv.push("$data/fixtures/${p[1]}.tla")
+        let r=child(dir,argv,"check")?
+        let status=match r.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
+        let result="$dir/_ridge-out/result.json"
+        let trace="$dir/_ridge-out/violation.itf.json"
+        let verdict="missing"
+        let prop="-"
+        let depth=-1i64
+        let bound=-1i64
+        if std.sys.Fs.exists(result)? {
+            let doc=std.json.Cursor.new(std.sys.Fs.read_text(result)?)
+            verdict=doc.field("verdict")?.as_str()?
+            if verdict=="bounded" || verdict=="violation" {
+                prop=doc.field("property")?.as_str()?
+                depth=doc.field("reached")?.as_i64()?
+                bound=doc.field("bound")?.as_i64()?
+            }
+        }
+        let present=std.sys.Fs.exists(trace)?
+        let frames=if verdict=="violation" {present && framesMatch(std.sys.Fs.read_text(trace)?,depth)?} else {verdict=="bounded" && !present}
+        let want=if p[4]=="bounded" {0u64} else {12u64}
+        let ok=frames && status==want && bound==2 && prop==p[3] && verdict==p[4] && "$depth"==p[5]
+        std.sys.Stdio.write_out("${p[0]}\t$status\t$prop\t$verdict\t$depth\t$frames\t$ok\n")?
+        if !ok {errors+=1}
+        total+=1
+    }
+    if total==0 {2} else if errors==0 {0} else {1}
+}
+
+test "audit counterexamples require the claimed failing frame and contiguous indices" {
+    let raw="{\"states\":[{\"#meta\":{\"index\":0}},{\"#meta\":{\"index\":1}}]}"
+    assert framesMatch(raw,1)?
+    assert !framesMatch(raw,0)?
+    assert !framesMatch(raw.replace("index\":1","index\":2"),1)?
+    assert !framesMatch("{\"states\":[]}",0)?
+}

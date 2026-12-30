@@ -1,0 +1,1 @@
+{"#meta":{"format":"ITF","varTypes":{"r":"{tag:Str,value:Int}"},"description":"Ridge Blood"},"vars":["r"],"states":[{"#meta":{"index":0},"r":{"tag":"key","value":{"#bigint":"0"}}}]}

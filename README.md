@@ -6,6 +6,8 @@ Ridge checks TLA+ specifications for counterexamples. The symbolic checker is wr
 
 **Alpha.** A bounded pass covers only the requested number of steps. A timeout or unsupported expression leaves the question open.
 
+> **Known correctness issues** — Linux v0.1.0-alpha.3 and the audited build can report success when a local operator shares a standard name or a TLC override replaces a selected entry point. Some configuration and sequence checks can also emit invalid counterexamples. [See the affected cases and independent checks](research/audit-9ef270f/README.md).
+
 ## Try it in a minute
 
 Open the editor, choose **Countdown** and run the check. Follow the values in the trace to find the first state that breaks the invariant. The editor runs locally in your browser.

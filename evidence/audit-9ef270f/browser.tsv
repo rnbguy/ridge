@@ -1,0 +1,9 @@
+module	property	mode	bound	ridge	stla
+PackageOption	Inv	inv	2	issue	issue
+GenSeq	PrimeEq	inv	2	bad	issue
+Product	Inv	inv	2	bad	bad
+Shadow	Ok	inv	2	ok	ok
+Terminal	C	inv	2	bad	ok
+counter	inv	inv	2	ok	ok
+discard	inv	inv	2	bad	bad
+Obligations	Returns	temporal	2	ok	bad
