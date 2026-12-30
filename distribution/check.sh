@@ -48,6 +48,10 @@ for mode in regress explicit e2e matrix; do
   "$out/parity" "$mode" "$ROOT" "$RIDGE_BIN" "$r-$mode" >"$r-$mode.tsv"
 done
 "$out/parity" gate "$ROOT" "$r"
+ "$out/parity" audit "$ROOT" "$RIDGE_BIN" "$ROOT/runs/audit/tla" "$r-cli" "$r-numbered" >"$r-numbered.tsv"
+"$out/parity" engines "$ROOT" "$RIDGE_BIN" "$r-engines" >"$r-engines.tsv"
+"$out/parity" cycles "$ROOT" "$RIDGE_BIN" "$r-cycles" >"$r-cycles.tsv"
+"$out/parity" differential "$ROOT" "$RIDGE_BIN" "$r-differential" >"$r-differential.tsv"
 (cd web; npm ci; npm run build:wasm; npm run build)
 sed 's/^:8000 {/http:\/\/127.0.0.1:19825 {/' web/Caddyfile >"$out/Caddyfile"
 tools/static/usr/bin/caddy run --config "$out/Caddyfile" >"$out/server.log" 2>&1 &

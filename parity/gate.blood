@@ -2,7 +2,10 @@ namespace parity
 
 // Compare the current run against pinned IDs and arguments. Read the actual
 // status column, not the earlier manifest's timeout or the log excerpt.
-fn adjudicate(kind:str,baseline:str,run:str,manifest:str)->bool {
+struct Expectations { baseline:str, manifest:str="" }
+fn adjudicate(kind:str,run:str,data:Expectations)->bool {
+    let baseline=data.baseline.clone()
+    let manifest=data.manifest.clone()
     let want=[l.clone() for l in baseline.lines() if l!=""]
     let got=[l.clone() for l in run.lines() if l!=""]
     let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>38u64,"explicit"=>9u64,_=>return false}
@@ -46,38 +49,35 @@ fn adjudicate(kind:str,baseline:str,run:str,manifest:str)->bool {
     for line in manifest.lines() {if line.starts_with("$kind\t") {required+=1}}
     used==required
 }
-fn evaluate(kind:str,baseline:str,run:str)->bool {
-    adjudicate(kind,baseline,run,"")
-}
 fn gate(root:str,base:str)->u8 needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
     let ok=true
     let manifest=std.sys.Fs.read_text("$root/evidence/expectations-v1.tsv")?
-    if sortedOracle()?!=0 {return 1}
+    if sortedOracle(manifest)?!=0 {return 1}
     for kind in ["cli","types","docs","tut","regress","e2e","explicit"] {
         let name=if kind=="tut" {"oracle"} else {kind.clone()}
         let ref=std.sys.Fs.read_text("$root/evidence/baseline/$name.tsv")?
         let actual=std.sys.Fs.read_text("$base-$kind.tsv")?
-        let pass=adjudicate(kind,ref,actual,manifest)
+        let pass=adjudicate(kind,actual,Expectations {baseline:ref,manifest:manifest.clone()})
         std.sys.Stdio.write_out("$kind $pass\n")?
         if !pass {ok=false}
     }
     if ok {0} else {1}
 }
 test "a partial run and matching timeouts fail the gate" {
-    assert !evaluate("cli","","")
+    assert !adjudicate("cli","",Expectations {baseline:""})
     let run=""
     for i in 0..20 {run.push("$i\t124\t124\tcheck model$i\n")}
-    assert !evaluate("tut",run,run)
-    assert !evaluate("tut",run,run.replace("\t124\t124","\t124\t0"))
+    assert !adjudicate("tut",run,Expectations {baseline:run.clone()})
+    assert !adjudicate("tut",run.replace("\t124\t124","\t124\t0"),Expectations {baseline:run.clone()})
 }
 
 test "replay gate requires both corrupt edges to be rejected" {
     let report=""
     for i in 0..36 {report.push("$i\tvalidated\n")}
     report.push("tlc\trejected\nstla\trejected\n")
-    assert evaluate("e2e",report,report)
+    assert adjudicate("e2e",report,Expectations {baseline:report.clone()})
     let accepted=report.replace("stla\trejected","stla\tvalidated")
-    assert !evaluate("e2e",accepted,accepted)
+    assert !adjudicate("e2e",accepted,Expectations {baseline:accepted.clone()})
 }
 
 test "historical timeouts require adjudicated results at the recorded depth" {
@@ -89,9 +89,9 @@ test "historical timeouts require adjudicated results at the recorded depth" {
         live.push("$i\t124\t0\tcheck m$i\tDepth 10 · result\n")
         expected.push("tut\t$i\t124\t0\t10\tsorted\tcheck m$i\n")
     }
-    assert adjudicate("tut",source,live,expected)
-    assert !adjudicate("tut",source,live.replace("\t0\tcheck m1","\t12\tcheck m1"),expected)
-    assert !adjudicate("tut",source,live.replace("Depth 10","Depth 9"),expected)
-    assert !adjudicate("tut",source,live,"$expected$expected")
-    assert !adjudicate("tut",source,live,"")
+    assert adjudicate("tut",live,Expectations {baseline:source.clone(),manifest:expected.clone()})
+    assert !adjudicate("tut",live.replace("\t0\tcheck m1","\t12\tcheck m1"),Expectations {baseline:source.clone(),manifest:expected.clone()})
+    assert !adjudicate("tut",live.replace("Depth 10","Depth 9"),Expectations {baseline:source.clone(),manifest:expected.clone()})
+    assert !adjudicate("tut",live,Expectations {baseline:source.clone(),manifest:"$expected$expected"})
+    assert !adjudicate("tut",live,Expectations {baseline:source.clone(),manifest:""})
 }

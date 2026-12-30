@@ -1,0 +1,91 @@
+namespace parity
+
+// Two non-goal states, a toggle edge independently enabled in each,
+// and an action reaching the goal independently enabled in each.
+// Under WF(Toggle) every infinite non-goal suffix eventually alternates
+// or stutters at a node with no outgoing toggle. WF(Serve) excludes a
+// cycle iff all its nodes enable Serve. SF excludes it if any does.
+fn marked(mask:u64,node:u64)->bool {
+    if node==0 {mask%2==1} else {mask/2%2==1}
+}
+fn fairPass(moves:u64,service:u64,initial:u64,strong:bool)->bool {
+    if !marked(moves,initial) {return marked(service,initial)}
+    if !marked(moves,1-initial) {return marked(service,1-initial)}
+    if strong {service!=0} else {service==3}
+}
+fn predicate(mask:u64)->str {
+    match mask {0=>"FALSE",1=>"x = 0",2=>"x = 1",_=>"x < 2"}
+}
+fn fairSource(moves:u64,service:u64,initial:u64)->str {
+    "---- MODULE Cycle ----\nEXTENDS Integers\nVARIABLE\n  \\* @type: Int;\n  x\nInit == x = $initial\nToggle == (${predicate(moves)}) /\\ x' = 1-x\nServe == (${predicate(service)}) /\\ x' = 2\nNext == Toggle \\/ Serve \\/ UNCHANGED x\nWeak == (WF_x(Toggle) /\\ WF_x(Serve)) => <>(x = 2)\nStrong == (WF_x(Toggle) /\\ SF_x(Serve)) => <>(x = 2)\n====\n"
+}
+@derive(Copy) struct Cycle {moves:u64,service:u64,initial:u64,strong:bool}
+fn Cycle.valid(c:Cycle,raw:str)->bool fails {std.json.Bad} {
+    let doc=std.json.Cursor.new(raw)
+    let back=doc.field("#meta")?.field("loopStart")?.as_i64()?
+    let states=doc.field("states")?
+    let path=Vec.new<u64>()
+    while states.next_elem()? is .Some(s) {
+        let v=std.num.parse_u64(s.field("x")?.field("#bigint")?.as_str()?) ?? return false
+        if v>1 {return false}
+        path.push(v)
+    }
+    if path.len()<2 || path.len()>4 || back<0 || back.to_u64()>=path.len()-1 || path[0]!=c.initial {return false}
+    let start=back.to_u64()
+    if path[start]!=path[path.len()-1] {return false}
+    let toggleFair=false
+    let disabled=false
+    for i in 0..(path.len()-1) {
+        let x=path[i]
+        let changes=x!=path[i+1]
+        if changes && !marked(c.moves,x) {return false}
+        if i<start {continue}
+        if changes || !marked(c.moves,x) {toggleFair=true}
+        if !marked(c.service,x) {disabled=true} else if c.strong {return false}
+    }
+    toggleFair && disabled
+}
+fn cycles(root:str,bin:str,base:str,peers:bool)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let errors=0u64
+    std.sys.Stdio.write_out("moves\tservice\tinitial\tproperty\tengine\texpected_pass\tstatus\tvalidated\n")?
+    for moves in 0..4 {for service in 0..4 {for initial in 0..2 {for prop in ["Weak","Strong"] {
+        let strong=prop=="Strong"
+        let safe=fairPass(moves,service,initial,strong)
+        let c=Cycle {moves,service,initial,strong}
+        for engine in ["scalar","arena","tlc","stla","apalache"] {
+            let explicit=engine=="tlc" || engine=="stla"
+            if !peers && (explicit || engine=="apalache") {continue}
+            // The pinned reference lacks fairness. Exercise both modalities
+            // on a mixed enablement cycle and preserve its raw response.
+            if engine=="apalache" && !(moves==3 && service==1 && initial==0) {continue}
+            let dir="$base/$moves-$service-$initial-$prop/$engine"
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text("$dir/Cycle.tla",fairSource(moves,service,initial))?
+            std.sys.write_text("$dir/Cycle.cfg","INIT Init\nNEXT Next\nPROPERTY $prop\n")?
+            let args:Vec<str>=match engine {
+                "tlc"=>["$root/tools/jre/bin/java","-Xmx512m","-XX:TieredStopAtLevel=1","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC","-workers","1","Cycle"],
+                "stla"=>["$root/tools/stla/stla","tlc","-workers","1","Cycle"],
+                "apalache"=>["$root/tools/apalache/bin/apalache-mc","check","--length=3","--temporal=$prop","Cycle.tla"],
+                _=>[bin.clone(),"check","--ridge-engine=$engine","--no-deadlock","--length=3","--temporal=$prop","Cycle.tla"]
+            }
+            let run=child(dir,args,"check")?
+            let rc=match run.status {.Code {code}=>code.to_u64(),_=>256}
+            let valid=if explicit {
+                if safe {rc==0 && run.stdout.contains("No error has been found")} else {rc==13 && run.stdout.contains("violated")}
+            } else if engine=="apalache" {
+                if safe {rc==0 && run.stdout.contains("Checker reports no error")} else {rc==12 && run.stdout.contains("violation")}
+            } else if safe {rc==0 && run.stdout.contains("No violation through 3")} else {
+                rc==12 && c.valid(std.sys.Fs.read_text("$dir/_ridge-out/violation.itf.json")?)?
+            }
+            if !valid && engine!="apalache" {errors+=1}
+            std.sys.Stdio.write_out("$moves\t$service\t$initial\t$prop\t$engine\t$safe\t$rc\t$valid\n")?
+        }
+    }}}}
+    if errors==0 {0} else {1}
+}
+test "intermittent service separates strong and weak fairness" {
+    assert fairPass(3,1,1,true)
+    assert !fairPass(3,1,1,false)
+    assert !fairPass(1,1,0,true)
+}

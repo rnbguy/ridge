@@ -11,11 +11,11 @@ cli	1324	255	0	10	extension	check Rec11.tla
 cli	1342	255	0	10	extension	check --inv=Inv Rec12.tla
 cli	2797	75	0	0	extension	check --length=0 --inv=AllTests TestFolds.tla
 cli	2982	12	0	10	total-map	check --inv=Inv InfDomFun.tla
-tut	11	124	0	10	sorted	check --cinit=ConstInit --inv=PostconditionSorted MC5_8.tla
+tut	11	124	0	10	sorted-5	check --cinit=ConstInit --inv=PostconditionSorted MC5_8.tla
 tut	12	124	0	10	bounded	check --cinit=ConstInit --inv=Termination MC6_8.tla
-tut	13	124	12	2	sorted	check --cinit=ConstInit --inv=PostconditionSorted MC7_8.tla
+tut	13	124	12	2	sorted-7	check --cinit=ConstInit --inv=PostconditionSorted MC7_8.tla
 tut	15	124	12	8	bounded	check --cinit=ConstInit --inv=Termination MC7_8.tla
 tut	17	124	0	10	bounded	check --cinit=ConstInit --inv=InBounds MC9_8.tla
 tut	18	124	0	10	bounded	check --cinit=ConstInit --inv=Progress MC9_8.tla
 tut	19	124	0	10	bounded	check --cinit=ConstInit --inv=Termination MC9_8.tla
-tut	20	124	0	10	sorted	check --cinit=ConstInit --inv=PostconditionSorted MC9_8.tla
+tut	20	124	0	10	sorted-9	check --cinit=ConstInit --inv=PostconditionSorted MC9_8.tla

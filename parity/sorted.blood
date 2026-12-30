@@ -23,7 +23,7 @@ fn sortedSearch(version:i64,n:i64,a:i64,b:i64)->i64 {
     }
     -3
 }
-fn sortedOracle()->u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
+fn sortedOracle(manifest:str)->u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
     std.sys.Stdio.write_out("version\tclasses\tinvalid_reads\twrong_or_unfinished\tmax_steps\n")?
     for version in [5i64,7i64,9i64] {
         let classes=0u64
@@ -43,6 +43,18 @@ fn sortedOracle()->u8 needs {std.sys.Stdio} fails {std.sys.IoError} {
         }
         std.sys.Stdio.write_out("$version\t$classes\t$invalid\t$wrong\t$worst\n")?
         if classes!=357760 || wrong!=0 || (version==7)!=(invalid>0) {return 1}
+        if manifest!="" {
+            let found=0u64
+            for row in manifest.lines() {
+                let f=row.split("\t")
+                if f.len()!=7 || f[5]!="sorted-$version" {continue}
+                found+=1
+                let status=if invalid==0 {"0"} else {"12"}
+                if f[0]!="tut" || f[3]!=status || !f[6].contains("--inv=PostconditionSorted ") {return 1}
+                if invalid==0 && (std.num.parse_i64(f[4]) ?? return 1)<worst {return 1}
+            }
+            if found!=1 {return 1}
+        }
     }
     0
 }

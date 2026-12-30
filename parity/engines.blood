@@ -1,0 +1,42 @@
+namespace parity
+// A mode request is not evidence that a backend ran. Check result.json too.
+fn engines(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let errors=0u64
+    std.sys.Stdio.write_out("case\tproperty\tbound\trequested\tencoding\tactual\tverdict\tdepth\tvalid\n")?
+    for entry in ["research/SharedChoice Coherent 3 bounded 3","research/SharedChoice NoFour 3 violation 2","corpus/SignedSteps Inv 7 bounded 7","corpus/SignedSteps Bad 7 violation 3","corpus/BranchStop Inv 0 bounded 0","corpus/BranchStop Inv 1 deadlock 1","corpus/BranchStop Inv 2 deadlock 1"] {
+        let p=entry.split(" ")
+        let model=p[0].clone()
+        let prop=p[1].clone()
+        let bound=p[2].clone()
+        let graph=model.ends_with("BranchStop")
+        let modes:Vec<str>=if graph {["scalar","arena"]} else if model.starts_with("research/") {["arena","packed","adaptive","threshold","portfolio"]} else {["scalar","arena","cvc5"]}
+        for mode in modes {for enc in ["oopsla19","arrays","funArrays"] {
+            if (mode=="scalar" || mode=="cvc5") && enc!="oopsla19" {continue}
+            let flag=match mode {
+                "adaptive"|"threshold"=>"--representation=$mode",
+                "portfolio"=>"--portfolio","cvc5"=>"--smt-solver=cvc5",_=>"--ridge-engine=$mode"
+            }
+            let dead=if graph {"--exact-deadlock"} else {"--no-deadlock"}
+            let dir="$base/$model-$prop-$bound-$mode-$enc"
+            std.sys.Fs.make_dir_all(dir)?
+            let r=child(dir,[bin.clone(),"check","--ridge-result",flag,dead,"--smt-encoding=$enc","--length=$bound","--inv=$prop","$root/$model.tla"],"check")?
+            let path="$dir/_ridge-out/result.json"
+            let actual="missing"
+            let outcome="error"
+            let depth=0i64
+            if std.sys.Fs.exists(path)? {
+                let info=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+                actual=info.field("engine")?.as_str()?
+                outcome=info.field("verdict")?.as_str()?
+                depth=info.field("reached")?.as_i64()?
+            }
+            let engineOk=if mode=="portfolio" {actual=="adaptive" || actual=="threshold"} else {mode==actual}
+            let code=if p[3]=="bounded" {0u8} else {12u8}
+            let ok=engineOk && r.status==(.Code {code}) && outcome==p[3] && "$depth"==p[4]
+            std.sys.Stdio.write_out("$model\t$prop\t$bound\t$mode\t$enc\t$actual\t$outcome\t$depth\t$ok\n")?
+            if !ok {errors+=1}
+        }}
+    }
+    if errors==0 {0} else {1}
+}
