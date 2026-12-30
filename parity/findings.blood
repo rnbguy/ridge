@@ -26,9 +26,19 @@ fn findings(data:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std
         let dir="$base/$total"
         std.sys.Fs.make_dir_all(dir)?
         let argv:Vec<str>=[bin.clone(),"check","--ridge-result","--no-deadlock","--length=2"]
-        if p[2].ends_with(".cfg") {argv.push("--config=$data/fixtures/${p[2]}")}
-        else {for arg in p[2].split(" ") {argv.push(arg.clone())}}
-        argv.push("$data/fixtures/${p[1]}.tla")
+        for arg in p[2].split(" ") {
+            if arg.ends_with(".cfg") {argv.push("--config=$data/fixtures/$arg")}
+            else {argv.push(arg.clone())}
+        }
+        // A .json case round-trips the adjacent TLA+ source using the
+        // packaged frontend. Keep the semantic expectation independent.
+        let module=p[1].clone()
+        if module.ends_with(".json") {
+            let original=module[0..module.len()-5].clone()
+            let export=child(dir,[bin.clone(),"typecheck","--output=$dir/typed.json","$data/fixtures/$original.tla"],"export")?
+            if export.status!=(.Code {code:0}) || !std.sys.Fs.exists("$dir/typed.json")? {return 1}
+            argv.push("$dir/typed.json")
+        } else {argv.push("$data/fixtures/$module.tla")}
         let r=child(dir,argv,"check")?
         let status=match r.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
         let result="$dir/_ridge-out/result.json"

@@ -9,11 +9,11 @@ struct Options {
     cli:Vec<str>=[],postOnly:bool=false,
     prefix:Prefix=Prefix {}, pathFile:str="",
     encoding:str="auto", atDepth:bool=false,
-    subscript:u64=0, fairness:Vec<u64>=[],
+    specInitial:Vec<u64>=[], specSteps:Vec<u64>=[], fairness:Vec<u64>=[],
     maxRuns:u64=1,profile:bool=false,cvc:bool=false,logic:str="QF_UFLIA",
     file:str="", init:str="Init", step:str="Next", prop:str="", bound:u64=10,
     temporal:bool=false, cmd:str="check", dir:str="_ridge-out", cinit:str="", trace:str="",skipDeadlock:bool=false,exact:bool=false,
-    config:str="", configValues:Vec<str>=[], explicitInit:bool=false, explicitNext:bool=false,
+    spec:str="", config:str="", configValues:Vec<str>=[], explicitInit:bool=false, explicitNext:bool=false,
     live:str="", output:str="", debug:bool=false, seed:str="",
     runDir:str="", configFile:str="", explicitRun:bool=false, tuning:str="", timeoutMs:u64=60000, intermediate:bool=false,foreignTuning:bool=false,
     view:str="", maxErrors:u64=1, outputTraces:bool=false
@@ -47,7 +47,7 @@ fn prepare(t:Tree,o:Options)->Task fails {Problem,NotFound} {
         let k=t.refs.get(uid)?
         if t.nodes[k].tag=="OpDeclNode" && t.top(k) {
             if t.value(k,"kind")=="3" { vars.push(t.value(k,"uniquename")) }
-            else if o.cmd!="typecheck" && !scope.contains(k) {
+            else if o.cmd!="typecheck" && !scope.contains(k) && !t.replacements.contains(k) {
                 if !symbolic {free.push(t.value(k,"uniquename"));continue}
                 let name=t.value(k,"uniquename")
                 vars.push(name.clone())
@@ -60,9 +60,9 @@ fn prepare(t:Tree,o:Options)->Task fails {Problem,NotFound} {
             assumptions.push(t.lower(mut ir,t.first(t.child(k,"body")),scope,180)?)
         }
     }
-    let i=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.init=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.lower(mut ir,t.first(t.child(t.defn(o.init)?,"body")),scope,180)? }
+    let i=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.init=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.configRelation(mut ir,scope,o,true)? }
     if !assumptions.is_empty() {assumptions.push(i);i=ir.put("AND","",move assumptions)}
-    let a=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.step=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.lower(mut ir,t.first(t.child(t.defn(o.step)?,"body")),scope,180)? }
+    let a=if o.cmd=="tracee" || o.cmd=="typecheck" && (o.step=="" || o.prop=="") { ir.put("TRUE","",[]) } else { t.configRelation(mut ir,scope,o,false)? }
     if !stable.is_empty() {stable.push(a);a=ir.put("AND","",move stable)}
     let ps=Vec.new<u64>()
     if o.prop!="" {
@@ -126,11 +126,6 @@ fn prepare(t:Tree,o:Options)->Task fails {Problem,NotFound} {
         ps.push(ir.put("CheckDefinitions","",move defs))
     }
     let p=ir.put(if o.cmd=="tracee" {"CheckDefinitions"} else {"AND"},"",move ps)
-    if o.temporal && o.subscript!=0 {
-        let sub=t.lower(mut ir,o.subscript,scope,180)?
-        let idle=ir.put("UNCHANGED","",[sub])
-        a=ir.put("OR","",[a,idle])
-    }
     if o.temporal && !o.fairness.is_empty() {
         let clauses=Vec.new<u64>()
         for k in o.fairness {clauses.push(t.lower(mut ir,k,scope,180)?)}
@@ -275,7 +270,10 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
     validateModule(tree)?
     if o.tuning!="" && !std.sys.Fs.exists(o.tuning)? {fail Problem {why:"Configuration error: tuning file not found"}}
     if o.config!="" && !std.sys.Fs.exists(o.config)? {fail Problem {why:"Configuration error: configuration not found"}}
-    if o.config!="" {configure(tree,mut o,std.sys.Fs.read_text(o.config)?)?}
+    if o.config!="" {
+        configure(mut o,std.sys.Fs.read_text(o.config)?)?
+        tree.configureEntries(mut o)?
+    }
     if o.cmd!="tracee" && o.cmd!="transpile" && o.output!="" && ((!o.output.ends_with(".tla") && !o.output.ends_with(".json")) || (o.cmd!="parse" && o.cmd!="typecheck")) {fail Problem {why:"Unsupported output format"}}
     if o.cmd=="parse" {
         if o.output!="" {emitSource(o,tree)?} else {std.sys.Stdio.write_out(output.stdout)?}
@@ -344,7 +342,11 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
         writeResult(o,"output.vmt",vmt(t,types)?)?
         return 0
     }
-    if o.cmd=="ir" { std.sys.Stdio.write_out(std.json.encode(t))?;return 0 }
+    if o.cmd=="ir" {
+        let dag=std.json.encode(t)
+        std.sys.Stdio.write_out("{\"propertyLevel\":\"${level(t).label()}\",${dag[1..dag.len()]}")?
+        return 0
+    }
     if o.profile {o.typedNs=std.sys.Clock.now()}
     let jobs=Vec.new<Obligation>()
     jobs.push(Obligation {options:o.clone(),task:t.clone(),types,kind:level(t)})

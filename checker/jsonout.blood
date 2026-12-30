@@ -84,6 +84,22 @@ priv fn Tree.irExpr(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
         let ref=t.refs.get(t.value(t.first(t.child(id,"argument")),"UID"))?
         if t.types.lookup("subst:$ref") is .Some(replacement) {return replacement}
         let name=t.value(ref,"uniquename")
+        // An intrinsic passed as a value needs a declaration in ADR-005.
+        // Keep the operator's provenance in the body of a local wrapper.
+        let op=code(t.intrinsic(ref)?)
+        if op!="" {
+            let arity=std.num.parse_u64(t.value(ref,"arity")) ?? fail Problem {why:"Unknown operator arity"}
+            if arity>64 {fail Problem {why:"Unsupported operator arity"}}
+            let params=Vec.new<str>()
+            let args=Vec.new<str>()
+            for i in 0..arity {
+                params.push("{\"kind\":\"OperParam\",\"name\":\"p$i\",\"arity\":0}")
+                args.push(irName("p$i"))
+            }
+            let body=irApplication(op,args)
+            let decl=irObject("TlaOperDecl","\"name\":\"LAMBDA\",\"formalParams\":[${std.text.join(params,",")}],\"isRecursive\":false,\"body\":$body","Untyped")
+            return irObject("LetInEx","\"body\":${irName("LAMBDA")},\"decls\":[$decl]","Untyped")
+        }
         if name=="LAMBDA" {
             let decl=t.irDecl(ref,fuel-1)?
             return irObject("LetInEx","\"body\":${irName(name)},\"decls\":[$decl]","Untyped")
@@ -94,7 +110,8 @@ priv fn Tree.irExpr(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
     let key=t.op(id)?
     let name=t.value(key,"uniquename")
     let kind=t.nodes[key].tag.clone()
-    let op=code(name)
+    let builtin=t.intrinsic(key)?
+    let op=code(builtin)
     let children=t.nodes[t.child(id,"operands")].kids.clone()
     if t.types.lookup("subst:$key") is .Some(replacement) {
         if children.is_empty() {return replacement}
@@ -106,12 +123,12 @@ priv fn Tree.irExpr(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
         if children.is_empty() {return irName(name)}
         op=""
     }
-    if name=="TRUE" || name=="FALSE" {return irVal("TlaBool",if name=="TRUE" {"true"} else {"false"})}
-    if name=="Int" || name=="Nat" {return irVal("Tla${name}Set","")}
-    if name=="BOOLEAN" {return irVal("TlaBoolSet","")}
-    if name=="STRING" {return irVal("TlaStrSet","")}
-    if name=="/" {op="REAL_DIV"}
-    if name=="SelectSeq" || name=="FunAsSeq" {op=""}
+    if builtin=="TRUE" || builtin=="FALSE" {return irVal("TlaBool",if builtin=="TRUE" {"true"} else {"false"})}
+    if builtin=="Int" || builtin=="Nat" {return irVal("Tla${builtin}Set","")}
+    if builtin=="BOOLEAN" {return irVal("TlaBoolSet","")}
+    if builtin=="STRING" {return irVal("TlaStrSet","")}
+    if builtin=="/" {op="REAL_DIV"}
+    if builtin=="SelectSeq" || builtin=="FunAsSeq" {op=""}
     let args=Vec.new<str>()
     if op=="" {op="OPER_APP";args.push(irName(name))}
     let other=""
@@ -161,6 +178,9 @@ priv fn Tree.irExpr(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
         bindings.push(body)
         args=move bindings
     }
+    irApplication(op,args)
+}
+priv fn irApplication(op:str,args:Vec<str>)->str {
     let alias=match op {
         "IF"=>"IF_THEN_ELSE","Power"=>"POW","Divide"=>"DIV","Negate"=>"UNARY_MINUS",
         "Choose"=>"CHOOSE3","ChooseAny"=>"CHOOSE2","RecursiveFun"=>"FUN_REC_CTOR",

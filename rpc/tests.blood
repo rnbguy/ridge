@@ -74,3 +74,40 @@ test "Shai requests all properties and returns the earliest failure" {
         assert detail.contains("\"ridgeProperty\":\"Initial\"") && !detail.contains("\"index\":1")
     }
 }
+
+test "Explorer preserves per-level slots across ENABLED and action predicates" {
+    provide {std.sys.Host} {
+        let text=sample().replace("====","Blocked == x < 0 /\\ x' = 0\nAvail == ENABLED Blocked\nAct == x' < x\nNested == ~(ENABLED Blocked)\nWrong == x' > x\n====")
+        let n=std.enc.base64_encoded_len(text.len(),.Standard)
+        let bytes=std.bytes.Bytes.zeroed(n)
+        let buf=bytes.slice_mut(0,n)
+        let _=std.enc.base64_encode_into(std.bytes.of_str(text).view_of(),.Standard,mut buf)
+        let src=std.text.from_utf8_slice(bytes.into_vec().view_of())?
+        let db=Sessions {}
+        let params="{\"sources\":[\"$src\"],\"invariants\":[\"Avail\",\"Act\",\"Inv\",\"Nested\",\"Wrong\"]}"
+        let reply=action(mut db,jsonrpc.Request {id:.Int {value:1},method:"loadSpec",params:.Some(params)})?
+        let key=std.json.Cursor.new(reply).field("sessionId")?.as_str()?
+        let session=db.live.lookup(key) ?? fail Fault {message:"Missing session"}
+        assert session.model.inv==["Avail","Inv","Nested"]
+        assert session.model.actions==["Act","Wrong"]
+        let prefix="{\"sessionId\":\"$key\""
+        for cmd in ["assumeTransition","nextStep"] {
+            let _=action(mut db,jsonrpc.Request {id:.Int {value:2},method:cmd.clone(),params:.Some("$prefix,\"transitionId\":0}")})?
+        }
+        for i in 0..3 {
+            let query="$prefix,\"kind\":\"STATE\",\"invariantId\":$i}"
+            let answer=action(mut db,jsonrpc.Request {id:.Int {value:3},method:"checkInvariant",params:.Some(query)})?
+            let status=std.json.Cursor.new(answer).field("invariantStatus")?.as_str()?
+            assert status==(if i==0 {"VIOLATED"} else {"SATISFIED"})
+        }
+        for cmd in ["assumeTransition","nextStep"] {
+            let _=action(mut db,jsonrpc.Request {id:.Int {value:4},method:cmd.clone(),params:.Some("$prefix,\"transitionId\":0}")})?
+        }
+        for i in 0..2 {
+            let query="$prefix,\"kind\":\"ACTION\",\"invariantId\":$i}"
+            let answer=action(mut db,jsonrpc.Request {id:.Int {value:5},method:"checkInvariant",params:.Some(query)})?
+            let status=std.json.Cursor.new(answer).field("invariantStatus")?.as_str()?
+            assert status==(if i==0 {"SATISFIED"} else {"VIOLATED"})
+        }
+    }
+}

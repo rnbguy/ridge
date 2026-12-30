@@ -50,6 +50,39 @@ fn tlaValue(c:std.json.Cursor)->str fails {std.json.Bad,std.Malformed,Problem} {
     }
     "[${std.text.join(parts,",")}]"
 }
+// Replay names must denote the same declarations as the checked task.
+// Unsupported anonymous clauses fail explicitly instead of using defaults.
+fn Tree.replayName(t:Tree,name:str)->str fails {Problem,NotFound} {
+    if name=="" || t.replacements.is_empty() {return name.clone()}
+    t.value(t.defn(name)?,"uniquename")
+}
+fn Tree.replayTerm(t:Tree,id:u64,fuel:u64)->str fails {Problem,NotFound} {
+    if fuel==0 || t.nodes[id].tag!="OpApplNode" {fail Problem {why:"Unsupported replay expression"}}
+    let args=t.nodes[t.child(id,"operands")].kids.clone()
+    if args.is_empty() {return t.name(id)?}
+    if t.name(id)?=="$$Tuple" {
+        let terms=Vec.new<str>()
+        for item in args {terms.push(t.replayTerm(item,fuel-1)?)}
+        return "<<${std.text.join(terms,",")}>>"
+    }
+    fail Problem {why:"Replay requires named specification clauses"}
+}
+fn Tree.replayRelation(t:Tree,o:Options,initial:bool)->str fails {Problem,NotFound} {
+    let ids=if initial {o.specInitial.clone()} else {o.specSteps.clone()}
+    if ids.is_empty() {return t.replayName(if initial {o.init.clone()} else {o.step.clone()})?}
+    let parts=Vec.new<str>()
+    for id in ids {
+        if initial {parts.push(t.replayTerm(id,32)?);continue}
+        let pair=t.nodes[t.child(id,"operands")].kids.clone()
+        let action=t.replayTerm(pair[0],32)?
+        if o.temporal || ids.len()>1 {
+            let sub=t.replayTerm(pair[1],32)?
+            parts.push("($action \\/ UNCHANGED $sub)")
+        } else {parts.push(action)}
+    }
+    "(${std.text.join(parts," /\\ ")})"
+}
+
 priv fn replayLiteral(p:Pool,k:u64)->str fails {Problem} {
     let c=p.cells[k].clone()
     if c.op=="TRUE" || c.op=="FALSE" {return c.op.clone()}
@@ -75,9 +108,12 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
     }
     let states=doc.field("states")?
     let source="---- MODULE Replay ----\nEXTENDS $name, Integers, TLC\nVARIABLE replayIndex\n"
-    let initial=o.init.clone()
-    if o.cinit!="" {
-        initial="(${o.cinit} /\\ $initial)"
+    for row in o.configValues {source.push("\\* CONSTANT $row\n")}
+    let initial=tree.replayRelation(o,true)?
+    let step=tree.replayRelation(o,false)?
+    let cinit=tree.replayName(o.cinit)?
+    if cinit!="" {
+        initial="($cinit /\\ $initial)"
         if doc.get_field("params")? is .Some(list) {
             let params=list
             let first=doc.field("states")?.index(0)?
@@ -139,14 +175,16 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
         vars.push("replayPhase")
         let tuple=std.text.join(vars,",")
         let transitions=std.text.join(edges,"\n")
-        source.push("ReplayEdge ==\n$transitions\nReplayNext == ReplayEdge /\\ replayPhase' = ~replayPhase /\\ ${o.step}\n")
+        source.push("ReplayEdge ==\n$transitions\nReplayNext == ReplayEdge /\\ replayPhase' = ~replayPhase /\\ $step\n")
         source.push("ReplayVars == <<$tuple>>\nReplaySpec == ReplayInit /\\ [][ReplayNext]_ReplayVars /\\ []<>replayPhase /\\ []<>~replayPhase\n====\n")
         return source
     }
     if edges.is_empty() {edges.push("  FALSE /\\ replayIndex' = replayIndex")}
-    let prop=std.text.join(o.prop.split(",")," /\\ ")
+    let names=Vec.new<str>()
+    for name in o.prop.split(",") {names.push(tree.replayName(name)?)}
+    let prop=std.text.join(names," /\\ ")
     if deadlock {
-        prop="ENABLED (${o.step})"
+        prop="ENABLED ($step)"
     } else if traceProp {
         source.push("ReplayHistory == <<${std.text.join(history,",")}>>\n")
         prop="$prop([i \\in 1..(replayIndex+1) |-> ReplayHistory[i]])"
@@ -154,12 +192,12 @@ fn replay(tree:Tree,o:Options)->str needs { std.sys.Fs } fails {std.json.Bad,std
         let task=prepare(tree,o)?
         if actionProperty(task,task.prop) {
             if index<2 {fail Problem {why:"An action witness requires a transition"}}
-            source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ${o.step} /\\ ((replayIndex' = ${index-1}) <=> ~($prop))\nWitness == replayIndex /= ${index-1}\n====\n")
+            source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ $step /\\ ((replayIndex' = ${index-1}) <=> ~($prop))\nWitness == replayIndex /= ${index-1}\n====\n")
             return source
         }
     }
     if prop=="" {fail Problem {why:"Missing replay property"}}
-    source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ($prop) /\\ ${o.step}\nWitness == ~(replayIndex = ${index-1} /\\ ~($prop))\n====\n")
+    source.push("ReplayEdge ==\n${std.text.join(edges,"\n")}\nReplayNext == ReplayEdge /\\ ($prop) /\\ $step\nWitness == ~(replayIndex = ${index-1} /\\ ~($prop))\n====\n")
     source
 }
 

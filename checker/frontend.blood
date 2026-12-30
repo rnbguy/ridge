@@ -31,8 +31,40 @@ fn Tree.defn(t:Tree,name:str)->u64 fails { Problem, NotFound } {
         }
     }
     if candidate==0 {fail Problem {why:"Unknown operator $name"}}
-    candidate
+    t.replacements.lookup(candidate) ?? candidate
 }
+// Names alone cannot identify standard operators. Resolve INSTANCE aliases
+// back to the SANY declaration, then check both its module and its name.
+// An empty result means the call must use the ordinary lexical environment.
+fn Tree.intrinsic(t:Tree,k:u64)->str fails {NotFound} {
+    if t.nodes[k].tag=="BuiltInKind" {return t.value(k,"uniquename")}
+    if t.nodes[k].tag!="UserDefinedOpKind" {return ""}
+    let source=k
+    for _ in 0..32 {
+        let ref=t.child(source,"originalOperator")
+        if ref==0 {break}
+        let origin=t.refs.get(t.value(t.first(ref),"UID"))?
+        if origin==source {break}
+        source=origin
+    }
+    let module=t.value(t.child(source,"location"),"filename")
+    if module==t.value(1,"RootModule") {return ""}
+    let name=t.value(source,"uniquename")
+    let owner=match name {
+        "Nat"|"Int"|"+"|"-"|"-."|"*"|"%"|"^"|"/"|"\\div"|".."|"\\geq"|"\\leq"|"<"|">"=>return if module=="Naturals" || module=="Integers" || module=="Reals" {name.clone()} else {""},
+        "Len"|"Head"|"Tail"|"Seq"|"Append"|"SubSeq"|"SelectSeq"|"\\o"=>"Sequences",
+        "Cardinality"|"IsFiniteSet"=>"FiniteSets",
+        "TLCGet"|"TLCSet"|"@@"=>"TLC",
+        ":="|"Gen"|"Repeat"|"MkSeq"|"FunAsSeq"|"ApaFoldSet"|"ApaFoldSeqLeft"=>"Apalache",
+        "MapThenFoldSet"=>"Folds",
+        "Variant"|"VariantTag"|"VariantFilter"|"VariantGetUnsafe"|"VariantGetOrElse"=>"Variants",
+        "__ApalacheSeqCapacity"=>"__apalache_internal",
+        "__ApalacheFoldSet"|"__ApalacheFoldSeq"|"__ApalacheMkSeq"=>"__apalache_folds",
+        _=>return ""
+    }
+    if module==owner {name} else {""}
+}
+
 fn code(name:str)->str {
     match name {
         "\\land" | "$$ConjList" => "AND", "\\lor" | "$$DisjList"=>"OR",
@@ -61,6 +93,20 @@ fn code(name:str)->str {
         _=>""
     }
 }
+fn Pool.unchanged(mut ir:Pool,value:u64)->u64 {
+    let terms=Vec.new<u64>()
+    ir.flattenTuple(value,mut terms)
+    let predicates=Vec.new<u64>()
+    for term in terms {
+        if ir.cells[term].op=="Var" {predicates.push(ir.put("UNCHANGED","",[term]))}
+        else {
+            let primed=ir.put("PRIME","",[term])
+            predicates.push(ir.put("EQ","",[term,primed]))
+        }
+    }
+    ir.put("AND","",move predicates)
+}
+
 fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { Problem, NotFound } {
     if fuel==0 { fail Problem { why:"Cyclic or too deep" } }
     let tag=t.nodes[id].tag.clone()
@@ -120,7 +166,7 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
             let uid=t.refs.get(t.value(t.first(param),"UID"))?
             labels.push("$uid")
         }
-        let builtin=code(t.value(fun,"uniquename"))
+        let builtin=code(t.intrinsic(fun)?)
         if builtin!="" {
             let params=Vec.new<u64>()
             for label in labels {params.push(ir.put("Bound",label,[]))}
@@ -164,15 +210,11 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
         for y in t.nodes[t.child(id,"operands")].kids {params.push(t.lower(mut ir,y,env,fuel-1)?)}
         return ir.put("ParamCall","$k",move params)
     }
-    if name=="Int" || name=="Nat" {return ir.put("Universe",name,[])}
-    let op=code(name)
-    if name.ends_with("!FunAsSeq") && t.child(k,"originalOperator")!=0 {
-        let origin=t.refs.get(t.value(t.first(t.child(k,"originalOperator")),"UID"))?
-        if t.value(t.child(origin,"location"),"filename")=="Apalache" {op="FunAsSeq"}
-    }
-    if name=="@@" && t.value(t.child(k,"location"),"filename")=="TLC" {op="Override"}
+    let intrinsic=t.intrinsic(k)?
+    if intrinsic=="Int" || intrinsic=="Nat" {return ir.put("Universe",intrinsic,[])}
+    let op=if intrinsic=="@@" {"Override"} else {code(intrinsic)}
     let args=t.child(id,"operands")
-    if name=="~>" && t.nodes[args].kids.len()==2 {
+    if intrinsic=="~>" && t.nodes[args].kids.len()==2 {
         let lhs=t.lower(mut ir,t.nodes[args].kids[0],env,fuel-1)?
         let rhs=t.lower(mut ir,t.nodes[args].kids[1],env,fuel-1)?
         let eventual=ir.put("EVENTUALLY","",[rhs])
@@ -263,19 +305,7 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
         }
         return value
     }
-    if op=="UNCHANGED" && xs.len()==1 {
-        let terms=Vec.new<u64>()
-        ir.flattenTuple(xs[0],mut terms)
-        let predicates=Vec.new<u64>()
-        for term in terms {
-            if ir.cells[term].op=="Var" {predicates.push(ir.put("UNCHANGED","",[term]))}
-            else {
-                let primed=ir.put("PRIME","",[term])
-                predicates.push(ir.put("EQ","",[term,primed]))
-            }
-        }
-        return ir.put("AND","",move predicates)
-    }
+    if op=="UNCHANGED" && xs.len()==1 {return ir.unchanged(xs[0])}
     if op=="RECORD" || op=="RECORD_SET" || op=="EXCEPT" {
         let flat=Vec.new<u64>()
         for z in xs {

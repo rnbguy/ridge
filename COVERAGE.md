@@ -2,13 +2,13 @@
 
 This is an experimental Blood checker. A command matching a documented status can still emit different diagnostics, inferred types, solver results on related inputs or a different trace. See [differential testing](PORTING.md).
 
-> **Known correctness issues** — Linux v0.1.0-alpha.3 and the audited build can report success when a local operator shares a standard name or a TLC override replaces a selected entry point. Some configuration and sequence checks can also emit invalid counterexamples. [See the affected cases and independent checks](research/audit-9ef270f/README.md).
+> **Release warning** — Linux v0.1.0-alpha.3 can miss violations involving operator names and TLC overrides. It can also report invalid counterexamples. The [five P0 corrections and regression tests](research/soundness/README.md) are on main. The published alpha.3 package still has the audited behavior.
 
 🟢 means the stated tests pass. 🟡 means useful implementations with limits. 🔴 means an open gap or disagreement.
 
 | Status | Capability | Observed behavior and limits |
 |---|---|---|
-| 🔴 | Semantic regressions | [Open audit cases](research/audit-9ef270f/README.md) include false passes, invalid witnesses and incorrect Explorer invariant selection. [Reproduce the failures](research/audit-9ef270f/reproduce.md). |
+| 🟡 | Audit follow-up | [All 46 P0 regression cases and the Explorer test pass](research/soundness/README.md). [R06–R13](research/audit-9ef270f/README.md) remain open, including shortest failure depth, replay and local typing. |
 | 🟢 | CLI status tests | All 17 parse, 75 typecheck and 2 simulation cases. 237 of 250 check statuses. All 236 expected successes across commands. Ridge also checks 11 unsupported recursion cases and TestFolds. |
 | 🟡 | Front end | sTLA+ SANY XML with UID resolution, inlining, operator arguments, selected instances and aliases. 71/71 Snowcat statuses, including 40 formerly rejected positive examples. 14/14 documentation statuses, 13 of which are rejections. |
 | 🟡 | Upstream protocols | [Nine original Tendermint and IBC inputs](research/upstream/README.md). Legacy annotations and inferred state types require explicit options. |

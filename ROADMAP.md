@@ -1,14 +1,14 @@
 # Ridge work queue
 
-## Release blockers from the [correctness audit](research/audit-9ef270f/README.md)
+## Correctness audit follow-up
 
-Use the [reproduction guide](research/audit-9ef270f/reproduce.md) and [semantic expectations](research/audit-9ef270f/expected.tsv) first. Both audited Linux binaries failed ten of the 36 focused CLI checks. The RPC finding needs its own integration test.
+[Five P0 corrections](research/soundness/README.md) are on main. The [original audit](research/audit-9ef270f/README.md) remains a historical record. The expanded suite covers 46 CLI cases plus Explorer. The original 36-case runner still flags R06.
 
-- [ ] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
-- [ ] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.
-- [ ] **R03** Preserve all initial and boxed conjuncts in SPECIFICATION or reject unsupported forms explicitly. Require order independence.
-- [ ] **R04** Compare symbolic sequences extensionally, including primed operands. Check equality and its complement against the decoded ITF values.
-- [ ] **R05** Share state and action classification with Explorer. Check ENABLED, slot order and invariant identity over RPC.
+- [x] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
+- [x] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.
+- [x] **R03** Preserve all initial and boxed conjuncts in SPECIFICATION or reject unsupported forms explicitly. Require order independence.
+- [x] **R04** Compare symbolic sequences extensionally, including primed operands. Check equality and its complement against the decoded ITF values.
+- [x] **R05** Share state and action classification with Explorer. Check ENABLED, slot order and invariant identity over RPC.
 
 Next address earliest failures, one-step tests, simulation depth, replay, local typing, JSON round trips, browser packaging and evidence checks (R06–R13). Keep the A01 self-loop and monitor pair as a control for reference disagreements.
 

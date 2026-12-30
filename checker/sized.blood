@@ -11,6 +11,9 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
     if fuel==0 {fail Unsupported {why:"Sequence expression depth"}}
     let n=t.nodes[k].clone()
     let xs=n.xs.clone()
+    // direct() handles an initial generator as a capacity constraint.
+    // Reject generators anywhere else via the ordinary SMT term check.
+    if n.op=="EQ" && t.nodes[xs[0]].op=="Var" && arrays.contains(t.nodes[xs[0]].text) && t.nodes[xs[1]].op=="Gen" {return}
     if n.op=="BoundSuccessor" {t.sizedCheck(xs[0],arrays,[],[],fuel-1)?;return}
     if n.op=="AND" {
         let facts=aliases.clone()
@@ -78,6 +81,30 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
     for y in xs {t.sizedCheck(y,arrays,aliases,indices,fuel-1)?}
 }
 
+// The direct and relational encoders both represent a sequence by an array.
+// Index 0 is its length. Equality may only observe positions in 1..Len.
+// Preserve the generator binding so direct() can emit its capacity constraint.
+fn Task.sequenceTerm(t:Task,k:u64,arrays:Vec<str>,fuel:u64)->bool fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Sequence operand depth"}}
+    let n=t.nodes[k].clone()
+    if n.op=="PRIME" {return t.sequenceTerm(n.xs[0],arrays,fuel-1)?}
+    if n.op=="IF" {return t.sequenceTerm(n.xs[1],arrays,fuel-1)? || t.sequenceTerm(n.xs[2],arrays,fuel-1)?}
+    n.op=="Var" && arrays.contains(n.text)
+}
+
+fn Task.markSequences(mut t:Task,arrays:Vec<str>) fails {Unsupported} {
+    let labels=std.text.join(arrays,",")
+    for i in 0..t.nodes.len() {
+        let n=t.nodes[i].clone()
+        if n.op=="UNCHANGED" || n.op=="STUTTER" || n.op=="NO_STUTTER" {t.nodes[i].text=labels.clone()}
+        if n.op!="EQ" && n.op!="NE" {continue}
+        if n.op=="EQ" && t.nodes[n.xs[1]].op=="Gen" {continue}
+        if t.sequenceTerm(n.xs[0],arrays,180)? || t.sequenceTerm(n.xs[1],arrays,180)? {
+            t.nodes[i].op=if n.op=="EQ" {"SeqSame"} else {"SeqDiff"}
+        }
+    }
+}
+
 fn Task.prepareSized(mut t:Task,sorts:Vec<str>) fails {Unsupported} {
     if t.temporal || !t.view.is_empty() {fail Unsupported {why:"Sequence trace mode"}}
     let arrays=[t.vars[i].clone() for i in 0..sorts.len() if sorts[i]=="Seq(Int)"]
@@ -92,10 +119,6 @@ fn Task.prepareSized(mut t:Task,sorts:Vec<str>) fails {Unsupported} {
                     t.nodes[i]=Cell {op:if n.op=="SET_IN" {"TRUE"} else {"FALSE"}}
                 }
             }
-        }
-        if n.op=="UNCHANGED" {t.nodes[i].text=std.text.join(arrays,",")}
-        if (n.op=="EQ" || n.op=="NE") && (t.arrayName(n.xs[0],arrays) || t.arrayName(n.xs[1],arrays)) {
-            t.nodes[i].op=if n.op=="EQ" {"SeqSame"} else {"SeqDiff"}
         }
     }
     for root in [t.init,t.step,t.prop] {t.sizedCheck(root,arrays,[],[],180)?}

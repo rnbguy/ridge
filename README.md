@@ -6,7 +6,7 @@ Ridge checks TLA+ specifications for counterexamples. The symbolic checker is wr
 
 **Alpha.** A bounded pass covers only the requested number of steps. A timeout or unsupported expression leaves the question open.
 
-> **Known correctness issues** — Linux v0.1.0-alpha.3 and the audited build can report success when a local operator shares a standard name or a TLC override replaces a selected entry point. Some configuration and sequence checks can also emit invalid counterexamples. [See the affected cases and independent checks](research/audit-9ef270f/README.md).
+> **Release warning** — Linux v0.1.0-alpha.3 can miss violations involving operator names and TLC overrides. It can also report invalid counterexamples. The [five P0 corrections and regression tests](research/soundness/README.md) are on main. The published alpha.3 package still has the audited behavior.
 
 ## Try it in a minute
 

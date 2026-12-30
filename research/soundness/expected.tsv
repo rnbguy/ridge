@@ -1,0 +1,47 @@
+case	module	options	property	verdict	reached
+LocalNat	Local	--inv=SetOK	SetOK	violation	0
+LocalInt	Local	--inv=IntOK	IntOK	violation	0
+LocalCard	Local	--inv=CountOK	CountOK	violation	0
+LocalArg	Local	--inv=Indirect	Indirect	violation	0
+LocalLet	Local	--inv=LocalOK	LocalOK	violation	0
+Positive	Local	--inv=Control	Control	bounded	2
+Standard	Standard	--inv=OK	OK	bounded	2
+Initial	Binding	Initial.cfg	Good	violation	0
+Step	Binding	Step.cfg	Good	violation	1
+State	Binding	State.cfg	Good	violation	0
+WrappedStep	Binding	WrappedStep.cfg	Good	violation	1
+WrappedState	Binding	WrappedState.cfg	Wrap	violation	0
+SpecSwap	Binding	BoxSwap.cfg	Good	violation	1
+KeepFirst	Conjuncts	A.cfg	Safe	bounded	2
+KeepLast	Conjuncts	B.cfg	Safe	bounded	2
+BoxA	Conjuncts	C.cfg	Safe	bounded	2
+BoxB	Conjuncts	D.cfg	Safe	bounded	2
+Negative	Conjuncts	Negative.cfg	Bad	violation	0
+StateEq	Sized	--inv=Eq	Eq	bounded	2
+Both	Sized	--inv=Both	Both	bounded	2
+Negated	Sized	--inv=NotDiff	NotDiff	bounded	2
+Mixed	Sized	--inv=Mixed	Mixed	bounded	2
+Reverse	Sized	--inv=Reverse	Reverse	bounded	2
+Literal	Sized	--inv=Literal	Literal	bounded	2
+NegativeEq	Sized	--inv=Diff	Diff	violation	1
+SameContent	Sized	--init=Filled --inv=Both	Both	bounded	2
+BadContent	Sized	--init=Distinct --inv=Both	Both	violation	1
+Unequal	Sized	--init=Distinct --inv=Diff	Diff	bounded	2
+LocalNatIR	Local.json	--inv=SetOK	SetOK	violation	0
+LocalIntIR	Local.json	--inv=IntOK	IntOK	violation	0
+LocalCardIR	Local.json	--inv=CountOK	CountOK	violation	0
+LocalArgIR	Local.json	--inv=Indirect	Indirect	violation	0
+LocalLetIR	Local.json	--inv=LocalOK	LocalOK	violation	0
+PositiveIR	Local.json	--inv=Control	Control	bounded	2
+StandardIR	Standard.json	--inv=OK	OK	bounded	2
+Choice	Sized	--inv=Choice	Choice	bounded	2
+Pair	PairSpec	Pair.cfg	One	violation	2
+PairSwap	PairSpec	PairSwap.cfg	One	violation	2
+Expanded	PairSpec	--inv=One	One	violation	2
+ExpandedSafe	PairSpec	--inv=Safe	Safe	bounded	2
+RelationalEqual	Sized	--inv=Both --relational	Both	bounded	2
+RelationalDiff	Sized	--inv=Diff --relational	Diff	violation	1
+RelationalLiteral	Sized	--inv=Literal --relational	Literal	bounded	2
+OverrideFirst	Params	First.cfg	Good	violation	1
+ValueFirst	Params	Last.cfg	Good	violation	1
+ConstInit	Params	Cinit.cfg --cinit=Base	Good	violation	1

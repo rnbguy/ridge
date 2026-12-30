@@ -2,7 +2,7 @@ namespace ridge
 
 // SANY references are UIDs, not positions. Node zero denotes a missing child.
 struct Node { tag: str, data: str = "", kids: Vec<u64> = [] }
-struct Tree { legacyRecords:bool=false, inferMissing:bool=false, nodes: Vec<Node>, refs: Map<str,u64>, types: Map<str,str> = Map.new<str,str>(), width: u64 = 0, constant: str = "" }
+struct Tree { replacements:Map<u64,u64>=Map.new<u64,u64>(), legacyRecords:bool=false, inferMissing:bool=false, nodes: Vec<Node>, refs: Map<str,u64>, types: Map<str,str> = Map.new<str,str>(), width: u64 = 0, constant: str = "" }
 fn Tree.child(t: Tree, id: u64, tag: str) -> u64 {
     for k in t.nodes[id].kids {
         if t.nodes[k].tag == tag { return k }
@@ -51,7 +51,8 @@ fn parse(src: [u8]) -> Tree fails { xml.Error, std.Malformed, NotFound } {
 
 
 fn Tree.op(t: Tree, id: u64) -> u64 fails { NotFound } {
-    t.refs.get(t.value(t.first(t.child(id,"operator")),"UID"))?
+    let key=t.refs.get(t.value(t.first(t.child(id,"operator")),"UID"))?
+    t.replacements.lookup(key) ?? key
 }
 
 // SANY also accepts proof selectors and shadowed module names that cannot

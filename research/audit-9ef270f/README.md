@@ -1,5 +1,7 @@
 # Ridge correctness and compatibility audit
 
+> **Follow-up** — [R01–R05 were corrected on main](../soundness/README.md). The results below describe the audited versions. R06–R13 and the A01 reference discrepancy remain open.
+
 30 December 2026 · [Source under test](https://github.com/rnbguy/ridge/tree/9ef270fa388de8f37bb47c20a50d41370550e845) · [CI artifacts](https://github.com/rnbguy/ridge/actions/runs/52752662305) · [Reduced models](fixtures/) · [Raw comparisons](../../evidence/audit-9ef270f/comparisons.tsv) · [94-module sweep](../../evidence/audit-9ef270f/roundtrip.tsv)
 
 **Five valid inputs produced false passes.** Two involve local names and three involve configuration overrides. All five reproduced on the published Linux x86-64 [v0.1.0-alpha.3](https://github.com/rnbguy/ridge/releases/tag/v0.1.0-alpha.3). The [36-case runner](reproduce.md) found ten mismatches on each binary, including four spurious violations and one late failure. Separately, an Explorer request can check the wrong invariant. Treat these as release blockers. This is a snapshot of open findings. No checker behavior or acceptance threshold changed in this audit.

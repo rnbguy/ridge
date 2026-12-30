@@ -29,6 +29,7 @@ fn Tree.expr(t: Tree, id: u64, d: u64, env: Map<u64,str>, fuel: u64) -> str fail
     if kind == "OpDeclNode" && t.value(k,"kind") == "3" { return "v_${name}_$d" }
     if kind == "OpDeclNode" && name == t.constant { return "(bvnot (_ bv0 ${t.width}))" }
     if kind == "FormalParamNode" { return env.get(k)? }
+    name=t.intrinsic(k)?
     let args = t.child(id,"operands")
     let n = t.nodes[args].kids.len()
     let x = t.first(args)
@@ -43,7 +44,7 @@ fn Tree.expr(t: Tree, id: u64, d: u64, env: Map<u64,str>, fuel: u64) -> str fail
                 let parts=t.nodes[b].kids.clone()
                 let domain=parts[parts.len()-1]
                 let bounds=t.nodes[t.child(domain,"operands")].kids.clone()
-                let op=t.name(domain)?
+                let op=t.intrinsic(t.op(domain)?)?
                 for j in 0..parts.len()-1 {
                     let key=t.refs.get(t.value(parts[j],"UID"))?
                     let sym="b_$key"
@@ -113,7 +114,7 @@ fn Tree.expr(t: Tree, id: u64, d: u64, env: Map<u64,str>, fuel: u64) -> str fail
     if (name == "\\in" || name == "\\notin") && n == 2 {
         let val = t.expr(x,d,env,fuel-1)?
         let rhs = t.nodes[args].kids[1]
-        let op = t.name(rhs)?
+        let op = t.intrinsic(t.op(rhs)?)?
         let ys = Vec.new<str>()
         for y in t.nodes[t.child(rhs,"operands")].kids { ys.push(t.expr(y,d,env,fuel-1)?) }
         let pred = ""
@@ -205,7 +206,7 @@ fn compile(move t: Tree, init: str, next: str, inv: str, limit: u64, lines: Vec<
         if t.name(c)? != "=" || t.name(t.first(args))? != t.constant { fail Unsupported { why: "Expected constant = 0..N" } }
         let rhs = t.nodes[args].kids[1]
         let rs = t.child(rhs,"operands")
-        if t.name(rhs)? != ".." || t.value(t.first(rs),"IntValue") != "0" { fail Unsupported { why: "Expected range 0..N" } }
+        if t.intrinsic(t.op(rhs)?)? != ".." || t.value(t.first(rs),"IntValue") != "0" { fail Unsupported { why: "Expected range 0..N" } }
         let hi = t.value(t.nodes[rs].kids[1],"IntValue")
         let n = std.num.parse_u64(hi) ?? 999
         if n > 63 { fail Unsupported { why: "Finite set width > 64" } }
@@ -266,6 +267,7 @@ fn Tree.scalarInfer(t: Tree, id: u64, env: Map<u64,str>, fuel: u64) -> str fails
     let name = t.value(k,"uniquename")
     if t.nodes[k].tag == "OpDeclNode" { return t.types.get(name)? }
     if t.nodes[k].tag == "FormalParamNode" { return env.get(k)? }
+    name=t.intrinsic(k)?
     let args = t.child(id,"operands")
     let xs = Vec.new<str>()
     let scope = env.clone()
@@ -277,7 +279,7 @@ fn Tree.scalarInfer(t: Tree, id: u64, env: Map<u64,str>, fuel: u64) -> str fails
                 let parts=t.nodes[group].kids.clone()
                 if parts.len()<2 || t.child(group,"tuple")!=0 {fail Unsupported {why:"Expected integer binder"}}
                 let domain=parts[parts.len()-1]
-                let op=t.name(domain)?
+                let op=t.intrinsic(t.op(domain)?)?
                 if op!="Int" && op!="Nat" && op!=".." {fail Unsupported {why:"Expected integer domain"}}
                 if t.scalarInfer(domain,env,fuel-1)?!="Set(Int)" {fail Unsupported {why:"Expected integer domain"}}
                 for j in 0..parts.len()-1 {scope.insert(t.refs.get(t.value(parts[j],"UID"))?,"Int")}

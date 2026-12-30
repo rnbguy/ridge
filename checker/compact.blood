@@ -23,7 +23,7 @@ fn chooseScalar(t:Task,tree:Tree,o:Options,source:str,types:str)->Option<Program
         if candidate is .Some(p) {return .Some(p)}
     }
     if o.relational {return .None}
-    if actionProperty(t,t.prop) || o.temporal || !o.configValues.is_empty() {return .None}
+    if actionProperty(t,t.prop) || o.temporal || o.spec!="" || !o.configValues.is_empty() {return .None}
     for node in tree.nodes {if node.tag=="AssumeNode" {return .None}}
     for node in t.nodes {if node.op=="RecOp" || node.op=="RecursiveFun" {return .None}}
     let input=tree.clone()

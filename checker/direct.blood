@@ -71,22 +71,11 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     }
     if op=="STUTTER" || op=="NO_STUTTER" {
         let act=t.smt(xs[0],d,fuel-1)?
-        let changed=t.changedAt(xs[1],d,fuel-1)?
+        let changed=t.changedAt(xs[1],d,fuel-1,n.text)?
         if op=="STUTTER" {return "(or $act (not $changed))"}
         return "(and $act $changed)"
     }
-    if op=="UNCHANGED" && n.text!="" {
-        let fields=if t.nodes[xs[0]].op=="TUPLE" {t.nodes[xs[0]].xs.clone()} else {xs.clone()}
-        let same="(and true"
-        for field in fields {
-            let a=t.smt(field,d,fuel-1)?
-            let b=t.smt(field,d+1,fuel-1)?
-            let eq=if n.text.split(",").contains(t.nodes[field].text) {sequenceEq(a,b)} else {"(= $a $b)"}
-            same.push(" $eq")
-        }
-        return "$same)"
-    }
-    if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1)?)}
+    if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1,n.text)?)}
     if op=="SET_IN" || op=="SET_NOT_IN" {
         let v=t.smt(xs[0],d,fuel-1)?
         let pred=t.domainGuard(v,xs[1],d,fuel-1)?
@@ -163,16 +152,11 @@ fn direct(input:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
     // Membership simplification may remove the final prime.
     let action=level(input)==.Action
     let t=input.clone()
-    if sized {t.prepareSized(sorts)?}
-    if !sized && sorts.contains("Seq(Int)") {
-        for node in t.nodes {
-            if node.op=="EQ" || node.op=="NE" {
-                for j in 0..sorts.len() {
-                    if sorts[j]=="Seq(Int)" && t.nodes[node.xs[0]].op=="Var" && t.nodes[node.xs[0]].text==t.vars[j] && t.nodes[node.xs[1]].op!="Gen" {fail Unsupported {why:"Sequence equality"}}
-                }
-            }
-        }
+    if sorts.contains("Seq(Int)") {
+        let arrays=[t.vars[i].clone() for i in 0..sorts.len() if sorts[i]=="Seq(Int)"]
+        t.markSequences(arrays)?
     }
+    if sized {t.prepareSized(sorts)?}
     let frames=Vec.new<ScalarFrame>()
     let parts=Vec.new<u64>()
     initParts(t,t.init,mut parts)
@@ -277,14 +261,15 @@ fn Task.atTime(t:Task,k:u64,pos:u64,start:u64,end:u64,sorts:Vec<str>,fuel:u64)->
     "($join ${std.text.join(parts," ")})"
 }
 
-fn Task.changedAt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+fn Task.changedAt(t:Task,k:u64,d:u64,fuel:u64,arrays:str="")->str fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"Subscript depth"}}
     if t.nodes[k].op=="TUPLE" {
         let any="(or false"
-        for x in t.nodes[k].xs {any.push(" ${t.changedAt(x,d,fuel-1)?}")}
+        for x in t.nodes[k].xs {any.push(" ${t.changedAt(x,d,fuel-1,arrays)?}")}
         return "$any)"
     }
     let before=t.smt(k,d,fuel-1)?
     let after=t.smt(k,d+1,fuel-1)?
+    if arrays!="" && t.sequenceTerm(k,arrays.split(","),fuel-1)? {return neg(sequenceEq(before,after))}
     "(distinct $before $after)"
 }

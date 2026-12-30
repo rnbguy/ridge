@@ -230,24 +230,13 @@ fn ordered(mut db:Sessions,parent:jsonrpc.Request,id:str,obj:std.json.Cursor)->s
     "{\"calls\":[${std.text.join(results,",")}]}"
 }
 
-// The checker exports a topologically ordered, interned expression DAG.
-// Only the property subgraph determines whether the invariant is an action.
+// Let the checker classify the whole property, including level barriers
+// such as ENABLED. Never silently assign a slot if the level is missing.
 fn actionInvariant(ir:str)->bool fails {std.json.Bad,Fault} {
-    let doc=std.json.Cursor.new(ir)
-    let target=number(doc,"prop",0)?
-    let nodes=doc.field("nodes")?
-    let actions=Vec.new<bool>()
-    while nodes.next_elem()? is .Some(node) {
-        let op=node.field("op")?.as_str()?
-        let primed=op=="PRIME" || op=="UNCHANGED"
-        let args=node.field("xs")?
-        while args.next_elem()? is .Some(arg) {
-            let id=arg.as_i64()?
-            if id<0 || id.to_u64()>=actions.len() {fail Fault {message:"Invalid expression DAG"}}
-            if actions[id.to_u64()] {primed=true}
-        }
-        if actions.len()==target {return primed}
-        actions.push(primed)
+    let kind=std.json.Cursor.new(ir).field("propertyLevel")?.as_str()?
+    match kind {
+        "action"=>true,
+        "state"=>false,
+        _=>fail Fault {message:"Unsupported invariant level $kind"}
     }
-    fail Fault {message:"Missing property"}
 }
