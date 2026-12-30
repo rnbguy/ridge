@@ -82,6 +82,10 @@ fn auditWitnesses(root:str,suite:Suite,out:str)->u8 needs {std.sys.Process,std.s
             if validateTrace(root,original,source)? {continue}
             for tool in ["tlc","stla"] {std.sys.write_text("$dir/original-$tool.log",std.sys.Fs.read_text("$dir/$tool.out")?)?}
             let kind=replayMode(dir,module,raw,mut source)?
+            if kind=="positive-choices" {
+                let ir=child(dir,[bin.clone(),"ir","$module.tla"],"action")?
+                if ir.status!=(.Code {code:0}) || !positiveChoices(ir.stdout)? {return 2}
+            }
             let c=ReplayCase {dir, model:"$id-$number", prop, kind:kind.clone(), depth, temporal}
             if kind=="original" || !validateTrace(root,c,source)? {
                 failed+=1

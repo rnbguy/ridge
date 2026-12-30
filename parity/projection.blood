@@ -71,6 +71,7 @@ fn replayMode(dir:str,module:str,raw:str,mut source:str)->str needs {std.sys.Fs}
             let pair=init.trim().split(" = Gen(")
             if pair.len()!=2 || !vars.contains(pair[0]) || !pair[1].ends_with(")") {return "original"}
             let bound=std.num.parse_u64(pair[1].split(")")[0]) ?? return "original"
+            if pair[1]!="$bound)" {return "original"}
             let key=pair[0].clone()
             let typ=doc.field("#meta")?.field("varTypes")?.field(key)?.as_str()?
             if bound==0 || !typ.starts_with("(") || !typ.contains(" -> ") || !body.contains("@type: ${typ[1..typ.len()-1]};") {return "original"}
@@ -90,4 +91,45 @@ test "only existential domains change in a positive replay copy" {
     assert reduced.contains("B == \\A i \\in Nat:")
     assert !reduced.contains("\\E i \\in Nat:")
     assert !choices("{}",true).contains("(-1)")
+}
+
+// Restricting an existential domain is sound for finding an edge only
+// in monotone positions. Check the expanded action DAG, including uses
+// through named operators. Shared nodes must pass in every context.
+fn positiveChoices(ir:str)->bool fails {std.json.Bad} {
+    let task=std.json.Cursor.new(ir)
+    let nodes=task.field("nodes")?
+    let n=task.field("step")?.as_i64()?
+    if n<0 {return false}
+    let work:Vec<u64>=[n.to_u64()*2+1]
+    let seen=Map.new<u64,bool>()
+    let found=false
+    while !work.is_empty() {
+        let item=work.pop() ?? return false
+        if seen.contains(item) {continue}
+        seen.insert(item,true)
+        let positive=item%2==1
+        let cell=nodes.index(item/2)?
+        let op=cell.field("op")?.as_str()?
+        let xs=cell.field("xs")?
+        let pos=0u64
+        while xs.next_elem()? is .Some(child) {
+            let at=child.as_i64()?
+            if at<0 {return false}
+            let key=at.to_u64()
+            if op=="EXISTS3" && pos==0 && nodes.index(key)?.field("op")?.as_str()?=="Universe" {
+                if !positive {return false}
+                found=true
+            }
+            let monotone=op=="AND" || op=="OR" || (op=="EXISTS3" && pos==1)
+            work.push(key*2+if positive && monotone {1} else {0})
+            pos+=1
+        }
+    }
+    found
+}
+test "a shared existential cannot be restricted inside negation" {
+    let ir="{\"step\":2,\"nodes\":[{\"op\":\"Universe\",\"xs\":[]},{\"op\":\"TRUE\",\"xs\":[]},{\"op\":\"EXISTS3\",\"xs\":[0,1]},{\"op\":\"NOT\",\"xs\":[2]},{\"op\":\"OR\",\"xs\":[3,2]}]}"
+    assert positiveChoices(ir)?
+    assert !positiveChoices(ir.replace("\"step\":2","\"step\":4"))?
 }

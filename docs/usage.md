@@ -20,6 +20,33 @@ ridge fmt examples/NatCounter.tla
 
 A check without a property can establish a path without establishing deadlock freedom. Use `--exact-deadlock` where supported. See [coverage](../COVERAGE.md) for restrictions.
 
+## Scope and diagnostics
+
+```sh
+out=$(mktemp -d)
+ridge check --ridge-result --relational --exact-deadlock --inv=Inv --length=3 --out-dir="$out" corpus/RelationalSteps.tla
+cat "$out/result.json"
+```
+
+`--ridge-result` opts into a versioned JSON summary in a fresh output directory. Successful searches include the requested bound, reached depth, actual engine, property and deadlock mode. With multiple errors, the reported depth identifies the last recorded violation. Keep reading the CLI exit code. Argument, I/O and process failures can occur before any summary is written.
+
+| Verdict | Scope |
+|---|---|
+| bounded | No invariant violation through the checked bound |
+| bounded-deadlock-free | Exact successor check without an invariant |
+| no-lasso | No violating closed loop within the bound |
+| inductive | A preservation certificate for the supported map predicate |
+| path, prefix, sample | Reachability, constrained exploration or simulation only |
+| deadlock, violation | Inspect the trace and the reported depth |
+| empty-init | No initial states, no counterexample |
+| unsupported, ill-typed, invalid-input, resource-limit, unknown, timeout, cancelled, inconclusive | No successful verification claim |
+
+The default keeps the compatibility policy. `--exact-deadlock` includes the initial and final reachable states, even at bound zero. `--no-deadlock` disables the check. The last explicit mode controls the CLI request.
+
+`--relational` opts into native Z3 checking with direct SMT relations on typed integer and Boolean state. It allows a primed variable to be constrained without a preceding assignment. ENABLED binds a private successor. Structured state, cvc5 and portfolio checking are outside this mode. The default retains assignment-order diagnostics.
+
+For backend diagnostics, force `--ridge-engine=scalar`, `--ridge-engine=arena` or `--ridge-engine=packed` on a supported input. An inapplicable forced engine produces an error. For planning experiments, use `--representation=adaptive` or `--representation=threshold` separately. Inspect the actual engine in the summary.
+
 The core accepts `--key=value`. The launcher also accepts separate values for known options. Set `--init`, `--next` and `--cinit` for alternative operators. Use a fresh output directory for each run. The [Linux bundle](../distribution/README.md) includes the solver and [RPC tools](../rpc/README.md).
 
 For older specs, `--infer-missing` infers unannotated state variables from the checked expressions. Constants still need annotations. An unresolved variable is an error. Use `--features=no-rows` for nested square-bracket types and legacy records with different field sets. This checks shared field types and does not add fields to runtime values. Use the default strict mode for new specs.

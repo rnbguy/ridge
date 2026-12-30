@@ -1,5 +1,7 @@
 # Ridge after the first parity pass
 
+See [implementation and validation](../research/validation.md) for the follow-up. Counts and open issues below describe the planning baseline.
+
 Proposed execution plan · 30 December 2026 · [Ridge 4152456](https://github.com/rnbguy/ridge/tree/4152456) · [Apalache 0.63.0 at 67b8ec6](https://github.com/apalache-mc/apalache/tree/67b8ec69d8b3d702ed9afcf6a4a086fe0ab3cb5f)
 
 ## Decision

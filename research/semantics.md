@@ -24,9 +24,9 @@ The audit returns nonzero for any unconfirmed witness. Use `semantic` in place o
 
 ## Successor semantics
 
-Across 29 checks Ridge matched 29 expected results. TLC and sTLA+ each matched 20 with nine unresolved. Apalache matched eight, reported no error on the mixed-frontier sink and left 20 unresolved. These cases intentionally stress differences between tools. They are unsuitable for estimating overall compatibility.
+Across 36 checks Ridge matched 36 expected results. TLC and sTLA+ each matched 22 with 14 unresolved. Apalache matched ten, reported no error on the mixed-frontier sink and left 25 unresolved. These cases intentionally stress differences between tools. They are unsuitable for estimating overall compatibility.
 
-`ridge check --exact-deadlock --inv=Inv --length=4 corpus/BranchStop.tla` finds a reachable sink even while another branch continues. The compatibility default and Apalache can miss it. ENABLED uses a private successor independent of the chosen trace. A change requirement compares the value of the subscript before and after the action. The supported relational fragment includes finite choices and typed integer, Boolean, tuple and record successors. General transition generation still requires compilable Next actions.
+`ridge check --exact-deadlock --inv=Inv --length=4 corpus/BranchStop.tla` finds a reachable sink even while another branch continues. The compatibility default and Apalache can miss it. ENABLED uses a private successor independent of the chosen trace. A change requirement compares the value of the subscript before and after the action. The supported relational fragment includes finite choices and typed integer, Boolean, tuple and record successors. Use the opt-in relational mode for integer and Boolean Next predicates outside assignment order. General structured transition generation still requires compilable Next actions.
 
 The [generated suite](../evidence/semantics/graphs.tsv) checks 10,240 distinct four-node directed graphs against a separate Blood breadth-first search. Each specification also asserts ENABLED Next against its outgoing rows. Of these, 8,223 had no reachable sink and 2,017 had a deadlock. The oracle checks the start, every edge, terminal outdegree and shortest depth. This suite is separate from the [four-engine comparisons](../evidence/semantics/engines.tsv). Entries ending in -Finite replace the integer quantifier with an equivalent enumerable initial domain.
 
@@ -42,13 +42,4 @@ The matrix exercises oopsla19, arrays and funArrays. Fixed-layout product indice
 
 The audit compares the logged depth to the state count and checks state indices when present. Replay constrains Init and each Next edge, checks history prefixes and checks action properties on the recorded transitions. It uses ITF loopStart when present. A changing auxiliary phase forces traversal of the cycle even for a one-state loop. The audit wraps the property in an implication whose premise follows from ReplaySpec, preventing TLC from extracting a safety invariant before reaching the loop. Both explicit engines reported the ProgressBox response violation and stopped reporting it when Tick was required on the stuttering edge.
 
-The [validated rows](../evidence/semantics/replay.tsv) use CLI case IDs from [the manifest](../evidence/cli.tsv). Case 1839 has empty Init and no trace. This audit covers the first reported witness per command, including all ten temporal cases. It does not certify every secondary trace from --max-error. Five primary witnesses remain unconfirmed.
-
-| CLI IDs | Reason |
-|---|---|
-| 1072, 1112 | HandshakeWithTypes quantifies over Nat |
-| 2275 | Slicer5 primes variables in Init |
-| 2365 | View quantifies over Int |
-| 3079 | Bug3158 relies on the semantics of Apalache Gen |
-
-Keep the unresolved cases visible until an independent semantics-preserving check is available.
+The [first audit](../evidence/semantics/replay.tsv) independently confirmed 43 of 48 primary witnesses. The [numbered audit](validation.md) covers all 112 numbered traces, including the 64 previously omitted files. It documents the positive existential choices and the two dialect interpretations used in replay.
