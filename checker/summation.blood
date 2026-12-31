@@ -52,11 +52,11 @@ fn Task.polyStep(t:Task,k:u64,binder:str,identity:str,fuel:u64)->Option<StepPoly
 
 // Newton's basis gives the discrete integral directly. For k=n-cutoff,
 // sum P(cutoff+i), i=1..k, equals sum_j delta^j P(cutoff+1) C(k,j+1).
-fn StepPolynomial.differences(p:StepPolynomial,cutoff:i64)->Vec<i64> fails {Problem} {
+fn StepPolynomial.differences(p:StepPolynomial,cutoff:i64,stride:i64=1)->Vec<i64> fails {Problem} {
     let row=Vec.new<i64>()
     let size=p.coeff.len()
     for i in 0..size {
-        let x=checkedInt("PLUS",cutoff,i.to_i64()+1)?
+        let x=checkedInt("PLUS",cutoff,checkedInt("MULT",i.to_i64()+1,stride)?)?
         let y=0i64
         for j in 0..size {y=checkedInt("PLUS",checkedInt("MULT",y,x)?,p.coeff[size-1-j])?}
         row.push(y)
@@ -124,7 +124,16 @@ fn Encoder.sumValue(mut m:Encoder,step:StepPolynomial,key:u64,start:u64,stopAt:S
         m.invalid=m.gate("or",m.invalid,outside)
     }
     let count="(- $n $cutoff)"
-    let values=step.differences(cutoff)?
+    let values=Vec.new<str>()
+    for x in step.differences(cutoff)? {
+        let v=m.pool.num(x)
+        values.push(m.pool.term(v)?)
+    }
+    let guard=if stopAt.equal {"false"} else {"(<= $n $cutoff)"}
+    .Some(m.symbolicSum(start,count,values,guard)?)
+}
+
+fn Encoder.symbolicSum(mut m:Encoder,start:u64,count:str,values:Vec<str>,baseCase:str)->u64 fails {Problem} {
     let scale=1i64
     for j in 0..values.len() {scale*=j.to_i64()+1}
     let product=""
@@ -134,18 +143,75 @@ fn Encoder.sumValue(mut m:Encoder,step:StepPolynomial,key:u64,start:u64,stopAt:S
     for j in 0..values.len() {
         product.push(" (- $count $j)")
         weight=weight/(j.to_i64()+1)
-        if values[j]==0 {continue}
-        let v=m.pool.num(values[j])
-        total.push(" (* $weight ${m.pool.term(v)?}$product)")
+        if values[j]=="0" {continue}
+        total.push(" (* $weight ${values[j]}$product)")
     }
     total.push(")")
-    if !stopAt.equal {total="(ite (<= $n $cutoff) $baseTerm $total)"}
+    if baseCase!="false" {total="(ite $baseCase $baseTerm $total)"}
     if m.level==0 {
         let result=m.integerTerm("")
         m.defs.push("(assert (= (* $scale ${m.pool.term(result)?}) $total))\n")
-        return .Some(result)
+        return result
     }
-    .Some(m.integerTerm("(div $total $scale)"))
+    m.integerTerm("(div $total $scale)")
+}
+
+// For stride s>1 the last argument can lie strictly below the cutoff.
+// Count only actual recursive calls. Reject an unreachable equality base.
+@derive(Copy)
+struct Descent {count:u64,end:u64}
+fn Encoder.descent(mut m:Encoder,input:u64,stopAt:SumStop,stride:i64)->Descent fails {Problem} {
+    let cutoff=stopAt.cutoff
+    if m.pool.cells[input].op=="Int" {
+        let n=m.pool.int(input)?
+        let k=if n<=cutoff {0i64} else {1+(n-cutoff-1)/stride}
+        // At most n-1 is subtracted before the last step. Computing
+        // k*stride in one product could overflow for a large stride.
+        let last=if k==0 {n} else {n-(k-1)*stride-stride}
+        if stopAt.equal && last!=cutoff {m.invalid=m.gate("or",m.invalid,m.path)}
+        return Descent {count:m.pool.num(k),end:m.pool.num(last)}
+    }
+    let n=m.pool.term(input)?
+    let count=m.integerTerm("(ite (<= $n $cutoff) 0 (div (+ (- $n $cutoff) ${stride-1}) $stride))")
+    let end=m.integerTerm("(- $n (* $stride ${m.pool.term(count)?}))")
+    if stopAt.equal {
+        let outside=m.gate("and",m.path,"(distinct ${m.pool.term(end)?} $cutoff)")
+        m.invalid=m.gate("or",m.invalid,outside)
+    }
+    Descent {count,end}
+}
+
+// For symbolic n use the Newton differences of P(n), P(n-s), ... .
+// Their number depends on the polynomial degree alone.
+fn Encoder.strideSum(mut m:Encoder,p:StepPolynomial,input:u64,start:u64,span:Descent,stride:i64)->u64 fails {Problem} {
+    if m.pool.cells[span.count].op=="Int" {
+        let k=m.pool.int(span.count)?
+        if k==0 {return start}
+        let values=p.differences(m.pool.int(span.end)?,stride)?
+        if m.pool.cells[start].op=="Int" {return m.pool.num(evaluateSum(values,k,m.pool.int(start)?)?)}
+        let delta=m.pool.num(evaluateSum(values,k,0)?)
+        return m.integerTerm("(+ ${m.pool.term(start)?} ${m.pool.term(delta)?})")
+    }
+    let n=m.pool.term(input)?
+    let size=p.coeff.len()
+    let row=Vec.new<str>()
+    let x=n.clone()
+    for i in 0..size {
+        if i>0 {x="(- $n (* $i $stride))"}
+        let v=m.pool.num(p.coeff[size-1])
+        let term=m.pool.term(v)?
+        for j in 1..size {
+            let c=m.pool.num(p.coeff[size-1-j])
+            term="(+ (* $term $x) ${m.pool.term(c)?})"
+        }
+        row.push(move term)
+    }
+    let values=Vec.new<str>()
+    for i in 0..size {
+        values.push(row[0].clone())
+        for j in 0..(size-1-i) {row[j]="(- ${row[j+1]} ${row[j]})"}
+    }
+    m.symbolicSum(start,m.pool.term(span.count)?,values,"false")?
 }
 
 // Restrict the base to total expressions. No call may re-enter the frame.
@@ -181,14 +247,17 @@ fn Encoder.tailSum(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Option<Vec<Alt
     if !t.tailBase(body.xs[1],48) {return .None}
     let steps=Vec.new<StepPolynomial>()
     let position=0u64
+    let stride=1i64
     for i in 0..args.len() {
         let v=m.pool.cells[args[i]].op.clone()
         if v!="Int" && v!="Sym" {return .None}
         if labels[i]==index.text {
             let pred=t.nodes[call.xs[i]].clone()
             if pred.op!="MINUS" || pred.xs[0]!=condition.xs[0] {return .None}
-            let one=t.nodes[pred.xs[1]].clone()
-            if one.op!="Int" || one.text!="1" {return .None}
+            let amount=t.nodes[pred.xs[1]].clone()
+            if amount.op!="Int" {return .None}
+            stride=std.num.parse_i64(amount.text) ?? return .None
+            if stride<=0 {return .None}
             position=i
             steps.push(StepPolynomial {coeff:[0]})
         } else {
@@ -200,6 +269,16 @@ fn Encoder.tailSum(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Option<Vec<Alt
     let input=args[position]
     let stopAt=SumStop {cutoff,equal:condition.op=="EQ"}
     let local=table.scope.clone()
+    if stride>1 {
+        let span=m.descent(input,stopAt,stride)?
+        for i in 0..args.len() {
+            if i==position {continue}
+            let value=m.strideSum(steps[i],input,args[i],span,stride)?
+            local.insert(labels[i].clone(),value)
+        }
+        local.insert(index.text.clone(),span.end)
+        return .Some(m.values(t,body.xs[1],d,local)?)
+    }
     for i in 0..args.len() {
         if i==position {continue}
         let result=m.sumValue(steps[i],input,args[i],stopAt)? ?? return .None
@@ -287,7 +366,32 @@ test "finite differences agree with signed polynomial iteration through degree s
     }
 }
 
-test "tail summaries require simultaneous independent updates and unit descent" {
+test "strided differences match direct iteration including the final residue" {
+    let m=initEncoder()
+    let p=StepPolynomial {coeff:[7,-2,3,1]}
+    let start=m.pool.num(-7)
+    for s in [2i64,3i64,5i64,13i64] {
+        for cut in [0i64,1i64,8i64] {
+            for i in 0..45 {
+                let x=i.to_i64()
+                let n=m.pool.num(x)
+                let span=m.descent(n,SumStop {cutoff:cut,equal:false},s)?
+                let got=m.strideSum(p,n,start,span,s)?
+                let expected= -7i64
+                while x>cut {expected+=7-2*x+3*x*x+x*x*x;x-=s}
+                assert m.pool.int(span.end)?==x && m.pool.int(got)?==expected
+            }
+        }
+    }
+    let large=m.pool.num(9223372036854775807)
+    let span=m.descent(large,SumStop {cutoff:0,equal:false},2)?
+    assert m.pool.int(span.end)?== -1
+    assert m.invalid=="false"
+    let miss=m.descent(large,SumStop {cutoff:0,equal:true},2)?
+    assert m.pool.int(miss.end)?== -1 && m.invalid=="true"
+}
+
+test "tail summaries require simultaneous independent updates and positive descent" {
     let p=Pool {}
     let n=p.put("Bound","n",[])
     let a=p.put("Bound","a",[])
@@ -318,6 +422,9 @@ test "tail summaries require simultaneous independent updates and unit descent" 
     let hundred=m.pool.num(100)
     let key=m.pool.put("TUPLE","",[left,hundred,right])
     t.nodes[call].xs[1]=skip
+    let skipped=m.tailSum(t,0,key,0)? ?? fail Problem {why:"Expected stride two"}
+    assert m.pool.int(skipped[0].v)?==2496
+    t.nodes[call].xs[1]=n
     assert m.tailSum(t,0,key,0)?.is_none()
     t.nodes[call].xs[1]=step
     t.nodes[call].xs[0]=other

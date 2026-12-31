@@ -59,7 +59,8 @@ Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and 
    - [x] Check symbolic membership, aliasing keys, mutually recursive operators and order-sensitive MapThenFoldSet with two explicit engines, three Ridge encodings and ITF replay.
    - [x] Project guarded recursive domains and reads without subset expansion. Check direct recursive reads over Nat and Int against TLC and sTLA+.
    - [x] Exercise symbolic Nat recursion with checked unfolding coverage, finite predecessor recursion through 100 and product-valued keys across three encodings.
-   - [ ] Extend unbounded recursion beyond the recognized sums. Handle coupled updates, non-unit descent and arbitrary symbolic choosers without expanding all subsets.
+   - [x] Support a fixed positive stride in [tail sums](corpus/StrideSums.tla). Check the final residue and reject a proof if the countdown can miss an equality base.
+   - [ ] Extend unbounded recursion beyond the recognized sums. Handle coupled updates, variable strides, non-unit unary predecessors and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
    - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.

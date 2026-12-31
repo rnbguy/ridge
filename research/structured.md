@@ -1,15 +1,21 @@
 # Structured checking and interchange
 
-The [current four-engine matrix](../evidence/semantics/collections.tsv) has 107 checks per tool. The [earlier run](../evidence/semantics/structured.tsv) used a smaller corpus. A match means agreement with the stated expectation for that case. An unresolved run produced no comparable answer. This suite deliberately includes relational constraints and infinite domains outside some engines' input languages. Counts describe the suite and do not estimate general tool accuracy.
+The [current four-engine matrix](../evidence/semantics/collections.tsv) has 115 checks per tool. The [earlier run](../evidence/semantics/structured.tsv) used a smaller corpus. A match means agreement with the stated expectation for that case. An unresolved run produced no comparable answer. This suite deliberately includes relational constraints and infinite domains outside some engines' input languages. Counts describe the suite and do not estimate general tool accuracy.
 
 | Engine | Matched | Disagreed | Unresolved |
 |---|---:|---:|---:|
-| Ridge | 107 | 0 | 0 |
-| Apalache 0.63.0 | 38 | 2 | 67 |
-| TLC 1.8.0 | 56 | 0 | 51 |
-| sTLA+ 1.37.0 | 56 | 0 | 51 |
+| Ridge | 115 | 0 | 0 |
+| Apalache 0.63.0 | 40 | 2 | 73 |
+| TLC 1.8.0 | 60 | 0 | 55 |
+| sTLA+ 1.37.0 | 60 | 0 | 55 |
+
+[SharedBindings](../corpus/SharedBindings.tla) constrains x twice in both Init and Next. Each conjunction selects a value once. A second constraint compares values, even if they occupy different cells. Only a selected recursive argument needs to be in its domain. The [finite control](../corpus/SharedFinite.tla) restricts the choices to 0..2. The two equations force the same initial value 1 and successor 2 in either model. All four tools produce that trace for Bad on the finite control. Apalache rejects the recursive operator in the unbounded model, and the explicit checkers cannot enumerate Nat.
+
+The [Blood regression](../parity/roundtrip.blood) checks eight Init and Next combinations against four invariants, both from source and after typed JSON export. It checks the first violating depth and the values in the trace, and distinguishes an empty initial set from a violation even though both exit with code 12.
 
 The two disagreements are IndexLogic (see below) and BranchStop. The latter asks for a deadlocked state even when another branch can continue. Ridge uses its exact deadlock option. Apalache reports no error at that bound. The matrix preserves the distinction between these checks.
+
+The matrix uses TLC 1.8.0 at revision 209da27 with an 8 MiB Java thread stack. Its default stack sometimes overflowed on the finite 120-step recursion control. Both explicit engines confirm the invariant and find the depth-zero violation for the [fixed-stride tail calls](../corpus/StrideSums.tla) over their finite input set.
 
 The new cases include sequence growth beyond a generator bound, concatenation and updates, simultaneous recursive accumulators, and set successors with only a size bound. Both explicit engines confirm the finite controls. For example, OrderedCardinality enumerates the powerset of 0..3, while RelationCardinality bounds the number of elements and constrains each one. The former confirms the invariant, a pair with distinct elements, an empty successor and a successor containing 3. Apalache finds those three counterexamples and rejects the invariant with ENABLED. The [encoding notes](sized.md) describe the proof obligations and limits.
 

@@ -12,6 +12,7 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
         "RelationCardinality Inv pass","RelationCardinality Bad bad","RelationCardinality Nonempty bad","RelationCardinality Singleton bad",
         "OrderedCardinality Inv pass","OrderedCardinality Bad bad","OrderedCardinality Nonempty bad","OrderedCardinality Singleton bad",
         "RelationConcat Inv pass","RelationConcat Bad bad","RelationConcat Inv pass Finite","RelationConcat Bad bad Finite",
+        "StrideSums Inv pass","StrideSums Bad bad","StrideSums Inv pass Finite","StrideSums Bad bad Finite",
         "TailSums Inv pass","TailSums Bad bad","TailSums Inv pass Finite","TailSums Bad bad Finite",
         "RelationGrowth Inv bad","RelationGrowth Safe pass","RelationGrowth Inv bad Finite","RelationGrowth Safe pass Finite",
         "RelationCarrier Inv pass","RelationCarrier Bad bad",
@@ -70,7 +71,8 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
             if tool=="tlc" || tool=="stla" {
                 let setting=if temporal {"PROPERTY"} else {"INVARIANT"}
                 std.sys.write_text("$dir/$model.cfg","INIT $init\nNEXT Next\n$setting $prop\n")?
-                args=if tool=="tlc" {["$root/tools/jre/bin/java","-Xmx1200m","-XX:ActiveProcessorCount=2","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"]} else {["$root/tools/stla/stla","tlc"]}
+                // Keep the 120-step finite controls independent of JVM stack defaults.
+                args=if tool=="tlc" {["$root/tools/jre/bin/java","-Xmx1200m","-Xss8m","-XX:ActiveProcessorCount=2","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"]} else {["$root/tools/stla/stla","tlc"]}
                 args.push("-workers");args.push("1")
                 if want!="sink" {args.push("-deadlock")}
                 args.push(model.clone())
