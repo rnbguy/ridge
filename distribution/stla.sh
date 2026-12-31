@@ -1,21 +1,21 @@
 # Match the native release with its immutable gh-pages deployment.
-stla_version=1.36.0
+stla_version=1.37.0
 stla_release=https://github.com/vjeux/stlaplus/releases/download/v$stla_version
-stla_site=754ec3d131f196f118914cc2cea9d72aea38b443
-stla_wasm=d7ec4f36523e1a82611f893de85c1241883679132c2fb6e01d444d343cf02911
+stla_site=79cff67a6b61c102c16e1978ecf3cfcf980a111e
+stla_wasm=3395df388f1818b98b578917d78e1df81f6a633bad483d0fa575a3da2625182f
 
 # Archive digest for provisioning and executable digest for packaging.
 stla_platform() {
   case "$1" in
     linux-x86_64)
-      stla_archive=846b8744ec32af5e22fdfd0fdf78931e1b71b6e9a29ac19a0c901897183e9c00
-      stla_binary=79931406731d9b730a2831e131b2ebbc2ccf6d20428172c86aec6aa228f663fe ;;
+      stla_archive=6dfbd57ed75ec8ca6d66978a7cf36c9b1531a06af4d3379bc27c2df0b5b28326
+      stla_binary=fb05e800500e573c900d0da70699359905e5a16b9238f57b459573c026b113be ;;
     linux-arm64)
-      stla_archive=b75438aa59f4768d397a6529dc2f60773302cbd5e4434146383aac11d5c8792a
-      stla_binary=5b2f28e1ef460b0a46daf36eeabbf34249784224aabb66dd312aad8a44428202 ;;
+      stla_archive=1c9d495a094d0bf04eb3c13b59bbaf98b8a26dcfc3139ea796011c10187aea19
+      stla_binary=a9bda9fe79588c0f5ad5a887a8ab11faa65abd93d013b5939ea8ce631056ca1c ;;
     macos-arm64)
-      stla_archive=d5efefd710613de16c90f278c342cc6cc419130e18612a22dc2791fe94d8748d
-      stla_binary=1729c5f105bbe8d5ae6bc2101358c3ff1e4a5dde75bb7791cdb4c97b3a39cb33 ;;
+      stla_archive=63c6ea7e0f2b49bccdca02c903098c643b0daaca8db3f6efaefd510ddf6c0757
+      stla_binary=b48bc8d528202f08e8cc34bdb4789615ab1ff1cc7332ce7ab692584f65bb1702 ;;
     *) echo "Unsupported sTLA+ platform $1" >&2; return 2 ;;
   esac
 }

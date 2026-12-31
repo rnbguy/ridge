@@ -4,7 +4,7 @@ Start in a fresh checkout on x86-64 Ubuntu 24.04 with Git, curl and sudo. For a 
 
 ## Dependencies
 
-For the complete reference suite, start with a clean Ubuntu 24.04 checkout. For CI and a standalone build, install clang-18, lld-18, Node 24 and Python pip, then run `distribution/bootstrap.sh` instead of this block. The browser runtime and native parser are pinned to sTLA+ 1.36.0.
+For the complete reference suite, start with a clean Ubuntu 24.04 checkout. For CI and a standalone build, install clang-18, lld-18, Node 24 and Python pip, then run `distribution/bootstrap.sh` instead of this block. The browser runtime and native parser are pinned to sTLA+ 1.37.0.
 
 ```bash
 set -euo pipefail
