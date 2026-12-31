@@ -14,33 +14,41 @@ fn Encoder.assign(mut m:Encoder,name:str,d:u64,vals:Vec<Alt>)->str {
     m.next.insert(name.clone(),move dst)
     acc
 }
-fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { Problem, NotFound } {
+// Only earlier conjuncts on this path can supply a value. The global
+// alternative table also contains values from sibling branches.
+fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=[])->str fails { Problem, NotFound } {
     let e=t.nodes[k].clone()
     let op=e.op.clone()
     let xs=e.xs.clone()
     let prev=if d>0 { d-1 } else { 0 }
     if op=="AND" || op=="OR" {
         let result=if op=="AND" { "true" } else { "false" }
+        let known=bound.clone()
         for y in xs {
             let previous=m.path.clone()
             if op=="AND" {m.path=m.gate("and",previous,result)}
-            let g=m.rel(t,y,d,env)?
+            let g=m.rel(t,y,d,env,known)?
             m.path=previous
             result=m.gate(if op=="AND" { "and" } else { "or" },result,g)
-            if op=="AND" && result=="false" {break}
+            if op=="AND" {
+                if result=="false" {break}
+                for v in t.vars {
+                    if !known.contains(v) && assigns(t,y,v,d==0) {known.push(v.clone())}
+                }
+            }
             if d>0 && m.certificate && op=="OR" && result!="false" {break}
         }
         return result
     }
     if op=="IF" {
         let pred=truth(m.values(t,xs[0],prev,env)?)?
-        if pred=="true" {return m.rel(t,xs[1],d,env)?}
-        if pred=="false" {return m.rel(t,xs[2],d,env)?}
+        if pred=="true" {return m.rel(t,xs[1],d,env,bound)?}
+        if pred=="false" {return m.rel(t,xs[2],d,env,bound)?}
         let previous=m.path.clone()
         m.path=m.gate("and",previous,pred)
-        let a=m.rel(t,xs[1],d,env)?
+        let a=m.rel(t,xs[1],d,env,bound)?
         m.path=m.gate("and",previous,neg(pred))
-        let b=m.rel(t,xs[2],d,env)?
+        let b=m.rel(t,xs[2],d,env,bound)?
         m.path=previous
         let left=m.gate("and",pred,a)
         let right=m.gate("and",neg(pred),b)
@@ -54,7 +62,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
             m.pool.bindValue(mut local,e.text,item.v)?
             let previous=m.path.clone()
             m.path=m.gate("and",previous,item.g)
-            let body=m.rel(t,xs[1],d,local)?
+            let body=m.rel(t,xs[1],d,local,bound)?
             m.path=previous
             return m.gate("and",item.g,body)
         }
@@ -71,7 +79,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
                     let previous=m.path.clone()
                     let present=m.gate("and",dom.g,a.g)
                     m.path=m.gate("and",previous,present)
-                    let g=m.rel(t,xs[1],d,local)?
+                    let g=m.rel(t,xs[1],d,local,bound)?
                     m.path=previous
                     let active=m.gate("and",a.g,g)
                     let pair=m.gate("and",dom.g,active)
@@ -86,7 +94,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
                 m.pool.bindValue(mut local,e.text,v)?
                 let previous=m.path.clone()
                 m.path=m.gate("and",previous,dom.g)
-                let g=m.rel(t,xs[1],d,local)?
+                let g=m.rel(t,xs[1],d,local,bound)?
                 m.path=previous
                 let pair=m.gate("and",dom.g,g)
                 result=m.gate("or",result,pair)
@@ -101,7 +109,8 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
         for j in vars {
             if t.nodes[j].op!="Var" || t.nodes[j].text=="" {fail Problem {why:"Unlowered UNCHANGED expression"}}
             let vals=m.values(t,j,prev,env)?
-            let s=m.assign(t.nodes[j].text,d,vals)
+            let name=t.nodes[j].text.clone()
+            let s=if bound.contains(name) {m.equalValues(vals,m.next.get(name)?)?} else {m.assign(name,d,vals)}
             result=m.gate("and",result,s)
         }
         return result
@@ -110,6 +119,13 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->str fails { P
         let lhs=t.nodes[xs[0]].clone()
         if (d==0 && lhs.op=="Var") || (lhs.op=="PRIME" && t.nodes[lhs.xs[0]].op=="Var") {
             let name=if lhs.op=="Var" { lhs.text.clone() } else { t.nodes[lhs.xs[0]].text.clone() }
+            // A second binding tests semantic equality or membership. Fresh
+            // witnesses may be equal even though their arena IDs differ.
+            if bound.contains(name) {return truth(m.values(t,k,prev,env)?)?}
+            if op=="SET_IN" && (m.symbolic || m.searching) && t.nodes[xs[1]].op=="Universe" {
+                let item=m.universeTerm(t.nodes[xs[1]].text)?
+                return m.assign(name,d,[item])
+            }
             if op=="EQ" && t.nodes[xs[1]].op=="Gen" && m.typeInfo.contains("\"$name\":\"(") {
                 let size=t.nodes[t.nodes[xs[1]].xs[0]].clone()
                 if size.op=="Int" && m.typeInfo.split("\"$name\":\"")[1].split("\"")[0].contains(" -> ") {
@@ -407,18 +423,17 @@ fn Encoder.initial(mut m:Encoder,t:Task,env:Map<str,u64>)->str fails {Problem,No
     let g="true"
     let generated=Vec.new<str>()
     for k in generators {
-        // Later conjuncts constraining an already generated variable test
-        // semantic equality or membership. Comparing arena IDs here would
-        // reject a guarded set equal to a concrete set.
+        // Defer a repeated outer binding in case it reads another variable
+        // whose generator appears later in the conjunction.
         let n=t.nodes[k].clone()
-        if m.packed && (n.op=="EQ" || n.op=="SET_IN") {
+        if n.op=="EQ" || n.op=="SET_IN" {
             let lhs=t.nodes[n.xs[0]].clone()
-            if lhs.op=="Var" {
-                if generated.contains(lhs.text) {filters.push(k);continue}
-                generated.push(lhs.text.clone())
-            }
+            if lhs.op=="Var" && generated.contains(lhs.text) {filters.push(k);continue}
         }
-        let part=m.rel(t,k,0,env)?
+        let part=m.rel(t,k,0,env,generated)?
+        for v in t.vars {
+            if !generated.contains(v) && assigns(t,k,v,true) {generated.push(v.clone())}
+        }
         g=m.gate("and",g,part)
     }
     for v in t.vars {if !m.next.contains(v) {fail Problem {why:"Missing initial generator for $v"}}}

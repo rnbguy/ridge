@@ -120,7 +120,7 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
             let more=bound.clone()
             let ready=try {t.order(part,mut more)?;true} catch {Problem {..}=>false}
             if !ready || more.len()==bound.len() {continue}
-            let g=local.rel(t,part,d+1,arm.scopes[index])?
+            let g=local.rel(t,part,d+1,arm.scopes[index],bound)?
             domain=local.gate("and",domain,g)
             if domain=="false" {return domain}
             used.push(index)

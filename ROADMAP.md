@@ -23,6 +23,7 @@ See [the follow-up and reference comparisons](research/audit-followup.md). Keep 
 - [x] Upgrade the three native targets and the browser together. Pin the [sTLA+ release and its matching WASM deployment](distribution/stla.sh), and verify downloaded bytes before packaging.
 - [x] Publish only the three Ridge executables. Check GitHub's per-asset digests against the build.
 - [x] Keep quantifier bounds and trace decoding valid when a [generated sequence grows](corpus/RelationGrowth.tla).
+- [x] Check [repeated bindings](corpus/SharedBindings.tla) as equality or membership on each path. Check both constraint orders, independent disjuncts, recursive call guards, stuttering and unsatisfiable initial predicates through source and typed JSON.
 
 ## Broader work queue
 

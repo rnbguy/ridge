@@ -100,13 +100,20 @@ fn Pool.hasTerm(p:Pool,k:u64)->bool {
     for y in p.cells[k].xs {if p.hasTerm(y) {return true}}
     false
 }
+fn Encoder.universeTerm(mut m:Encoder,domain:str)->Alt fails {Problem} {
+    if domain!="Int" && domain!="Nat" {fail Problem {why:"Unsupported integer universe"}}
+    let v=m.integerTerm("")
+    let g=if domain=="Nat" {"(>= ${m.pool.term(v)?} 0)"} else {"true"}
+    Alt {v,g}
+}
 fn Encoder.termDomain(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> fails {Problem,NotFound} {
     let n=t.nodes[k].clone()
     let base=if n.op=="SET_MINUS" {t.nodes[n.xs[0]].clone()} else {n.clone()}
-    let v=m.integerTerm("")
-    let name=m.pool.term(v)?
-    let guard=if base.text=="Nat" {"(>= $name 0)"} else {"true"}
+    let term=m.universeTerm(base.text)?
+    let v=term.v
+    let guard=term.g.clone()
     if n.op=="SET_MINUS" {
+        let name=m.pool.term(v)?
         let excluded=m.values(t,n.xs[1],d,env)?
         if excluded.len()!=1 || excluded[0].g!="true" {fail Problem {why:"Symbolic exclusion set"}}
         for item in m.pool.cells[excluded[0].v].xs {

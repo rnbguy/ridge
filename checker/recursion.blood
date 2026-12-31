@@ -35,7 +35,13 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     let body=m.tables[frame].body
     m.pool.bindValue(mut local,binder,key)?
     m.tables[frame].active.push(key)
+    // A partial result checked under one caller's guard must never be
+    // reused without its domain obligations under a different guard.
+    let prior=m.invalid.clone()
+    m.invalid="false"
     let values=m.values(t,body,d,local)?
+    let total=m.invalid=="false"
+    m.invalid=m.gate("or",prior,m.invalid)
     let _=m.tables[frame].active.pop()?
     // Keep an integer recurrence linear in the number of unrollings. The
     // disjunction retains partiality when no branch yields a value.
@@ -58,7 +64,7 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     if (values.is_empty() && m.invalid=="false") || m.witnessOnly {
         fail Problem {why:"Unsupported expression: partial recursive function"}
     }
-    if !symbolic && (m.tables[frame].universe=="" || m.path=="true") {m.tables[frame].answers.insert(key,values.clone())}
+    if total && !symbolic && (m.tables[frame].universe=="" || m.path=="true") {m.tables[frame].answers.insert(key,values.clone())}
     values
 }
 // A symbolic read must hit a live representative. Evaluate its body
@@ -207,13 +213,17 @@ fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> 
         m.tables.push(RecTable {identity:name.clone(),body:n.xs[count],binder,scope})
     }
     let result=Vec.new<Alt>()
+    let saved=m.path.clone()
     for r in rows {
+        // Only the selected tuple needs to be in the recursion domain.
+        m.path=m.gate("and",saved,r.g)
         let key=if count==1 {r.args[0]} else {m.pool.put("TUPLE","",r.args.clone())}
         for value in m.recEntry(t,frame,key,d)? {
             let g=m.gate("and",r.g,value.g)
             m.add(mut result,value.v,g)
         }
     }
+    m.path=saved
     if root {let _=m.tables.pop()?}
     result
 }

@@ -2,10 +2,12 @@ namespace parity
 
 // A failed export, a lost decision or a different earliest violation must
 // never count as a match. Keep the two intentionally ill-typed controls.
-struct RoundTrip {dir:str,bin:str}
+struct RoundTrip {dir:str,bin:str,init:str="Init",step:str="Next"}
 fn RoundTrip.checkedResult(c:RoundTrip,file:str,label:str,relational:bool,prop:str="Inv")->str needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
     let dir=c.dir.clone()
     let args:Vec<str>=[c.bin.clone(),"check","--ridge-result","--no-deadlock","--length=2","--inv=$prop","--out-dir=$label"]
+    if c.init!="Init" {args.push("--init=${c.init}")}
+    if c.step!="Next" {args.push("--next=${c.step}")}
     if relational {args.push("--relational")}
     args.push(file.clone())
     let ran=child(dir,args,label)?
@@ -75,7 +77,48 @@ fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,st
             }
         }
     }
+    if !sharedBindings(root,bin,"$base/extra/SharedBindings")? {return 1}
     0
+}
+
+// A contradiction and a counterexample both return 12. Check the verdict,
+// earliest depth and actual assignments before accepting either encoding.
+fn sharedBindings(root:str,bin:str,dir:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    std.sys.Fs.make_dir_all(dir)?
+    let source="$root/corpus/SharedBindings.tla"
+    let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json",source.clone()],"export")?
+    if emitted.status!=(.Code {code:0}) {return false}
+    for action in ["Init Next","Swapped Reverse","Direct DirectStep","Nested Next","RepeatDomain Next","Alternative Reverse","Init Hold","Contradiction Next"] {
+        let pair=action.split(" ")
+        let init=pair[0].clone()
+        let step=pair[1].clone()
+        let c=RoundTrip {dir:dir.clone(),bin:bin.clone(),init:init.clone(),step:step.clone()}
+        for prop in ["Inv","Bad","First","Nonzero"] {
+            let either=init=="RepeatDomain" || init=="Alternative"
+            let want=if init=="Contradiction" {"12/empty-init/0"}
+                else if prop=="First" || (prop=="Nonzero" && either) {"12/violation/0"}
+                else if prop=="Bad" && step!="Hold" {"12/violation/1"}
+                else {"0/bounded/2"}
+            for file in [source.clone(),"typed.json"] {
+                let mode=if file=="typed.json" {"import"} else {"source"}
+                let label="$init-$step-$prop-$mode"
+                let got=c.checkedResult(file,label,false,prop)?
+                if got!=want {
+                    std.sys.Stdio.eprintln("SharedBindings $label expected $want got $got")
+                    return false
+                }
+                if !want.starts_with("12/violation/") {continue}
+                let trace=std.sys.Fs.read_text("$dir/$label/violation.itf.json")?
+                let states=std.json.Cursor.new(trace).field("states")?
+                let x=states.index(0)?.field("x")?.field("#bigint")?.as_str()?
+                if x!="1" && !(either && x=="0") {return false}
+                if prop=="First" && x!="1" || prop=="Nonzero" && x!="0" {return false}
+                if prop=="Bad" && states.index(1)?.field("x")?.field("#bigint")?.as_str()? !="2" {return false}
+                if !framesMatch(trace,if prop=="Bad" {1} else {0})? {return false}
+            }
+        }
+    }
+    true
 }
 
 // Read actual Apalache exports as an independent check on the wire format.

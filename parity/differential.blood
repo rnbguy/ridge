@@ -7,6 +7,8 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
     let cases:Vec<str>=[
+        "SharedBindings Inv pass","SharedBindings Bad bad",
+        "SharedFinite Inv pass","SharedFinite Bad bad",
         "RelationCardinality Inv pass","RelationCardinality Bad bad","RelationCardinality Nonempty bad","RelationCardinality Singleton bad",
         "OrderedCardinality Inv pass","OrderedCardinality Bad bad","OrderedCardinality Nonempty bad","OrderedCardinality Singleton bad",
         "RelationConcat Inv pass","RelationConcat Bad bad","RelationConcat Inv pass Finite","RelationConcat Bad bad Finite",
