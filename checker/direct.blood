@@ -172,7 +172,9 @@ fn direct(input:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
                 if t.vars[i]!=name {continue}
                 if sorts[i]=="Seq(Int)" {
                     if size>4096 {fail Unsupported {why:"Sequence bound too large"}}
-                    if size>width {width=size}
+                    // Relational frames can grow after Init. Query their actual
+                    // lengths before reading elements instead of fixing a width.
+                    if !sized && size>width {width=size}
                     generated.push(name.clone())
                     prefix.push(" (<= 0 (select v_${name}_0 0)) (<= (select v_${name}_0 0) $size)")
                 } else if sorts[i]!="Int" && sorts[i]!="Bool" {fail Unsupported {why:"Generator type"}}

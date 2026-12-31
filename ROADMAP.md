@@ -18,7 +18,11 @@ Ridge [shipped the fixes for R01–R13](README.md#releases-and-upgrades) from th
 - [x] **R12** Verify the web module inventory and display the search assumptions of each worker.
 - [x] **R13** Gate completed checks on structured claims, depth and witness integrity.
 
-See [the follow-up and reference comparisons](research/audit-followup.md). Keep the A01 self-loop and monitor pair as a control for reference disagreements. Next expand source and JSON round trips beyond the supported fragment, and extend model-based tests to larger structured relations.
+See [the follow-up and reference comparisons](research/audit-followup.md). Keep the A01 self-loop and monitor pair as a control for reference disagreements. The [round-trip gate](parity/roundtrip.blood) now checks the [original 94 inputs](evidence/semantics/roundtrip.tsv) against both native and relational results. It also checks seven typed exports from Apalache and four negative controls. Expand the corpus as new structured relations become supported.
+
+- [x] Upgrade the three native targets and the browser together. Pin the [sTLA+ release and its matching WASM deployment](distribution/stla.sh), and verify downloaded bytes before packaging.
+- [x] Publish only the three Ridge executables. Check GitHub's per-asset digests against the build.
+- [x] Keep quantifier bounds and trace decoding valid when a [generated sequence grows](corpus/RelationGrowth.tla).
 
 ## Broader work queue
 

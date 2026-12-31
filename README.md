@@ -14,6 +14,8 @@ Ridge is a symbolic TLA+ model checker written in Blood. Use the Apalache-style 
 
 [Ridge v0.1.0-alpha.4](https://github.com/rnbguy/ridge/releases/tag/v0.1.0-alpha.4) was the first release to fix [R01–R05](research/soundness/README.md) and [R06–R13](research/audit-followup.md). **Rerun checks you relied on from earlier builds.** Those builds could miss violations involving operator names or TLC overrides and report invalid sequence counterexamples.
 
+**Sequence checks in alpha.4 and earlier** can miss violations with `--relational` when a sequence grows past its initial `Gen` capacity. Rerun affected checks using a [build from main](SETUP.md). The [regression](corpus/RelationGrowth.tla) fails at depth 1.
+
 Download the executable for your platform from [GitHub Releases](https://github.com/rnbguy/ridge/releases). Compare the downloaded file’s SHA-256 digest with the one GitHub lists for that asset.
 
 | Platform | Download |

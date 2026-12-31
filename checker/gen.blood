@@ -46,6 +46,8 @@ fn Task.project(t:Task,k:u64,i:u64,d:u64,fuel:u64)->str fails {Unsupported} {
 fn Task.indexLimit(t:Task,k:u64)->Option<u64> {
     let n=t.nodes[k].clone()
     if n.op!="DOMAIN" || t.nodes[n.xs[0]].op!="Var" {return .None}
+    // An initial capacity only bounds later frames of a fixed input.
+    if !t.fixedInput(t.step,t.nodes[n.xs[0]].text) {return .None}
     let parts=Vec.new<u64>()
     initParts(t,t.init,mut parts)
     for i in parts {
@@ -68,4 +70,24 @@ fn Task.fixedInput(t:Task,k:u64,name:str)->bool {
     let n=t.nodes[k].clone()
     if n.op=="AND" {for y in n.xs {if t.fixedInput(y,name) {return true}}}
     n.op=="UNCHANGED" && t.nodes[n.xs[0]].op=="Var" && t.nodes[n.xs[0]].text==name
+}
+
+test "the generator limit only survives a transition that preserves its input" {
+    let p=Pool {}
+    let q=p.put("Var","q",[])
+    let one=p.num(1)
+    let dom=p.put("DOMAIN","",[q])
+    let gen=p.put("Gen","",[one])
+    let init=p.put("EQ","",[q,gen])
+    let after=p.put("PRIME","",[q])
+    let pair=p.put("TUPLE","",[one,one])
+    let grow=p.put("EQ","",[after,pair])
+    let keep=p.put("UNCHANGED","",[q])
+    let either=p.put("OR","",[keep,grow])
+    let t=Task {vars:["q"],nodes:p.cells,init,step:keep,prop:keep,bound:2,temporal:false}
+    assert t.indexLimit(dom)==.Some(1u64)
+    t.step=grow
+    assert t.indexLimit(dom).is_none()
+    t.step=either
+    assert t.indexLimit(dom).is_none()
 }
