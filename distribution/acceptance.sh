@@ -9,6 +9,8 @@ r=$3
 export JVM_ARGS="-Xmx1600m -XX:ActiveProcessorCount=2" JVM_GC_ARGS="-XX:+UseSerialGC"
 # Keep the raw application inputs separate from replay's TLC module path.
 bare="$ROOT/tools/reference/test/tla"
+"$p" apalache-ir "$ROOT" "$bin" "$r-apa-ir" >"$r-apa-ir.tsv"
+"$p" roundtrip "$ROOT" "$bin" "$r-roundtrip" >"$r-roundtrip.tsv"
 "$p" consumers "$ROOT" "$bin" "$r-consumers" >"$r-consumers.tsv"
 "$p" findings "$ROOT/research/audit-9ef270f" "$bin" "$r-audit" >"$r-audit.tsv"
 "$p" findings "$ROOT/research/soundness" "$bin" "$r-soundness" >"$r-soundness.tsv"

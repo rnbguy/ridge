@@ -119,6 +119,8 @@ pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad
         if args.len()==3 && args[0]=="gate" {return gate(args[1],args[2])?}
         if args.len()==4 && (args[0]=="matrix" || args[0]=="adaptive-matrix") {return matrix(args[1],args[2],args[3],args[0]=="adaptive-matrix")?}
         if args.len()==4 && args[0]=="regress" {return regress(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="apalache-ir" {return apalacheIR(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="roundtrip" {return roundtrip(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="explicit" {return explicitSuite(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="bench" {return benchmark(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="e2e" {return endToEnd(args[1],args[2],args[3])?}

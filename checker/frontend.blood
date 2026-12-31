@@ -107,6 +107,30 @@ fn Pool.unchanged(mut ir:Pool,value:u64)->u64 {
     ir.put("AND","",move predicates)
 }
 
+fn Pool.updates(mut ir:Pool,flat:Vec<u64>)->u64 fails {Problem} {
+    if flat.len()<3 || flat.len()%2==0 {fail Problem {why:"Malformed EXCEPT"}}
+    let current=flat[0]
+    // All RHS expressions (including @) refer to the original input.
+    for j in 0..(flat.len()/2) {
+        let pathNode=ir.cells[flat[2*j+1]].clone()
+        if pathNode.op!="TUPLE" {fail Problem {why:"Expected EXCEPT path tuple"}}
+        let keys=pathNode.xs.clone()
+        if keys.is_empty() {fail Problem {why:"Empty EXCEPT path"}}
+        let parents:Vec<u64>=[current]
+        for i in 1..keys.len() {
+            parents.push(ir.put("FUN_APP","",[parents[i-1],keys[i-1]]))
+        }
+        let result=flat[2*j+2]
+        for i in 0..keys.len() {
+            let pos=keys.len()-1-i
+            let path=ir.put("TUPLE","",[keys[pos]])
+            result=ir.put("EXCEPT","",[parents[pos],path,result])
+        }
+        current=result
+    }
+    return current
+}
+
 fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { Problem, NotFound } {
     if fuel==0 { fail Problem { why:"Cyclic or too deep" } }
     let tag=t.nodes[id].tag.clone()
@@ -325,25 +349,7 @@ fn Tree.lower(t:Tree,mut ir:Pool,id:u64,env:Map<u64,u64>,fuel:u64)->u64 fails { 
             else { flat.push(z) }
         }
         if op=="EXCEPT" {
-            if flat.len()<3 || flat.len()%2==0 {fail Problem {why:"Malformed EXCEPT"}}
-            let current=flat[0]
-            // All RHS expressions (including @) refer to the original input.
-            for j in 0..(flat.len()/2) {
-                let keys=ir.cells[flat[2*j+1]].xs.clone()
-                if keys.is_empty() {fail Problem {why:"Empty EXCEPT path"}}
-                let parents:Vec<u64>=[current]
-                for i in 1..keys.len() {
-                    parents.push(ir.put("FUN_APP","",[parents[i-1],keys[i-1]]))
-                }
-                let result=flat[2*j+2]
-                for i in 0..keys.len() {
-                    let pos=keys.len()-1-i
-                    let path=ir.put("TUPLE","",[keys[pos]])
-                    result=ir.put("EXCEPT","",[parents[pos],path,result])
-                }
-                current=result
-            }
-            return current
+            return ir.updates(flat)?
         }
         return ir.put(op,"",move flat)
     }

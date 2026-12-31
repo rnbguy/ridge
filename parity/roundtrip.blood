@@ -1,0 +1,96 @@
+namespace parity
+
+// A failed export, a lost decision or a different earliest violation must
+// never count as a match. Keep the two intentionally ill-typed controls.
+struct RoundTrip {dir:str,bin:str}
+fn RoundTrip.checkedResult(c:RoundTrip,file:str,label:str,relational:bool)->str needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let dir=c.dir.clone()
+    let prop=if label=="mutant" {"Bad"} else {"Inv"}
+    let args:Vec<str>=[c.bin.clone(),"check","--ridge-result","--no-deadlock","--length=2","--inv=$prop","--out-dir=$label"]
+    if relational {args.push("--relational")}
+    args.push(file.clone())
+    let ran=child(dir,args,label)?
+    let code=match ran.status {.Code {code}=>code,_=>return "signal"}
+    if code==124 || code==137 || code==139 {return "failure"}
+    let raw=std.sys.Fs.read_text("$dir/$label/result.json")?
+    let doc=std.json.Cursor.new(raw)
+    let verdict=doc.field("verdict")?.as_str()?
+    let depth=std.text.from_utf8_slice(doc.field("reached")?.raw()?)?
+    "$code/$verdict/$depth"
+}
+
+fn decided(row:str)->bool {row.starts_with("0/bounded/") || row.starts_with("12/violation/")}
+fn preserves(want:str,actual:str,back:str)->bool {
+    if actual=="signal" || actual=="failure" || back=="signal" || back=="failure" || want=="124" {return false}
+    if want=="120/ill-typed/null" {return actual==want && back=="-"}
+    actual==want && actual==back
+}
+
+fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let manifest=std.sys.Fs.read_text("$root/evidence/audit-9ef270f/roundtrip.tsv")?
+    let seen=Vec.new<str>()
+    let lost=0u64
+    std.sys.Stdio.write_out("module\texport\tsource\tjson\trelational\trelational-json\tmatch\n")?
+    for row in manifest.lines() {
+        if row=="" || row.starts_with("module\t") {continue}
+        let parts=row.split("\t")
+        if parts.len()!=9 || seen.contains(parts[0]) {return 2}
+        let file=parts[0].clone()
+        let dir="$base/$file"
+        seen.push(file.clone())
+        std.sys.Fs.make_dir_all(dir)?
+        let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json","$root/$file"],"export")?
+        let status=match emitted.status {.Code {code}=>code,_=>return 1}
+        let c=RoundTrip {dir:dir.clone(),bin:bin.clone()}
+        let source=c.checkedResult("$root/$file","native",false)?
+        let json=if status==0 {c.checkedResult("typed.json","import",false)?} else {"-"}
+        let relational=c.checkedResult("$root/$file","relational",true)?
+        let restored=if status==0 {c.checkedResult("typed.json","rel-import",true)?} else {"-"}
+        // Compare any historical timeout to the independent native decision.
+        let want=if parts[5]=="124" && decided(parts[1]) {parts[1].clone()} else {parts[5].clone()}
+        let pass="$status"==parts[7] && preserves(parts[1],source,json) && preserves(want,relational,restored)
+        if !pass {lost+=1}
+        std.sys.Stdio.write_out("$file\t$status\t$source\t$json\t$relational\t$restored\t$pass\n")?
+    }
+    std.sys.Stdio.eprintln("$lost round-trip failures across ${seen.len()} models")
+    if lost==0 && seen.len()==94 {0} else {1}
+}
+
+// Read actual Apalache exports as an independent check on the wire format.
+// A self-round-trip alone would hide two matching serialization defects.
+fn apalacheIR(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let errors=0u64
+    std.sys.Stdio.write_out("module\tInv\tBad\tmatch\n")?
+    for entry in ["GuardedFold 0","ArrayRows 0","ProgressBox -","RecArgs 2","RecNat -","SquareWide 0","PackageOption -"] {
+        let parts=entry.split(" ")
+        let name=parts[0].clone()
+        let dir="$base/$name"
+        std.sys.Fs.make_dir_all(dir)?
+        for dep in ["Apalache","Option","Variants"] {
+            std.sys.write_text("$dir/$dep.tla",std.sys.Fs.read_text("$root/modules/$dep.tla")?)?
+        }
+        std.sys.write_text("$dir/$name.tla",std.sys.Fs.read_text("$root/corpus/$name.tla")?)?
+        let emitted=child(dir,["$root/tools/apalache/bin/apalache-mc","typecheck","--output=apa.json","$name.tla"],"export")?
+        if emitted.status!=(.Code {code:0}) {return 1}
+        let c=RoundTrip {dir:dir.clone(),bin:bin.clone()}
+        let good=c.checkedResult("apa.json","import",false)?
+        let mutant=if parts[1]=="-" {"-"} else {c.checkedResult("apa.json","mutant",false)?}
+        let pass=good=="0/bounded/2" && (parts[1]=="-" || mutant=="12/violation/${parts[1]}")
+        if !pass {errors+=1}
+        std.sys.Stdio.write_out("$name\t$good\t$mutant\t$pass\n")?
+    }
+    if errors==0 {0} else {1}
+}
+
+test "round-trip evidence distinguishes failure, drift and a lost decision" {
+    let good="0/bounded/2"
+    assert preserves(good,good,good)
+    assert !preserves(good,"124","124")
+    assert !preserves("120/ill-typed/null",good,good)
+    assert !preserves(good,"failure","failure")
+    assert !preserves(good,"1/unsupported/null","1/unsupported/null")
+    assert !preserves(good,good,"1/unsupported/null")
+    assert !preserves("12/violation/1","12/violation/1","12/violation/2")
+}

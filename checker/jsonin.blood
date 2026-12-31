@@ -3,6 +3,7 @@ namespace ridge
 // Import the reachable first-order fragment of ADR-005. Decode selected
 // definitions and assumptions into the same DAG used by the SANY frontend.
 struct Imported {
+    active:Map<str,str>=Map.new<str,str>(),
     captures:Map<str,Map<str,u64>>=Map.new<str,Map<str,u64>>(),
     pool:Pool=Pool {}, defs:Map<str,str>=Map.new<str,str>(),
     globals:Map<str,u64>=Map.new<str,u64>(),
@@ -15,6 +16,20 @@ priv fn identifier(name:str)->bool {
         if !(c==95 || (c>=65 && c<=90) || (c>=97 && c<=122) || (i>0 && c>=48 && c<=57)) {return false}
     }
     true
+}
+// Never pass arbitrary JSON text to an SMT integer term. Preserve decimal
+// literals larger than i64 exactly, just like SANY NumeralNode.
+fn irInteger(s:str)->str fails {Problem} {
+    let sign=if s.starts_with("-") {1u64} else {0u64}
+    if s.len()==sign {fail Problem {why:"Missing IR integer digits"}}
+    for i in sign..s.len() {
+        let c=s.byte(i)
+        if c<48 || c>57 {fail Problem {why:"Invalid IR integer digits"}}
+    }
+    let first=sign
+    while first+1<s.len() && s.byte(first)==48 {first+=1}
+    let digits=s[first..s.len()]
+    if sign==1 && digits!="0" {"-$digits"} else {digits.clone()}
 }
 priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
     if depth==0 || m.fuel==0 {fail Problem {why:"Input error: recursive or oversized IR"}}
@@ -39,8 +54,13 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
             // A local operator passed to a higher-order caller retains them.
             let key="local:${m.fuel}:$name"
             m.defs.insert(key.clone(),std.text.from_utf8_slice(decl.raw()?)?.clone())
-            m.captures.insert(key.clone(),m.symbols.clone())
-            m.symbols.insert(name.clone(),m.pool.put("IRRef",key,[]))
+            let scope=m.symbols.clone()
+            let reference=m.pool.put("IRRef",key,[])
+            if decl.get_field("isRecursive")? is .Some(flag) {
+                if flag.as_bool()? {scope.insert(name.clone(),reference)}
+            }
+            m.captures.insert(key.clone(),scope)
+            m.symbols.insert(name.clone(),reference)
             seen.push(name.clone())
         }
         let value=m.expression(node.field("body")?,depth-1)?
@@ -58,8 +78,8 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         if tag=="TlaBool" {return m.pool.put(if raw.as_bool()? {"TRUE"} else {"FALSE"},"",[])}
         if tag=="TlaInt" {
             if raw.kind()? == .Number {return m.pool.num(raw.as_i64()?)}
-            let i=std.num.parse_i64(raw.field("bigInt")?.as_str()?) ?? fail Problem {why:"IR literal exceeds machine range"}
-            return m.pool.num(i)
+            let digits=irInteger(raw.field("bigInt")?.as_str()?)?
+            return m.pool.put("Int",digits,[])
         }
     }
     if kind!="OperEx" {fail Problem {why:"Unsupported IR expression $kind"}}
@@ -72,7 +92,11 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         while args.next_elem()? is .Some(arg) {actual.push(m.expression(arg,depth-1)?)}
         return m.call(target.field("name")?.as_str()?,actual,depth-1)?
     }
-    let bodyFirst=op=="FUN_CTOR" || op=="SET_MAP"
+    if op=="FUN_REC_REF" {
+        if !args.next_elem()?.is_none() {fail Problem {why:"Invalid recursive function reference"}}
+        return m.symbols.lookup("#self") ?? fail Problem {why:"Unbound recursive function reference"}
+    }
+    let bodyFirst=op=="FUN_CTOR" || op=="SET_MAP" || op=="FUN_REC_CTOR"
     if bodyFirst {
         let bodyArg=args.next_elem()? ?? fail Problem {why:"Input error: missing constructor body"}
         let names=Vec.new<str>()
@@ -92,10 +116,14 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         if names.is_empty() {fail Problem {why:"Input error: missing constructor binder"}}
         let saved=m.symbols.clone()
         for i in 0..names.len() {m.symbols.insert(names[i].clone(),m.pool.put("Bound",labels[i],[]))}
+        let selfLabel="self${m.fuel}"
+        if op=="FUN_REC_CTOR" {m.symbols.insert("#self",m.pool.put("Bound",selfLabel,[]))}
         let body=m.expression(bodyArg,depth-1)?
         m.symbols=move saved
         let dom=if domains.len()==1 {domains[0]} else {m.pool.put("Product","",move domains)}
-        return m.pool.put(op,std.text.join(labels,":"),[dom,body])
+        let ctor=m.pool.put(if op=="SET_MAP" {op} else {"FUN_CTOR"},std.text.join(labels,":"),[dom,body])
+        if op=="FUN_REC_CTOR" {return m.pool.put("RecursiveFun",selfLabel,[ctor])}
+        return ctor
     }
     if op=="EXISTS3" || op=="FORALL3" || op=="SET_FILTER" || op=="CHOOSE3" {
         let a=args.next_elem()? ?? fail Problem {why:"Input error: missing binder argument"}
@@ -112,6 +140,7 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         m.symbols.insert(name.clone(),m.pool.put("Bound",label,[]))
         let body=m.expression(c,depth-1)?
         m.symbols=move saved
+        if op=="SET_FILTER" && m.pool.cells[dom].op=="Universe" {dom=m.pool.finiteDomain(dom,body,label)}
         return m.pool.put(if op=="CHOOSE3" {"Choose"} else {op},label,[dom,body])
     }
     let xs=Vec.new<u64>()
@@ -119,10 +148,20 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
         let .Some(a)=args.next_elem()? else {break}
         xs.push(m.expression(a,depth-1)?)
     }
-    let symbol=match op {"IF_THEN_ELSE"=>"IF","DIV"=>"Divide","POW"=>"Power","UNARY_MINUS"=>"Negate","SET_UNARY_UNION"=>"SET_FLATTEN","SET_TIMES"=>"Product","Sequences!Len"=>"Len","Sequences!Head"=>"Head","Sequences!Tail"=>"Tail","Sequences!Append"=>"Append","Sequences!SubSeq"=>"SubSeq","FiniteSets!Cardinality"=>"Cardinality",_=>op.clone()}
+    let symbol=match op {"IF_THEN_ELSE"=>"IF","DIV"=>"Divide","POW"=>"Power","UNARY_MINUS"=>"Negate","SET_UNARY_UNION"=>"SET_FLATTEN","SET_TIMES"=>"Product","Sequences!Len"=>"Len","Sequences!Head"=>"Head","Sequences!Tail"=>"Tail","Sequences!Append"=>"Append","Sequences!SubSeq"=>"SubSeq","FiniteSets!Cardinality"=>"Cardinality",
+        "Sequences!Concat"=>"Concat","Sequences!Seq"=>"Seq","Sequences!SelectSeq"=>"SelectSeq",
+        "Variants!Variant"=>"Variant","Variants!VariantTag"=>"VariantTag","Variants!VariantFilter"=>"VariantFilter",
+        "Variants!VariantGetUnsafe"=>"VariantGetUnsafe","Variants!VariantGetOrElse"=>"VariantGetOrElse",
+        "Apalache!Gen"=>"Gen","FiniteSets!IsFiniteSet"=>"IsFiniteSet","Apalache!ApaFoldSet"=>"ApaFoldSet",
+        "Apalache!ApaFoldSeqLeft"=>"ApaFoldSeqLeft","Apalache!MkSeq"=>"MkSeq","Apalache!FunAsSeq"=>"FunAsSeq",
+        _=>op.clone()}
+    if symbol=="EXCEPT" {return m.pool.updates(xs)?}
     let arity=match symbol {
         "AND"|"OR"|"SET_ENUM"|"TUPLE"=>xs.len(),
-        "IF"|"SubSeq"=>3u64,
+        "IF"|"SubSeq"|"VariantGetOrElse"|"ApaFoldSet"|"ApaFoldSeqLeft"|"FunAsSeq"=>3u64,
+        "MapThenFoldSet"=>5u64,
+        "VariantTag"|"IsFiniteSet"|"Seq"|"Gen"=>1u64,
+        "Variant"|"VariantFilter"|"VariantGetUnsafe"|"STUTTER"|"NO_STUTTER"|"Concat"|"SelectSeq"|"MkSeq"=>2u64,
         "Len"|"Head"|"Tail"|"Cardinality"|"SET_FLATTEN"|"ENABLED"=>1u64,
         "Append"|"FUN_SET"=>2u64,
         "RECORD"|"RECORD_SET"=>{
@@ -142,6 +181,17 @@ priv fn Imported.expression(mut m:Imported,node:std.json.Cursor,depth:u64)->u64 
     }
     if arity!=xs.len() {fail Problem {why:"Input error: IR operator arity"}}
     if symbol=="UNCHANGED" {return m.pool.unchanged(xs[0])}
+    if symbol=="Variant" || symbol=="VariantFilter" || symbol=="VariantGetUnsafe" || symbol=="VariantGetOrElse" {
+        if m.pool.cells[xs[0]].op!="Str" {fail Problem {why:"Expected literal variant tag"}}
+    }
+    if symbol=="MapThenFoldSet" {
+        xs[0]=m.closure(xs[0],2,depth-1)?
+        xs[2]=m.closure(xs[2],1,depth-1)?
+        xs[3]=m.closure(xs[3],1,depth-1)?
+        return m.pool.mapFold(xs)?
+    }
+    if symbol=="ApaFoldSet" || symbol=="ApaFoldSeqLeft" {xs[0]=m.closure(xs[0],2,depth-1)?}
+    if symbol=="SelectSeq" || symbol=="MkSeq" {xs[1]=m.closure(xs[1],1,depth-1)?}
     m.pool.put(symbol,"",move xs)
 }
 priv fn Imported.definition(mut m:Imported,name:str,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
@@ -154,6 +204,26 @@ priv fn Imported.call(mut m:Imported,name:str,actual:Vec<u64>,depth:u64)->u64 fa
         if ref.op!="IRRef" {fail Problem {why:"Input error: expected an operator"}}
         key=ref.text.clone()
     }
+    m.invoke(key,actual,depth)?
+}
+
+// The reference already resolved the declaration at the caller. Reusing its
+// key avoids capturing an unrelated same-named formal in the callee.
+priv fn Imported.closure(mut m:Imported,id:u64,arity:u64,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
+    let reference=m.pool.cells[id].clone()
+    if reference.op!="IRRef" {fail Problem {why:"Expected an IR operator argument"}}
+    let actual=Vec.new<u64>()
+    let labels=Vec.new<str>()
+    for j in 0..arity {
+        let label="formal${m.fuel}_$j"
+        actual.push(m.pool.put("Bound",label,[]))
+        labels.push(label.clone())
+    }
+    let body=m.invoke(reference.text,actual,depth)?
+    m.pool.put("Closure",std.text.join(labels,":"),[body])
+}
+
+priv fn Imported.invoke(mut m:Imported,key:str,actual:Vec<u64>,depth:u64)->u64 fails {Problem,std.json.Bad,std.Malformed,NotFound} {
     let source=m.defs.get(key)?
     let node=std.json.Cursor.new(source)
     let params=node.field("formalParams")?
@@ -162,7 +232,7 @@ priv fn Imported.call(mut m:Imported,name:str,actual:Vec<u64>,depth:u64)->u64 fa
     m.symbols=m.captures.lookup(key) ?? m.globals.clone()
     let seen=Vec.new<str>()
     while params.next_elem()? is .Some(param) {
-        let key=param.field("name")?.as_str()?
+        let formal=param.field("name")?.as_str()?
         let arity=param.field("arity")?.as_i64()?
         if arity<0 || seen.len()>=actual.len() {fail Problem {why:"IR operator arity mismatch"}}
         let value=m.pool.cells[actual[seen.len()]].clone()
@@ -174,14 +244,66 @@ priv fn Imported.call(mut m:Imported,name:str,actual:Vec<u64>,depth:u64)->u64 fa
             while !formals.next_elem()?.is_none() {count+=1}
             if count!=arity {fail Problem {why:"IR higher-order arity mismatch"}}
         } else if value.op=="IRRef" {fail Problem {why:"IR expected a value argument"}}
-        if seen.len()>=actual.len() || seen.contains(key) || !identifier(key) {fail Problem {why:"Invalid IR formal parameters"}}
-        m.symbols.insert(key.clone(),actual[seen.len()])
-        seen.push(key.clone())
+        if seen.len()>=actual.len() || seen.contains(formal) || !identifier(formal) {fail Problem {why:"Invalid IR formal parameters"}}
+        m.symbols.insert(formal.clone(),actual[seen.len()])
+        seen.push(formal.clone())
     }
     if seen.len()!=actual.len() {fail Problem {why:"IR operator arity mismatch"}}
+    if m.active.lookup(key) is .Some(target) {
+        if target=="" {fail Problem {why:"Undeclared IR recursion"}}
+        m.symbols=move saved
+        return m.pool.put("SelfCall",target,actual.clone())
+    }
+    let recursive=if node.get_field("isRecursive")? is .Some(flag) {flag.as_bool()?} else {false}
+    let outer=m.active.clone()
+    let identity="op${m.fuel}"
+    m.active.insert(key.clone(),if recursive {identity.clone()} else {""})
+    let labels:Vec<str>=[identity.clone()]
+    if recursive {
+        if actual.is_empty() {fail Problem {why:"Recursive IR operators require arguments"}}
+        for i in 0..seen.len() {
+            if m.pool.cells[actual[i]].op=="IRRef" {fail Problem {why:"Higher-order IR recursion"}}
+            let label="arg${m.fuel}_$i"
+            labels.push(label.clone())
+            m.symbols.insert(seen[i].clone(),m.pool.put("Bound",label,[]))
+        }
+    }
     let id=m.expression(node.field("body")?,depth)?
     m.symbols=move saved
-    id
+    m.active=move outer
+    if !recursive {return id}
+    if !hasSelf(m.pool,id,identity,180) {
+        // A mutually recursive callee can refer back to an outer frame
+        // without using its own frame. Inline that edge with actuals.
+        let bindings=Map.new<str,u64>()
+        for i in 0..actual.len() {bindings.insert(labels[i+1].clone(),actual[i])}
+        return m.pool.substitute(id,bindings,180)?
+    }
+    let call=actual.clone()
+    call.push(id)
+    m.pool.put("RecOp",std.text.join(labels,":"),move call)
+}
+// Temporary references to operator values must not change encoding selection.
+// Pool insertion is topological, so a reverse pass finds all live cells.
+fn importedTask(p:Pool,vars:Vec<str>,init:u64,step:u64,prop:u64,o:Options)->Task fails {Problem,NotFound} {
+    let live=Map.new<u64,u64>()
+    for id in [init,step,prop] {live.insert(id,0)}
+    let count=p.cells.len()
+    for i in 0..count {
+        let id=count-1-i
+        if !live.contains(id) {continue}
+        for child in p.cells[id].xs {live.insert(child,0)}
+    }
+    let nodes=Vec.new<Cell>()
+    for i in 0..count {
+        if !live.contains(i) {continue}
+        let n=p.cells[i].clone()
+        if n.op=="IRRef" {fail Problem {why:"Unapplied IR operator"}}
+        for j in 0..n.xs.len() {n.xs[j]=live.get(n.xs[j])?}
+        live.insert(i,nodes.len())
+        nodes.push(n)
+    }
+    Task {vars:vars.clone(),nodes,init:live.get(init)?,step:live.get(step)?,prop:live.get(prop)?,bound:o.bound,temporal:o.temporal}
 }
 fn importIR(source:str,o:Options)->(Task,str) fails {Problem,std.json.Bad,std.Malformed,NotFound} {
     let doc=std.json.Cursor.new(source)
@@ -222,10 +344,34 @@ fn importIR(source:str,o:Options)->(Task,str) fails {Problem,std.json.Bad,std.Ma
     let prop=if o.prop=="" {m.pool.put("TRUE","",[])} else {m.definition(o.prop,180)?}
     let init=m.pool.put("AND","",move conjuncts)
     let step=m.pool.put("AND","",move stable)
-    let task=Task {vars,nodes:m.pool.cells,init,step,prop,bound:o.bound,temporal:o.temporal}
+    let task=importedTask(m.pool,vars,init,step,prop,o)?
     let env=Map.new<str,u64>()
-    for k in [init,step,prop] {let ty=types.infer(task,k,env)?;types.unify(ty,1)?}
+    for k in [task.init,task.step,task.prop] {let ty=types.infer(task,k,env)?;types.unify(ty,1)?}
     let fields=Vec.new<str>()
     for v in task.vars {fields.push("\"$v\":${std.json.encode(types.render(types.named.get(v)?))}")}
     (task,"{${std.text.join(fields,",")}}")
+}
+
+test "IR integers are canonical signed decimals, never arbitrary SMT text" {
+    assert irInteger("-000")?=="0"
+    assert irInteger("-00123")?=="-123"
+    assert irInteger("16000000000000000000")?=="16000000000000000000"
+    for digits in ["","-","+1","1.2","1 0","1)","1e10","0\n"] {
+        let rejected=try {let _=irInteger(digits)?;false} catch {Problem {..}=>true}
+        assert rejected
+    }
+}
+
+test "malformed update paths and free recursive references fail before encoding" {
+    let m=Imported {}
+    let x=m.pool.num(1)
+    let pair=m.pool.put("PLUS","",[x,x])
+    let empty=m.pool.put("TUPLE","",[])
+    for path in [x,pair,empty] {
+        let rejected=try {let _=m.pool.updates([x,path,x])?;false} catch {Problem {..}=>true}
+        assert rejected
+    }
+    let raw=irOp("FUN_REC_REF",[])
+    let rejected=try {let _=m.expression(std.json.Cursor.new(raw),10)?;false} catch {Problem {..}=>true,_=>?}
+    assert rejected
 }
