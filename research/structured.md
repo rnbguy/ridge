@@ -1,13 +1,13 @@
 # Structured checking and interchange
 
-The [current four-engine matrix](../evidence/semantics/collections.tsv) has 115 checks per tool. The [earlier run](../evidence/semantics/structured.tsv) used a smaller corpus. A match means agreement with the stated expectation for that case. An unresolved run produced no comparable answer. This suite deliberately includes relational constraints and infinite domains outside some engines' input languages. Counts describe the suite and do not estimate general tool accuracy.
+The [current four-engine matrix](../evidence/semantics/collections.tsv) has 169 checks per tool. The [earlier run](../evidence/semantics/structured.tsv) used a smaller corpus. A match means agreement with the stated expectation for that case. An unresolved run produced no comparable answer. This suite deliberately includes relational constraints and infinite domains outside some engines' input languages. Counts describe the suite and do not estimate general tool accuracy.
 
 | Engine | Matched | Disagreed | Unresolved |
 |---|---:|---:|---:|
-| Ridge | 115 | 0 | 0 |
-| Apalache 0.63.0 | 40 | 2 | 73 |
-| TLC 1.8.0 | 60 | 0 | 55 |
-| sTLA+ 1.37.0 | 60 | 0 | 55 |
+| Ridge | 169 | 0 | 0 |
+| Apalache 0.63.0 | 56 | 2 | 111 |
+| TLC 1.8.0 | 88 | 0 | 81 |
+| sTLA+ 1.37.0 | 88 | 0 | 81 |
 
 [SharedBindings](../corpus/SharedBindings.tla) constrains x twice in both Init and Next. Each conjunction selects a value once. A second constraint compares values, even if they occupy different cells. Only a selected recursive argument needs to be in its domain. The [finite control](../corpus/SharedFinite.tla) restricts the choices to 0..2. The two equations force the same initial value 1 and successor 2 in either model. All four tools produce that trace for Bad on the finite control. Apalache rejects the recursive operator in the unbounded model, and the explicit checkers cannot enumerate Nat.
 
@@ -21,9 +21,27 @@ The new cases include sequence growth beyond a generator bound, concatenation an
 
 Run the Blood parity binary with `semantic "$ROOT" "$RIDGE_BIN" "$fresh_directory"` for the local gate or use differential for the four-engine matrix. Each directory must be new. The CLI contracts also exercise successful and rejected typechecks, JSON round trips, postconditions, settings, trace expressions and VMT.
 
+## Coupled and nested controls
+
+The 54 additions contribute 54 expected decisions for Ridge, 16 comparable answers from Apalache and 28 from each explicit engine. Every comparable answer agrees. Count the remaining results as unresolved. In particular, Apalache rejects the enabledness checks on the ordered collection models. It also requires a constant range for the state predicate on OrderedRows.
+
+[CoupledSteps](../corpus/CoupledSteps.tla), [UnaryStride](../corpus/UnaryStride.tla) and [ParamSteps](../corpus/ParamSteps.tla) each have an unbounded initial predicate and a finite restriction. TLC and sTLA+ check the recursive equations directly on the finite inputs. Apalache rejects the recursive operators. [OrderedCoupled](../corpus/OrderedCoupled.tla) instead exposes the update for squares and cubes as a transition. It starts with two signed offsets and checks an invariant plus a failing bound at depth two. All three reference tools can check that formulation.
+
+Each nested relation has an explicit generator for comparison. The first property in each pair checks the shape and enabledness. Safe isolates the state predicate so tools that reject ENABLED can still check it. Bad and Other test different successor choices.
+
+| Relational specification | Explicit control | Property of the successor |
+|---|---|---|
+| [RelationNested](../corpus/RelationNested.tla) | [OrderedNested](../corpus/OrderedNested.tla) | Two distinct singleton sets, including an impossible enabledness query |
+| [RelationLayers](../corpus/RelationLayers.tla) | [OrderedLayers](../corpus/OrderedLayers.tla) | Function returning sequences of optional singleton sets |
+| [RelationRows](../corpus/RelationRows.tla) | [OrderedRows](../corpus/OrderedRows.tla) | Sequence of maps with domains determined by each row index |
+| [RelationWide](../corpus/RelationWide.tla) | [OrderedWide](../corpus/OrderedWide.tla) | Empty or singleton function domain chosen from 14 keys |
+| [RelationBuckets](../corpus/RelationBuckets.tla) | [OrderedBuckets](../corpus/OrderedBuckets.tla) | A set of records containing sequences of sets |
+
+The [Blood replay gate](../parity/structured.blood) runs 23 checks per SMT encoding, including 14 deliberately false properties. Across three encodings that yields 42 traces and 84 independent replay checks. It checks the structured verdict and exact depth, counts ITF states and generates a replay module from each witness. TLC and sTLA+ must each reach the final failing predicate on the supplied path. Relational runs also check exact deadlock. See the [replay results](../evidence/semantics/structured-replay.tsv). Reproduce with `runs/parity structured-replay "$ROOT" "$ROOT/runs/ridge" "$fresh_directory"` after installing the oracles.
+
 ## Successors
 
-Use --relational for predicates whose primed reads precede assignments. The scalar backend handles integers and Booleans. The arena discovers necessary generators in conjunctions in dependency order. Each remaining predicate restricts the same chosen successor. Positive conjunctions distribute over action disjunctions and finite existential generators, with at most 4,096 alternatives per expansion. Each conjunct retains the scope of its witness. Disjuncts have separate alternatives and share the final state selectors. A private quantified successor handles enabledness. Open products have independent Int and Bool leaves. Collections need complete generators. Unsupported shapes must remain inconclusive.
+Use --relational for predicates whose primed reads precede assignments. The scalar backend handles integers and Booleans. The arena discovers necessary generators in conjunctions in dependency order. Each remaining predicate restricts the same chosen successor. Positive conjunctions distribute over action disjunctions and finite existential generators, with at most 4,096 alternatives per expansion. Each conjunct retains the scope of its witness. Disjuncts have separate alternatives and share the final state selectors. A private quantified successor handles enabledness. Open products have independent Int and Bool leaves. [Nested planning](sized.md#nested-collections) propagates necessary bounds through full-domain quantifiers, fields and tuple positions. Collections need complete generators. Unsupported shapes must remain inconclusive.
 
 RelationProduct first reads the new function, set and sequence. Its only nonstuttering target has q = <<1>>, s = {1} and f[0] = 1. OrderedProduct expresses the same relation in assignment order. All four tools agree on that control. Only Ridge completes the unordered pair. RelationOpen permits every strictly increasing integer with a true flag, plus stuttering. A first step to 101 refutes the proposed upper bound of 100.
 
@@ -37,7 +55,7 @@ KeepGood and KeepBad check the argument that disappears when a polymorphic impor
 
 ## Recursion and quantified functions
 
-Native checking retries an unresolved recursion obligation from a clean context with budgets 24, 48 and 96. A reachable cutoff stays inconclusive. The web and probe paths retain the initial budget. DeepSymbol exercises both recursive functions and operators to 35. TLC and sTLA+ confirm both answers on the finite domain. Wide leaves the input unbounded. [Arithmetic summaries](unbounded.md) now cover the affine predecessor fragment.
+Native checking retries an unresolved recursion obligation from a clean context with budgets 24, 48 and 96. A reachable cutoff stays inconclusive. The web and probe paths retain the initial budget. DeepSymbol exercises both recursive functions and operators to 35. TLC and sTLA+ confirm both answers on the finite domain. Wide leaves the input unbounded. [Arithmetic summaries](sized.md#coupled-updates) also cover polynomial sums, fixed and parameterized strides and selected coupled affine transfers.
 
 IndexLogic defines f[i] = i+1 on Int. The strict inequality follows from adding one and j = i-1 proves the nested existential. The negative control fails at i = -1. Apalache 0.63.0 reports a violation even for Inv and exports an empty map at state zero. That map cannot satisfy Init. This identifies a disagreement and a non-replayable witness. It does not isolate a cause in the encoder or decoder. Neither explicit engine enumerates Int.
 

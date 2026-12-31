@@ -57,7 +57,11 @@ fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,st
     std.sys.Stdio.eprintln("$lost round-trip failures across ${seen.len()} models")
     if lost!=0 || seen.len()!=94 {return 1}
     // Additional controls are outside the frozen 94-input manifest.
-    for entry in ["TailSums 0","StrideSums 0","RelationConcat 0","RelationCardinality 1","OrderedCardinality 1"] {
+    for entry in ["TailSums 0","StrideSums 0","RelationConcat 0","RelationCardinality 1","OrderedCardinality 1",
+                  "CoupledSteps 0","OrderedCoupled 2","UnaryStride 0","ParamSteps 0",
+                  "RelationNested 1","OrderedNested 1","RelationLayers 1","OrderedLayers 1",
+                  "RelationRows 1","OrderedRows 1","RelationWide 1","OrderedWide 1",
+                  "RelationBuckets 1","OrderedBuckets 1"] {
         let parts=entry.split(" ")
         let name=parts[0].clone()
         let dir="$base/extra/$name"
@@ -66,7 +70,7 @@ fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,st
         let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json",file.clone()],"export")?
         if emitted.status!=(.Code {code:0}) {return 1}
         let c=RoundTrip {dir:dir.clone(),bin:bin.clone()}
-        if name=="StrideSums" {
+        if name=="StrideSums" || name=="CoupledSteps" || name=="UnaryStride" || name=="ParamSteps" {
             let before=c.checkedResult(file,"source-Outside",false,"Outside")?
             let after=c.checkedResult("typed.json","import-Outside",false,"Outside")?
             if !preserves("1/inconclusive/null",before,after) {return 1}
@@ -80,6 +84,20 @@ fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,st
                 std.sys.Stdio.eprintln("$name $prop expected $want got $before and $after")
                 return 1
             }
+        }
+    }
+    let dir="$base/extra/RelationScope"
+    std.sys.Fs.make_dir_all(dir)?
+    let file="$root/corpus/RelationScope.tla"
+    let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json",file.clone()],"export")?
+    if emitted.status!=(.Code {code:0}) {return 1}
+    for action in ["Conditional","Partial","Alternative","Lower"] {
+        let c=RoundTrip {dir:dir.clone(),bin:bin.clone(),step:action.clone()}
+        let before=c.checkedResult(file,"source-$action",true)?
+        let after=c.checkedResult("typed.json","import-$action",true)?
+        if !preserves("1/inconclusive/null",before,after) {
+            std.sys.Stdio.eprintln("Unsound nested bound in $action ($before and $after)")
+            return 1
         }
     }
     if !sharedBindings(root,bin,"$base/extra/SharedBindings")? {return 1}

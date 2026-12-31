@@ -107,3 +107,24 @@ test "ITF tagged containers may not silently discard extra fields" {
         assert rejected
     }
 }
+
+test "ITF set identity ignores nested set and map enumeration order" {
+    let p=Pool {}
+    let x=p.num(4)
+    let y=p.num(9)
+    let a=p.put("Set","",[x,y])
+    let b=p.put("Set","",[y,x])
+    let left=p.put("Map","",[x,a,y,b])
+    let right=p.put("Map","",[y,a,x,b])
+    let both=p.put("Set","",[left,right])
+    let one=p.put("Set","",[left])
+    let typ="Set((Int -> Set(Int)))"
+    assert p.typedITF(both,typ)==p.typedITF(one,typ)
+    assert p.itf(both)==p.itf(one)
+    let first=p.put("TUPLE","",[a,b])
+    let second=p.put("TUPLE","",[a,a])
+    assert p.typedITF(first,"Seq(Set(Int))")==p.typedITF(second,"Seq(Set(Int))")
+    let ordered=p.put("TUPLE","",[x,y])
+    let reversed=p.put("TUPLE","",[y,x])
+    assert p.typedITF(ordered,"Seq(Int)")!=p.typedITF(reversed,"Seq(Int)")
+}

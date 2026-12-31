@@ -162,6 +162,9 @@ fn Pool.itf(p:Pool,id:u64)->str {
             let value=p.itf(v.xs[2*j+1])
             items.push(if v.op=="Record" { "$k:$value" } else { "[$k,$value]" })
         }
+        // Use the same representation for extensionally equal children
+        // before deduplicating values in an enclosing set.
+        items.sort()
         let pairs=std.text.join(items,",")
         if v.op=="Record" { return "{$pairs}" }
         return "{\"#map\":[$pairs]}"
@@ -175,6 +178,7 @@ fn Pool.itf(p:Pool,id:u64)->str {
         }
         items.push(item)
     }
+    if v.op=="Set" {items.sort()}
     let content=std.text.join(items,",")
     if v.op=="Set" { return "{\"#set\":[$content]}" }
     if v.op=="Variant" { return "{\"tag\":${items[0]},\"value\":${items[1]}}" }
@@ -684,6 +688,7 @@ fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
                 let value=p.typedITF(v.xs[2*j+1],pair[1])
                 parts.push("[$key,$value]")
             }
+            parts.sort()
             return "{\"#map\":[${std.text.join(parts,",")}]}"
         }
     }
@@ -703,6 +708,7 @@ fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
             let item=p.typedITF(x,typ[4..typ.len()-1])
             if !parts.contains(item) {parts.push(item)}
         }
+        parts.sort()
         return "{\"#set\":[${std.text.join(parts,",")}]}"
     }
     if v.op=="Record" && typ.starts_with("{") && typ.ends_with("}") {
@@ -716,6 +722,7 @@ fn Pool.typedITF(p:Pool,id:u64,typ:str)->str {
             }
             parts.push("${p.itf(key)}:${p.typedITF(v.xs[2*i+1],ty)}")
         }
+        parts.sort()
         return "{${std.text.join(parts,",")}}"
     }
     p.itf(id)

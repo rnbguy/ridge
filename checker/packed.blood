@@ -34,14 +34,14 @@ fn Encoder.pack(mut m:Encoder,kind:str,items:Vec<Alt>)->u64 {
 fn Pool.items(p:Pool,k:u64)->Vec<Alt> {
     let node=p.cells[k].clone()
     let out=Vec.new<Alt>()
-    if node.op=="Family" || node.op=="Choice" {
+    if node.op=="Family" || node.op=="Choice" || node.op=="Graph" {
         for j in 0..node.xs.len()/2 {out.push(Alt {v:node.xs[2*j],g:p.cells[node.xs[2*j+1]].text.clone()})}
     } else {for v in node.xs {out.push(Alt {v})}}
     out
 }
 fn Pool.guarded(p:Pool,k:u64)->bool {
     let op=p.cells[k].op.clone()
-    if op=="Family" || op=="Choice" {return true}
+    if op=="Family" || op=="Choice" || op=="Graph" {return true}
     for x in p.cells[k].xs {if p.guarded(x) {return true}}
     false
 }
@@ -172,6 +172,13 @@ fn Encoder.same(mut m:Encoder,x:u64,y:u64)->str fails {Problem} {
         }
         return result
     }
+    if a.op=="Graph" || b.op=="Graph" {
+        let left=m.graphPairs(x)?
+        let right=m.graphPairs(y)?
+        let ab=m.subset(left,right)?
+        let ba=m.subset(right,left)?
+        return m.gate("and",ab,ba)
+    }
     if a.op=="Lambda" || b.op=="Lambda" {return m.sameLambda(x,y)?}
     if a.op=="Sym" || b.op=="Sym" {return m.pool.equalTerm(x,y)?}
     if (a.op=="Set" || a.op=="Family") && (b.op=="Set" || b.op=="Family") {
@@ -239,7 +246,7 @@ fn Encoder.collection(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fail
     if op=="Append" || op=="Head" || op=="Tail" || op=="Len" || op=="Concat" {return .None}
     if op=="DOMAIN" {
         let kind=m.pool.cells[args[0]].op.clone()
-        if kind=="Record" || kind=="Map" || kind=="TUPLE" {return .None}
+        if kind=="Record" || kind=="Map" || kind=="Graph" || kind=="TUPLE" {return .None}
     }
     if op=="RECORD_SET" {return .Some([Alt {v:m.recordProduct(args)?}])}
     let x=args[0]
@@ -304,6 +311,15 @@ fn Pool.realize(mut p:Pool,ctx:u64) needs {Z3} fails {Problem,std.Malformed} {
             if answer.ends_with(" true))") {p.cells[k].text="true"}
             else if answer.ends_with(" false))") {p.cells[k].text="false"}
             else {fail Problem {why:"Invalid guard model"}}
+        }
+        if kind=="Graph" {
+            let fields=Vec.new<u64>()
+            for edge in p.items(k) {
+                if edge.g!="true" {continue}
+                let pair=p.cells[edge.v].xs.clone()
+                fields.push(pair[0]);fields.push(pair[1])
+            }
+            p.cells[k]=Cell {op:"Map",xs:move fields}
         }
         if kind=="Family" || kind=="Choice" {
             let active=[a.v for a in p.items(k) if a.g=="true"]

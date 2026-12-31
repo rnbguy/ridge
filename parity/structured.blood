@@ -1,0 +1,63 @@
+namespace parity
+
+// Each violation must occur at the first expected depth, and the actual
+// decoded states must form an execution with the advertised final failure.
+fn structuredReplay(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.json.Bad} {
+    if !base.starts_with("/") || std.sys.Fs.exists(base)? {return 2}
+    let errors=0u64
+    std.sys.Stdio.write_out("module\tproperty\tdepth\tencoding\tengine\tresult\n")?
+    for entry in ["CoupledSteps 0","UnaryStride 0","ParamSteps 0","OrderedCoupled 2",
+                  "RelationNested 1","RelationLayers 1","RelationRows 1","RelationWide 1","RelationBuckets 1"] {
+        let parts=entry.split(" ")
+        let model=parts[0].clone()
+        let depth=std.num.parse_u64(parts[1]) ?? return 1
+        let rel=model.starts_with("Relation")
+        let props:Vec<str>=["Inv","Bad"]
+        if rel {props.push("Other")}
+        for mode in ["oopsla19","arrays","funArrays"] {
+            for prop in props {
+                let dir="$base/$model-$mode-$prop"
+                std.sys.Fs.make_dir_all(dir)?
+                let file="$model.tla"
+                std.sys.write_text("$dir/$file",std.sys.Fs.read_text("$root/corpus/$file")?)?
+                let args:Vec<str>=[bin.clone(),"check","--ridge-result","--out-dir=out","--length=2","--inv=$prop","--smt-encoding=$mode"]
+                if rel {args.push("--relational");args.push("--exact-deadlock")}
+                else {args.push("--no-deadlock")}
+                args.push(file.clone())
+                let run=child(dir,args,"check")?
+                let pass=prop=="Inv"
+                let target=if pass {2u64} else {depth}
+                let code=if pass {0u8} else {12u8}
+                if run.status!=(.Code {code}) {
+                    std.sys.Stdio.eprintln("Unexpected decision in $model $mode $prop")
+                    errors+=1
+                    continue
+                }
+                let doc=std.json.Cursor.new(std.sys.Fs.read_text("$dir/out/result.json")?)
+                let verdict=if pass {"bounded"} else {"violation"}
+                if doc.field("verdict")?.as_str()?!=verdict || std.text.from_utf8_slice(doc.field("reached")?.raw()?)?!="$target" {
+                    std.sys.Stdio.eprintln("Wrong verdict or depth in $model $mode $prop")
+                    errors+=1
+                    continue
+                }
+                std.sys.Stdio.write_out("$model\t$prop\t$target\t$mode\tridge\t$verdict\n")?
+                if pass {continue}
+                let trace="out/violation.itf.json"
+                let states=std.json.Cursor.new(std.sys.Fs.read_text("$dir/$trace")?).field("states")?
+                let count=0u64
+                loop {
+                    let .Some(_)=states.next_elem()? else {break}
+                    count+=1
+                }
+                if count!=depth+1 {errors+=1;continue}
+                let generated=child(dir,[bin.clone(),"replay","--inv=$prop","--trace=$trace",file],"generate")?
+                let c=ReplayCase {dir,model:model.clone(),prop:prop.clone(),kind:mode.clone(),depth,standalone:true}
+                if generated.status!=(.Code {code:0}) || !validateTrace(root,c,generated.stdout)? {
+                    std.sys.Stdio.eprintln("Failed replay in $model $mode $prop")
+                    errors+=1
+                }
+            }
+        }
+    }
+    if errors==0 {0} else {1}
+}

@@ -3,7 +3,7 @@ namespace ridge
 struct Row { args:Vec<u64> = [], g:str="true" }
 struct Encoder {
     selectors:Map<str,str>=Map.new<str,str>(),
-    cutRecursion:bool=false,unroll:u64=24,
+    cutRecursion:bool=false,summarized:bool=false,unroll:u64=24,
     relational:bool=false,branchId:u64=0,
     readNext:bool=false,
     recordChoices:bool=false,products:bool=false,
@@ -13,7 +13,7 @@ struct Encoder {
     searching:bool=false,families:bool=false,level:u64=0,encoding:str="auto",
     caching:bool=false,cached:Map<str,Vec<Alt>>=Map.new<str,Vec<Alt>>(),dependencies:Map<u64,Vec<str>>=Map.new<u64,Vec<str>>(),
     certificate:bool=false,pinOnly:bool=false,packed:bool=false,probe:bool=false,symbolic:bool=false,symbols:Vec<str>=[],
-    path:str="true", invalid:str="false",
+    path:str="true", invalid:str="false",present:Vec<str>=[],
     witnessOnly:bool=false, typeInfo:str="",
     pool:Pool=Pool {}, defs:str="", count:u64=0,
     states:Vec<Map<str,Vec<Alt>>> = [],
@@ -411,7 +411,12 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
                     let saved=m.path.clone()
                     let present=m.gate("and",domain.g,a.g)
                     m.path=m.gate("and",saved,present)
+                    // In a private quantifier, the current member's guard
+                    // proves reads from its source graph are in domain.
+                    let scoped=m.level>0 && !m.caching
+                    if scoped {m.present.push(a.g.clone())}
                     let pred=truth(m.values(t,xs[1],d,local)?)?
+                    if scoped {let _=m.present.pop()?}
                     m.path=saved
                     let holds=if all {m.gate("or",neg(a.g),pred)} else {m.gate("and",a.g,pred)}
                     acc=m.gate(if all {"and"} else {"or"},acc,holds)
@@ -478,7 +483,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
             for i in 0..rows.len() {
                 let f=rows[i].args[0]
                 let kind=m.pool.cells[f].op.clone()
-                if kind=="Map" || kind=="Record" || kind=="TUPLE" || kind=="Seq" {
+                if kind=="Map" || kind=="Graph" || kind=="Record" || kind=="TUPLE" || kind=="Seq" {
                     if m.pool.cells[rows[i].args[1]].xs.len()!=1 {fail Problem {why:"Nested update path"}}
                     let keys=m.pool.apply("DOMAIN",[f])?
                     let key=m.pool.cells[rows[i].args[1]].xs[0]

@@ -7,6 +7,20 @@ fn differential(root:str,bin:str,base:str,local:bool)->u8 needs {std.sys.Process
     let errors=0u64
     std.sys.Stdio.write_out("module\tproperty\tengine\tcode\tobserved\texpected\n")?
     let cases:Vec<str>=[
+        "CoupledSteps Inv pass","CoupledSteps Bad bad","CoupledSteps Inv pass Finite","CoupledSteps Bad bad Finite",
+        "OrderedCoupled Inv pass","OrderedCoupled Bad bad",
+        "UnaryStride Inv pass","UnaryStride Bad bad","UnaryStride Inv pass Finite","UnaryStride Bad bad Finite",
+        "ParamSteps Inv pass","ParamSteps Bad bad","ParamSteps Inv pass Finite","ParamSteps Bad bad Finite",
+        "RelationNested Inv pass","RelationNested Safe pass","RelationNested Bad bad","RelationNested Other bad",
+        "OrderedNested Inv pass","OrderedNested Safe pass","OrderedNested Bad bad","OrderedNested Other bad",
+        "RelationLayers Inv pass","RelationLayers Safe pass","RelationLayers Bad bad","RelationLayers Other bad",
+        "OrderedLayers Inv pass","OrderedLayers Safe pass","OrderedLayers Bad bad","OrderedLayers Other bad",
+        "RelationRows Inv pass","RelationRows Safe pass","RelationRows Bad bad","RelationRows Other bad",
+        "OrderedRows Inv pass","OrderedRows Safe pass","OrderedRows Bad bad","OrderedRows Other bad",
+        "RelationWide Inv pass","RelationWide Safe pass","RelationWide Bad bad","RelationWide Other bad",
+        "OrderedWide Inv pass","OrderedWide Safe pass","OrderedWide Bad bad","OrderedWide Other bad",
+        "RelationBuckets Inv pass","RelationBuckets Safe pass","RelationBuckets Bad bad","RelationBuckets Other bad",
+        "OrderedBuckets Inv pass","OrderedBuckets Safe pass","OrderedBuckets Bad bad","OrderedBuckets Other bad",
         "SharedBindings Inv pass","SharedBindings Bad bad",
         "SharedFinite Inv pass","SharedFinite Bad bad",
         "RelationCardinality Inv pass","RelationCardinality Bad bad","RelationCardinality Nonempty bad","RelationCardinality Singleton bad",

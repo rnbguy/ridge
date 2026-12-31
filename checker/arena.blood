@@ -224,12 +224,20 @@ fn Pool.apply(mut p: Pool, op: str, a: Vec<u64>) -> u64 fails { Problem } {
     if op=="Len" || op=="Cardinality" { return p.num(xs.len().to_i64()) }
     if op=="DOMAIN" {
         let vs=Vec.new<u64>()
+        if base.op=="Graph" {
+            for j in 0..xs.len()/2 {
+                vs.push(p.cells[xs[2*j]].xs[0])
+                vs.push(xs[2*j+1])
+            }
+            return p.put("Family","",move vs)
+        }
         if base.op=="Seq" || base.op=="TUPLE" {
             for j in 0..xs.len() { vs.push(p.num(j.to_i64()+1)) }
         } else { for j in 0..(xs.len()/2) { vs.push(xs[2*j]) } }
         return p.set(move vs)
     }
     if op=="FUN_APP" || op=="EXCEPT" {
+        if base.op=="Graph" {fail Problem {why:"Inconclusive: guarded access requires a path condition"}}
         let key=y
         if op=="EXCEPT" {
             if p.cells[y].xs.len()!=1 { fail Problem { why: "Nested update path" } }

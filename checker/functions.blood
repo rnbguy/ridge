@@ -8,28 +8,35 @@ fn Encoder.lookupIndex(mut m:Encoder,op:str,args:Vec<u64>,active:str)->Vec<Alt> 
     let obj=m.pool.cells[args[0]].clone()
     let seq=obj.op=="Seq" || obj.op=="TUPLE"
     let total=obj.op=="Total"
-    if !seq && !total && obj.op!="Map" && obj.op!="Record" {fail Problem {why:"Expected an indexable function"}}
+    let graph=obj.op=="Graph"
+    if !seq && !total && !graph && obj.op!="Map" && obj.op!="Record" {fail Problem {why:"Expected an indexable function"}}
     let fields=if total {m.pool.cells[obj.xs[1]].xs.clone()} else {obj.xs.clone()}
     let count=if seq {fields.len()} else {fields.len()/2}
     let miss="true"
+    let covered=false
     let out=Vec.new<Alt>()
     for i in 0..count {
-        let k=if seq {m.pool.num(i.to_i64()+1)} else {fields[2*i]}
+        let k=if seq {m.pool.num(i.to_i64()+1)} else if graph {m.pool.cells[fields[2*i]].xs[0]} else {fields[2*i]}
         let eq=m.same(k,key)?
+        if graph {
+            eq=m.gate("and",eq,m.pool.cells[fields[2*i+1]].text)
+            if key==k && m.present.contains(eq) {covered=true}
+        }
         if eq=="false" {continue}
         let yes=m.gate("and",miss,eq)
         miss=m.gate("and",miss,neg(eq))
         let pos=if seq {i} else {2*i+1}
         if update {
             let copy=fields.clone()
-            copy[pos]=args[2]
+            if graph {copy[2*i]=m.pool.put("TUPLE","",[k,args[2]])}
+            else {copy[pos]=args[2]}
             let result=if total {
                 let changes=m.pool.obj("Map",copy)?
                 m.pool.put("Total","",[obj.xs[0],changes])
             } else {m.pool.put(obj.op,"",move copy)}
             m.add(mut out,result,yes)
         } else {
-            let v=fields[pos]
+            let v=if graph {m.pool.cells[fields[2*i]].xs[1]} else {fields[pos]}
             if m.pool.cells[v].op=="Choice" {
                 for a in m.pool.items(v) {
                     let g=m.gate("and",yes,a.g)
@@ -48,7 +55,7 @@ fn Encoder.lookupIndex(mut m:Encoder,op:str,args:Vec<u64>,active:str)->Vec<Alt> 
             m.add(mut out,result,miss)
         } else if total {m.add(mut out,obj.xs[0],miss)}
         else if update {m.add(mut out,args[0],miss)}
-        else {
+        else if !covered {
             let bad=m.gate("and",active,miss)
             m.invalid=m.gate("or",m.invalid,bad)
         }
@@ -59,6 +66,7 @@ fn Encoder.lookupIndex(mut m:Encoder,op:str,args:Vec<u64>,active:str)->Vec<Alt> 
 fn Pool.symbolicKeys(p:Pool,k:u64)->bool {
     let f=p.cells[k].clone()
     if f.op=="Total" {return p.symbolicKeys(f.xs[1])}
+    if f.op=="Graph" {return true}
     if f.op!="Map" {return false}
     for i in 0..f.xs.len()/2 {if p.hasTerm(f.xs[2*i]) || p.guarded(f.xs[2*i]) {return true}}
     false

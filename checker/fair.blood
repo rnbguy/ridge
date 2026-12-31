@@ -69,8 +69,7 @@ test "relational enabledness binds an integer successor instead of reusing the t
 }
 // Allocate independent leaves once per quantified successor. Repeated
 // projections of a Boolean field must always share the same guard.
-fn Encoder.freshSuccessor(mut m:Encoder,typ:str,name:str,mut names:Vec<str>,fuel:u64)->Vec<Alt> fails {Problem} {
-    if fuel==0 {fail Problem {why:"Inconclusive: successor type nesting limit"}}
+fn Encoder.freshScalar(mut m:Encoder,typ:str,name:str,mut names:Vec<str>)->Vec<Alt> fails {Problem} {
     if typ=="Int" || typ=="Bool" {
         if m.level==0 {
             if typ=="Int" {return [Alt {v:m.integerTerm("")}]}
@@ -82,25 +81,7 @@ fn Encoder.freshSuccessor(mut m:Encoder,typ:str,name:str,mut names:Vec<str>,fuel
         if typ=="Bool" {return bools(name)}
         return [Alt {v:m.pool.put("Sym",name,[])}]
     }
-    let record=typ.starts_with("{") && typ.ends_with("}")
-    let tuple=typ.starts_with("<<") && typ.ends_with(">>")
-    if !record && !tuple {fail Problem {why:"Inconclusive: no complete successor domain for $typ"}}
-    let offset=if record {1u64} else {2u64}
-    let parts=splitType(typ[offset..typ.len()-offset],",")
-    let fields=Vec.new<u64>()
-    for i in 0..parts.len() {
-        let field=parts[i].clone()
-        if record {
-            let pair=splitType(field,":")
-            if pair.len()!=2 {fail Problem {why:"Inconclusive: unknown record field type"}}
-            fields.push(m.pool.put("Str",pair[0],[]))
-            field=pair[1].clone()
-        }
-        let items=m.freshSuccessor(field,"${name}_$i",mut names,fuel-1)?
-        fields.push(if items.len()==1 {items[0].v} else {m.pack("Choice",items)})
-    }
-    let value=if record {m.pool.obj("Record",fields)?} else {m.pool.put("TUPLE","",move fields)}
-    [Alt {v:value}]
+    fail Problem {why:"Inconclusive: no complete successor domain for $typ"}
 }
 
 // Plan a conjunction by dependency. One necessary generator per variable
@@ -133,7 +114,7 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
             if bound.contains(shape.name) {continue}
             let ready=try {t.requireBound(shape.rhs,bound,false)?;true} catch {Problem {..}=>false}
             if !ready {continue}
-            let g=local.shaped(t,shape,d,arm.scopes[index],mut names)?
+            let g=local.shaped(t,shape,parts,d,arm.scopes[index],mut names)?
             domain=local.gate("and",domain,g)
             if domain=="false" {return domain}
             names.push("(v_${shape.name}_${d+1} (_ BitVec 32))")
@@ -144,7 +125,7 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
         if shaped {continue}
         if t.cardPlan(parts,bound) is .Some(index) {
             let shape=t.cardShape(parts[index]) ?? fail Problem {why:"Missing cardinality bound"}
-            let g=local.setSlots(t,shape,d,arm.scopes[index],mut names)?
+            let g=local.setSlots(t,shape,parts,d,arm.scopes[index],mut names)?
             domain=local.gate("and",domain,g)
             if domain=="false" {return domain}
             names.push("(v_${shape.name}_${d+1} (_ BitVec 32))")
@@ -162,7 +143,7 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
             let typ=local.typeInfo.split(label)[1].split("\"")[0].clone()
             if typ!="Int" && typ!="Bool" {continue}
             let name=if local.level==0 {"open_${local.branchId}_$i"} else {"successor_${local.level}_$v"}
-            let values=local.freshSuccessor(typ,name,mut names,32)?
+            let values=local.freshScalar(typ,name,mut names)?
             if local.level==0 {
                 let g=local.assign(v,d+1,values)
                 domain=local.gate("and",domain,g)
@@ -181,7 +162,13 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
         if !local.typeInfo.contains(label) {fail Problem {why:"Inconclusive: missing successor type for $v"}}
         let typ=local.typeInfo.split(label)[1].split("\"")[0].clone()
         let name=if local.level==0 {"edge_${local.branchId}_$i"} else if typ=="Int" || typ=="Bool" {"successor_${local.level}_$v"} else {"fieldSuccessor_${local.level}_$i"}
-        let values=local.freshSuccessor(typ,name,mut names,32)?
+        let values=Vec.new<Alt>()
+        if typ=="Int" || typ=="Bool" {values=local.freshScalar(typ,name,mut names)?}
+        else {
+            let budget=ShapeBudget {}
+            let v0=local.nestedValue(t,typ,name,rootFacts(parts,v),d,mut names,mut budget,32)?
+            values.push(Alt {v:v0})
+        }
         if local.level==0 {
             let g=local.assign(v,d+1,values)
             domain=local.gate("and",domain,g)

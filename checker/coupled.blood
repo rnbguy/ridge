@@ -1,0 +1,256 @@
+namespace ridge
+
+// A simultaneous affine update acts on [arguments,1,n^2,...,n^d].
+// The countdown n itself already occupies one argument position.
+struct LinearUpdate {weights:Vec<i64>,poly:Vec<i64>}
+fn LinearUpdate.collect(mut row:LinearUpdate,t:Task,k:u64,labels:Vec<str>,position:u64,scale:i64,fuel:u64)->bool fails {Problem} {
+    if fuel==0 {return false}
+    let n=t.nodes[k].clone()
+    if n.op=="Bound" {
+        for j in 0..labels.len() {
+            if n.text==labels[j] {
+                row.weights[j]=checkedInt("PLUS",row.weights[j],scale)?
+                return true
+            }
+        }
+        return false
+    }
+    if n.op=="PLUS" || n.op=="MINUS" || n.op=="Negate" {
+        if n.op!="Negate" && !row.collect(t,n.xs[0],labels,position,scale,fuel-1)? {return false}
+        let weight=if n.op=="PLUS" {scale} else {checkedInt("MINUS",0,scale)?}
+        return row.collect(t,n.xs[n.xs.len()-1],labels,position,weight,fuel-1)?
+    }
+    if n.op=="MULT" {
+        for side in 0..2 {
+            let .Some(c)=t.polyStep(n.xs[side],labels[position],"",fuel-1)? else {continue}
+            if c.coeff.len()!=1 {continue}
+            let weight=checkedInt("MULT",scale,c.coeff[0])?
+            return row.collect(t,n.xs[1-side],labels,position,weight,fuel-1)?
+        }
+    }
+    let p=t.polyStep(k,labels[position],"",fuel)? ?? return false
+    while row.poly.len()<p.coeff.len() {row.poly.push(0)}
+    for j in 0..p.coeff.len() {
+        row.poly[j]=checkedInt("PLUS",row.poly[j],checkedInt("MULT",scale,p.coeff[j])?)?
+    }
+    true
+}
+
+struct Transfer {width:u64,cells:Vec<i64>}
+fn blankTransfer(width:u64)->Transfer {
+    let cells=Vec.new<i64>()
+    for i in 0..width*width {cells.push(0)}
+    Transfer {width,cells:move cells}
+}
+fn Transfer.times(a:Transfer,b:Transfer)->Transfer fails {Problem} {
+    let w=a.width
+    let out=blankTransfer(w)
+    for i in 0..w {
+        for k in 0..w {
+            let x=a.cells[i*w+k]
+            if x==0 {continue}
+            for j in 0..w {
+                let y=b.cells[k*w+j]
+                if y==0 {continue}
+                let z=checkedInt("MULT",x,y)?
+                out.cells[i*w+j]=checkedInt("PLUS",out.cells[i*w+j],z)?
+            }
+        }
+    }
+    out
+}
+fn Transfer.empty(a:Transfer)->bool {
+    for x in a.cells {if x!=0 {return false}}
+    true
+}
+fn Task.transfer(t:Task,updates:Vec<u64>,labels:Vec<str>,position:u64,stride:i64)->Option<Transfer> fails {Problem} {
+    let size=labels.len()
+    if size>15 {return .None}
+    let degree=1u64
+    let rows=Vec.new<LinearUpdate>()
+    for k in updates {
+        let row=LinearUpdate {weights:[],poly:[0]}
+        for j in 0..size {row.weights.push(0)}
+        if !row.collect(t,k,labels,position,1,40)? {return .None}
+        if row.poly.len()>degree+1 {degree=row.poly.len()-1}
+        rows.push(move row)
+    }
+    let w=size+degree
+    // Every factorial used in the Newton basis then fits into i64.
+    if w>16 {return .None}
+    let step=blankTransfer(w)
+    let cols:Vec<u64>=[size,position]
+    for j in 2..degree+1 {cols.push(size+j-1)}
+    for i in 0..size {
+        for j in 0..size {step.cells[i*w+j]=rows[i].weights[j]}
+        for j in 0..rows[i].poly.len() {
+            let at=i*w+cols[j]
+            step.cells[at]=checkedInt("PLUS",step.cells[at],rows[i].poly[j])?
+        }
+    }
+    step.cells[size*w+size]=1
+    // Multiply the preceding row by (n-stride) in the monomial basis.
+    for j in 2..degree+1 {
+        let start=cols[j]*w
+        for k in 0..j {
+            let c=step.cells[cols[j-1]*w+cols[k]]
+            step.cells[start+cols[k+1]]=c
+            let delta=checkedInt("MULT",stride,c)?
+            step.cells[start+cols[k]]=checkedInt("MINUS",step.cells[start+cols[k]],delta)?
+        }
+    }
+    .Some(step)
+}
+
+// If D=M^p-I is nilpotent, M^(p*q+r)=M^r sum_j C(q,j) D^j.
+// Test the identity on the whole space, independently of any sample inputs.
+struct CycleSum {period:u64,powers:Vec<Transfer>}
+fn Transfer.cycleSum(step:Transfer)->Option<CycleSum> fails {Problem} {
+    let block=step.clone()
+    for period in 1..9 {
+        let delta=block.clone()
+        for i in 0..step.width {
+            let at=i*step.width+i
+            delta.cells[at]=checkedInt("MINUS",delta.cells[at],1)?
+        }
+        let power=delta.clone()
+        let powers=Vec.new<Transfer>()
+        for j in 0..step.width {
+            if power.empty() {return .Some(CycleSum {period,powers:move powers})}
+            if j+1==step.width {break}
+            powers.push(power.clone())
+            power=power.times(delta)?
+        }
+        if period<8 {block=block.times(step)?}
+    }
+    .None
+}
+
+fn Encoder.dotRow(mut m:Encoder,a:Transfer,i:u64,v:Vec<u64>)->u64 fails {Problem} {
+    let c=0i64
+    let terms=Vec.new<str>()
+    for j in 0..a.width {
+        let w=a.cells[i*a.width+j]
+        if w==0 {continue}
+        if m.pool.cells[v[j]].op=="Int" {
+            c=checkedInt("PLUS",c,checkedInt("MULT",w,m.pool.int(v[j])?)?)?
+        } else {
+            let coefficient=m.pool.num(w)
+            terms.push("(* ${m.pool.term(coefficient)?} ${m.pool.term(v[j])?})")
+        }
+    }
+    let base=m.pool.num(c)
+    if terms.len()==0 {return base}
+    let expr="(+ ${m.pool.term(base)?}"
+    for term in terms {expr.push(" $term")}
+    expr.push(")")
+    m.integerTerm(expr)
+}
+fn Encoder.coupledRow(mut m:Encoder,cycle:CycleSum,i:u64,v:Vec<u64>,q:u64)->u64 fails {Problem} {
+    let ids=Vec.new<u64>()
+    let plain=m.pool.cells[q].op=="Int" && m.pool.cells[v[i]].op=="Int"
+    for power in cycle.powers {
+        let value=m.dotRow(power,i,v)?
+        ids.push(value)
+        if m.pool.cells[value].op!="Int" {plain=false}
+    }
+    if plain {
+        let values=Vec.new<i64>()
+        for id in ids {values.push(m.pool.int(id)?)}
+        return m.pool.num(evaluateSum(values,m.pool.int(q)?,m.pool.int(v[i])?)?)
+    }
+    let values=Vec.new<str>()
+    for id in ids {values.push(m.pool.term(id)?)}
+    m.symbolicSum(v[i],m.pool.term(q)?,values,"false")?
+}
+fn Encoder.coupledValues(mut m:Encoder,step:Transfer,cycle:CycleSum,args:Vec<u64>,position:u64,span:Descent)->Vec<u64> fails {Problem} {
+    let v=args.clone()
+    v.push(m.pool.num(1))
+    let n=args[position]
+    let x=n
+    while v.len()<step.width {
+        if m.pool.cells[n].op=="Int" {
+            x=m.pool.num(checkedInt("MULT",m.pool.int(x)?,m.pool.int(n)?)?)
+        } else {x=m.integerTerm("(* ${m.pool.term(x)?} ${m.pool.term(n)?})")}
+        v.push(x)
+    }
+    let q=span.count
+    // First apply the residue to all coordinates, including the monomials.
+    // Every row in a step reads from the same pre-state.
+    let period=cycle.period
+    if period>1 {
+        let plain=m.pool.cells[q].op=="Int"
+        let rem=0u64
+        let count=m.pool.term(q)?
+        if plain {
+            let k=m.pool.int(q)?.to_u64()
+            rem=k%period
+            q=m.pool.num((k/period).to_i64())
+        } else {q=m.integerTerm("(div $count $period)")}
+        let current=v.clone()
+        for r in 1..period {
+            if plain && r>rem {break}
+            let next=Vec.new<u64>()
+            for i in 0..step.width {
+                let value=m.dotRow(step,i,current)?
+                next.push(value)
+                if plain {v[i]=value}
+                else if value!=v[i] {
+                    v[i]=m.integerTerm("(ite (= (mod $count $period) $r) ${m.pool.term(value)?} ${m.pool.term(v[i])?})")
+                }
+            }
+            current=move next
+        }
+    }
+    let out=Vec.new<u64>()
+    for i in 0..args.len() {
+        if i==position {out.push(span.end)}
+        else {out.push(m.coupledRow(cycle,i,v,q)?)}
+    }
+    out
+}
+
+test "coupled summaries agree with synchronous iteration for each residue" {
+    let p=Pool {}
+    let n=p.put("Bound","n",[])
+    let a=p.put("Bound","a",[])
+    let b=p.put("Bound","b",[])
+    let two=p.num(2)
+    let diff=p.put("MINUS","",[n,two])
+    let square=p.put("MULT","",[n,n])
+    let add=p.put("PLUS","",[b,square])
+    let doubled=p.put("MULT","",[two,a])
+    let subtract=p.put("MINUS","",[doubled,b])
+    let cross=p.put("PLUS","",[subtract,n])
+    let nonlinear=p.put("MULT","",[b,n])
+    let fib=p.put("PLUS","",[a,b])
+    let t=Task {vars:[],nodes:p.cells,init:n,step:n,prop:n,bound:0,temporal:false}
+    let labels:Vec<str>=["a","n","b"]
+    assert t.transfer([nonlinear,diff,a],labels,1,2)?.is_none()
+    let exp=t.transfer([fib,diff,a],labels,1,2)? ?? fail Problem {why:"Expected affine matrix"}
+    assert exp.cycleSum()?.is_none()
+    for kind in 0..2 {
+        let first=if kind==0 {add} else {cross}
+        let step=t.transfer([first,diff,a],labels,1,2)? ?? fail Problem {why:"Missing transfer"}
+        let cycle=step.cycleSum()? ?? fail Problem {why:"Missing finite expansion"}
+        assert cycle.period==2-kind
+        let m=initEncoder()
+        for i in 0..254 {
+            let x=i.to_i64()-3
+            let left=7i64-x
+            let right=x-9
+            let args:Vec<u64>=[m.pool.num(left),m.pool.num(x),m.pool.num(right)]
+            let span=m.descent(args[1],SumStop {cutoff:1,equal:false},2)?
+            let result=m.coupledValues(step,cycle,args,1,span)?
+            while x>1 {
+                let old=left
+                left=if kind==0 {right+x*x} else {2*left-right+x}
+                right=old
+                x-=2
+            }
+            assert m.pool.int(result[0])?==left
+            assert m.pool.int(result[1])?==x
+            assert m.pool.int(result[2])?==right
+        }
+    }
+}

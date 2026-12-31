@@ -75,7 +75,9 @@ fn Task.cardPlan(t:Task,parts:Vec<u64>,bound:Vec<str>)->Option<u64> {
 // Every set of size at most n is the image of n independently guarded
 // slots. With exact size all slots are present. The retained predicate
 // rejects duplicate slots if they reduce the cardinality below n.
-fn Encoder.setSlots(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+fn Encoder.setSlots(mut m:Encoder,t:Task,shape:Shape,parts:Vec<u64>,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+    let budget=ShapeBudget {}
+    let facts=rootFacts(parts,shape.name)
     let label="\"${shape.name}\":\""
     if !m.typeInfo.contains(label) {fail Problem {why:"Inconclusive: unknown set type"}}
     let ty=m.typeInfo.split(label)[1].split("\"")[0].clone()
@@ -94,12 +96,12 @@ fn Encoder.setSlots(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut 
         let members=Vec.new<Alt>()
         for j in 0..limit.to_u64() {
             let name="slot_${m.level}_${m.branchId}_$j"
-            let items=m.freshSuccessor(element,name,mut names,32)?
-            let v=if items.len()==1 {items[0].v} else {m.pack("Choice",items)}
+            let rules=t.childFacts(facts,.None)
+            let v=m.nestedValue(t,element,name,rules,d,mut names,mut budget,32)?
             let g="true"
             if shape.kind!="exact" {
                 g="present_$name"
-                let _=m.freshSuccessor("Bool",g,mut names,32)?
+                let _=m.freshScalar("Bool",g,mut names)?
             }
             members.push(Alt {v,g})
         }
@@ -108,7 +110,9 @@ fn Encoder.setSlots(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut 
     m.assign(shape.name,d+1,options)
 }
 
-fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,parts:Vec<u64>,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+    let budget=ShapeBudget {}
+    let facts=rootFacts(parts,shape.name)
     let label="\"${shape.name}\":\""
     if !m.typeInfo.contains(label) {fail Problem {why:"Inconclusive: unknown successor shape"}}
     let ty=m.typeInfo.split(label)[1].split("\"")[0].clone()
@@ -136,7 +140,7 @@ fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut na
                     let subset=Vec.new<Alt>()
                     for j in 0..carrier.len() {
                         let bit="${prefix}_$j"
-                        let _=m.freshSuccessor("Bool",bit,mut names,32)?
+                        let _=m.freshScalar("Bool",bit,mut names)?
                         subset.push(Alt {v:carrier[j].v,g:m.gate("and",carrier[j].g,bit)})
                     }
                     options.push(Alt {v:m.pack("Family",subset),g:dom.g.clone()})
@@ -145,28 +149,15 @@ fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut na
                 if shape.kind!="DOMAIN" || !ty.starts_with("(") {fail Problem {why:"Inconclusive: expected function domain"}}
                 let pair=splitType(ty[1..ty.len()-1],"->")
                 if pair.len()!=2 {fail Problem {why:"Inconclusive: invalid function type"}}
-                // One fresh value per candidate key is sufficient. The
-                // domain choices are mutually exclusive inside this arm.
-                let rows:Vec<Row>=[Row {g:dom.g.clone()}]
-                for j in 0..carrier.len() {
-                    let items=m.freshSuccessor(pair[1],"${prefix}_$j",mut names,32)?
-                    let value=if items.len()==1 {items[0].v} else {m.pack("Choice",items)}
-                    let next=Vec.new<Row>()
-                    for row in rows {
-                        let fresh=m.newKey(row,carrier[j])?
-                        let keep=m.gate("and",row.g,neg(fresh))
-                        if keep!="false" {next.push(Row {g:keep,args:row.args.clone()})}
-                        let active=m.gate("and",row.g,fresh)
-                        if active!="false" {
-                            let fields=row.args.clone()
-                            fields.push(carrier[j].v);fields.push(value)
-                            next.push(Row {g:active,args:move fields})
-                        }
-                        if next.len()>4096 {fail Problem {why:"Inconclusive: symbolic map domain budget"}}
-                    }
-                    rows=move next
+                let edges=Vec.new<Alt>()
+                let keys=m.representatives(dom.v)?
+                for j in 0..keys.len() {
+                    let rules=t.childFacts(facts,.Some(keys[j].v))
+                    let value=m.nestedValue(t,pair[1],"${prefix}_$j",rules,d,mut names,mut budget,32)?
+                    let edge=m.pool.put("TUPLE","",[keys[j].v,value])
+                    edges.push(Alt {v:edge,g:keys[j].g.clone()})
                 }
-                for row in rows {options.push(Alt {v:m.pool.obj("Map",row.args)?,g:row.g.clone()})}
+                options.push(Alt {v:m.pack("Graph",edges),g:dom.g.clone()})
                 continue
             }
             if node.op!="Set" || m.pool.guarded(dom.v) || m.pool.hasTerm(dom.v) {fail Problem {why:"Inconclusive: need a concrete shape domain"}}
@@ -183,13 +174,15 @@ fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut na
         for j in 0..size {
             let name="${prefix}_$j"
             if shape.kind=="subset" {
-                let _=m.freshSuccessor("Bool",name,mut names,32)?
+                let _=m.freshScalar("Bool",name,mut names)?
                 members.push(Alt {v:node.xs[j],g:name})
                 continue
             }
             if shape.kind=="DOMAIN" {fields.push(node.xs[j])}
-            let items=m.freshSuccessor(element,name,mut names,32)?
-            fields.push(if items.len()==1 {items[0].v} else {m.pack("Choice",items)})
+            let key=if shape.kind=="DOMAIN" {node.xs[j]} else {m.pool.num(j.to_i64()+1)}
+            let rules=t.childFacts(facts,.Some(key))
+            let value=m.nestedValue(t,element,name,rules,d,mut names,mut budget,32)?
+            fields.push(value)
         }
         let value=if shape.kind=="Len" {m.pool.put("TUPLE","",move fields)}
             else if shape.kind=="DOMAIN" {m.pool.obj("Map",fields)?}

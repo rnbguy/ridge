@@ -193,7 +193,9 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
         }
         if o.atDepth && d<t.bound {continue}
         let blocks=Vec.new<str>()
-        let tactic=if extra.contains("(forall ((idx") || f.bad.contains("(forall ((idx") {"(check-sat-using (then simplify propagate-values solve-eqs qe-light qe smt))"} else if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
+        let tactic=if extra.contains("(forall ((idx") || f.bad.contains("(forall ((idx") {"(check-sat-using (then simplify propagate-values solve-eqs qe-light qe smt))"}
+            else if m.summarized {"(check-sat-using (then simplify propagate-values solve-eqs (using-params simplify :som true) smt))"}
+            else if !m.packed || m.plan.mode!="default" {"(check-sat)"} else if m.symbols.is_empty() {"(check-sat-using (then simplify propagate-values solve-eqs simplify bit-blast sat))"} else {"(check-sat-using (then simplify propagate-values solve-eqs simplify smt))"}
         let bad=if o.postOnly && d==0 {"(assert false)"} else {f.bad.clone()}
         if compact is .Some(program) && !o.relational && o.pathFile=="" {
             let interval=t.intervalBad(d,program) ?? ""

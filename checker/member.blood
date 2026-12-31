@@ -39,7 +39,7 @@ fn Encoder.member(mut m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->str 
     if n.op=="FUN_SET" {
         if m.pool.infiniteDomain(v)!="" {return m.infiniteMember(t,v,k,d,env)?}
         if t.nodes[n.xs[0]].op=="Universe" {return "false"}
-        if x.op!="Map" && x.op!="TUPLE" && x.op!="Seq" {return "false"}
+        if x.op!="Graph" && x.op!="Map" && x.op!="TUPLE" && x.op!="Seq" {return "false"}
 
         let keys=m.pool.apply("DOMAIN",[v])?
         let good="false"
@@ -49,21 +49,31 @@ fn Encoder.member(mut m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->str 
             good=m.gate("or",good,active)
         }
         if good=="false" {return good}
-        let ids=m.pool.cells[keys].xs.clone()
-        for key in ids {
-            let value=m.pool.apply("FUN_APP",[v,key])?
+        let fields=Vec.new<Alt>()
+        if x.op=="Graph" {
+            for edge in m.pool.items(v) {
+                fields.push(Alt {v:m.pool.cells[edge.v].xs[1],g:edge.g.clone()})
+            }
+        } else {
+            for key in m.pool.cells[keys].xs.clone() {fields.push(Alt {v:m.pool.apply("FUN_APP",[v,key])?})}
+        }
+        for field in fields {
+            let value=field.v
+            let saved=m.path.clone()
+            m.path=m.gate("and",saved,field.g)
+            let allowed="false"
             if m.pool.cells[value].op=="Choice" {
-                let allowed="false"
+                let outer=m.path.clone()
                 for a in m.pool.items(value) {
+                    m.path=m.gate("and",outer,a.g)
                     let valid=m.member(t,a.v,n.xs[1],d,env)?
                     let part=m.gate("and",a.g,valid)
                     allowed=m.gate("or",allowed,part)
                 }
-                good=m.gate("and",good,allowed)
-            } else {
-                let item=m.member(t,value,n.xs[1],d,env)?
-                good=m.gate("and",good,item)
-            }
+            } else {allowed=m.member(t,value,n.xs[1],d,env)?}
+            m.path=saved
+            let holds=m.gate("or",neg(field.g),allowed)
+            good=m.gate("and",good,holds)
         }
         return good
     }

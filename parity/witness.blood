@@ -10,7 +10,7 @@ fn child(dir:str,argv:Vec<str>,log:str)->std.sys.Output needs {std.sys.Process,s
     result
 }
 
-struct ReplayCase { dir:str, model:str, prop:str, kind:str, depth:u64, temporal:bool=false }
+struct ReplayCase { dir:str, model:str, prop:str, kind:str, depth:u64, temporal:bool=false,standalone:bool=false }
 fn validateTrace(root:str,c:ReplayCase,source:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
     let dir=c.dir.clone()
     let prop=c.prop.clone()
@@ -23,7 +23,8 @@ fn validateTrace(root:str,c:ReplayCase,source:str)->bool needs {std.sys.Process,
     for engine in ["tlc","stla"] {
         let args:Vec<str> = []
         if engine=="tlc" {
-            args=["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xmx768m","-cp","$root/tools/apalache/lib/apalache.jar","tlc2.TLC"]
+            let jar=if c.standalone {"$root/tools/tla2tools-1.8.0.jar"} else {"$root/tools/apalache/lib/apalache.jar"}
+            args=["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xss8m","-Xmx768m","-cp",jar,"tlc2.TLC"]
         } else {args=["$root/tools/stla/stla","tlc"]}
         for opt in ["-deadlock","-workers","1","Replay"] {args.push(opt.clone())}
         let check=child(dir,args,engine)?

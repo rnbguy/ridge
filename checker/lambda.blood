@@ -145,7 +145,7 @@ fn Encoder.domainTest(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Al
 
 fn Pool.semanticLoop(p:Pool,k:u64)->bool {
     let n=p.cells[k].clone()
-    if n.op=="Family" || n.op=="Choice" || n.op=="Sym" || n.op=="Lambda" || n.op=="Total" {return true}
+    if n.op=="Family" || n.op=="Choice" || n.op=="Graph" || n.op=="Sym" || n.op=="Lambda" || n.op=="Total" {return true}
     for child in n.xs {if p.semanticLoop(child) {return true}}
     false
 }

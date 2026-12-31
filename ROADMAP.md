@@ -42,13 +42,16 @@ Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and 
    - [x] Run [2,048 generated binary-word checks](research/sized.md), including two equivalent quantifier forms and independent replay of 1,024 mutants.
    - [x] [Check property scheduling against a TLA+ model](research/obligations.md) in both input orders, exercise 72 metamorphic checks and run 37 finite controls. Validate 67 projected histories for uniqueness within their commands.
    - [x] Check unused root declarations on source checks. Verify the bundled module manifest and run the original upstream CLI and Snowcat inputs against the package in CI.
+   - [x] Check [42 recursive and nested witnesses](evidence/semantics/structured-replay.tsv) across three encodings. Verify the decision, first violating depth and decoded path using both explicit engines.
    - [ ] Expand mutation tests to all witness classes and diagnose solver interruptions across every consumer. Compare arbitrary projected values extensionally, including permuted set and function serializations.
    - [ ] Resolve every reference timeout independently. Validate successful traces, including values, bad-state indices and loop starts. Keep frozen status, live result and adjudicated semantics separate. Never count two timeouts as a pass.
 2. **Symbolic arena and encodings**
    - [x] [Summarize unary affine predecessor recurrences](research/unbounded.md) and generate successors from sequence lengths, finite map domains and set carriers.
    - [x] Encode [symbolic integer sequence lengths](research/sized.md), propagate guarded set and function domains and sum unary polynomial increments through degree six.
    - [x] [Project concatenation and updates, generate sets from cardinality bounds and summarize independent polynomial accumulators](research/sized.md). Check finite restrictions with both explicit engines.
-   - [ ] Extend the proof of index safety to expression guards and slices. Cover nested symbolic collections and maps without enumerating every possible domain.
+   - [x] Generate [nested finite collections](research/sized.md#nested-collections) inside functions, records, sequences and sets. Carry guards through function domains, reads, membership, updates, equality and ITF decoding. Check wide carriers and dependent inner domains with explicit controls.
+   - [x] Canonicalize unordered ITF values before eliminating duplicate set members. Preserve sequence and tuple positions.
+   - [ ] Extend the proof of index safety to expression guards and slices. Cover unbounded inner dimensions, symbolic bounds depending on other successors and arbitrary partial-domain constraints.
    - [x] Handle finite symbolic key aliases, record defaults independent of integer indices and guarded construction. Retain the zero-fallback probes in [the algorithm log](ALGORITHMS.md).
    - [x] Exercise symbolic indices, nested record and sequence values, aliasing updates to constant total maps and finite controls in the 34-case matrix. Use guarded alternatives for structured values.
    - [x] Add recursive guarded set membership, equality, intersection, flatten and duplicate-aware cardinality tests.
@@ -60,7 +63,8 @@ Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and 
    - [x] Project guarded recursive domains and reads without subset expansion. Check direct recursive reads over Nat and Int against TLC and sTLA+.
    - [x] Exercise symbolic Nat recursion with checked unfolding coverage, finite predecessor recursion through 100 and product-valued keys across three encodings.
    - [x] Support a fixed positive stride in [tail sums](corpus/StrideSums.tla). Check the final residue and reject a proof if the countdown can miss an equality base.
-   - [ ] Extend unbounded recursion beyond the recognized sums. Handle coupled updates, variable strides, non-unit unary predecessors and arbitrary symbolic choosers without expanding all subsets.
+   - [x] Check [coupled affine updates](research/sized.md#coupled-updates), non-unit unary predecessors and invariant stride parameters. Reject unreachable equality bases and possible zero steps. Compare against synchronous iteration and finite TLA+ controls.
+   - [ ] Extend recursion to changing strides, nonlinear accumulator products, more general mutual calls and termination arguments beyond recognized countdowns. Support arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
    - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.

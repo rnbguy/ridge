@@ -123,6 +123,7 @@ pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad
         if args.len()==4 && args[0]=="roundtrip" {return roundtrip(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="explicit" {return explicitSuite(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="bench" {return benchmark(args[1],args[2],args[3])?}
+        if args.len()==4 && args[0]=="structured-replay" {return structuredReplay(args[1],args[2],args[3])?}
         if args.len()==4 && args[0]=="e2e" {return endToEnd(args[1],args[2],args[3])?}
         if args.len()!=6 {
             std.sys.Stdio.eprintln("parity cli|snowcat|docs|tutorial manifest binary fixture-dir fresh-output timeout-seconds")

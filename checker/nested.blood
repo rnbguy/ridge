@@ -1,0 +1,203 @@
+namespace ridge
+
+// Each fact is necessary on one edge arm. Its subject is either a primed
+// state variable or a quantified member, followed by zero or more reads.
+struct ShapeFact {
+    part:u64,root:str,primed:bool=true,indices:Vec<str>=[],
+    env:Map<str,u64> = Map.new<str,u64>()
+}
+fn rootFacts(parts:Vec<u64>,name:str)->Vec<ShapeFact> {
+    let facts=Vec.new<ShapeFact>()
+    for k in parts {facts.push(ShapeFact {part:k,root:name.clone()})}
+    facts
+}
+fn Task.subject(t:Task,k:u64,fact:ShapeFact)->bool {
+    let n=t.nodes[k].clone()
+    for j in 0..fact.indices.len() {
+        if n.op!="FUN_APP" {return false}
+        let key=t.nodes[n.xs[1]].clone()
+        if "${key.op}:${key.text}"!=fact.indices[fact.indices.len()-1-j] {return false}
+        n=t.nodes[n.xs[0]].clone()
+    }
+    if !fact.primed {return n.op=="Bound" && n.text==fact.root}
+    if n.op!="PRIME" {return false}
+    let v=t.nodes[n.xs[0]].clone()
+    v.op=="Var" && v.text==fact.root
+}
+fn Task.conjuncts(t:Task,rule:ShapeFact,mut facts:Vec<ShapeFact>) {
+    let n=t.nodes[rule.part].clone()
+    if n.op!="AND" {facts.push(rule.clone());return}
+    for k in n.xs {
+        let child=rule.clone()
+        child.part=k
+        t.conjuncts(child,mut facts)
+    }
+}
+
+// Only universal quantification over the entire parent gives a shape for
+// every child. Neither an implication nor a filtered domain is sufficient.
+fn Task.childFacts(t:Task,facts:Vec<ShapeFact>,key:Option<u64>)->Vec<ShapeFact> {
+    let out=Vec.new<ShapeFact>()
+    for fact in facts {
+        let q=t.nodes[fact.part].clone()
+        if q.op!="FORALL3" || q.text.contains(":") {continue}
+        if fact.indices.contains("Bound:${q.text}") || (!fact.primed && q.text==fact.root) || fact.env.contains(q.text) {continue}
+        let child=fact.clone()
+        child.part=q.xs[1]
+        if key is .Some(index) {
+            let dom=t.nodes[q.xs[0]].clone()
+            if dom.op!="DOMAIN" || !t.subject(dom.xs[0],fact) {continue}
+            child.indices.push("Bound:${q.text}")
+            child.env.insert(q.text.clone(),index)
+        } else {
+            if !t.subject(q.xs[0],fact) {continue}
+            child.root=q.text.clone()
+            child.primed=false
+            child.indices=[]
+        }
+        t.conjuncts(child,mut out)
+    }
+    out
+}
+
+// Shape expressions may use concrete enclosing indices. Values of an
+// as-yet unconstrained element and sibling successors are never assumed.
+fn Task.shapeConstant(t:Task,k:u64,env:Map<str,u64>,fuel:u64)->bool {
+    if fuel==0 {return false}
+    let n=t.nodes[k].clone()
+    if n.op=="Bound" {return env.contains(n.text)}
+    let allowed:Vec<str>=["Int","Str","TRUE","FALSE","SET_ENUM","INT_RANGE","PLUS","MINUS","MULT","Negate","TUPLE"]
+    if !allowed.contains(n.op) {return false}
+    for x in n.xs {if !t.shapeConstant(x,env,fuel-1) {return false}}
+    true
+}
+
+@derive(Copy)
+struct InnerPlan {cap:Option<u64> = .None,exact:bool=false,domain:Option<u64> = .None}
+fn Encoder.innerPlan(mut m:Encoder,t:Task,kind:str,facts:Vec<ShapeFact>,d:u64)->InnerPlan fails {Problem,NotFound} {
+    let plan=InnerPlan {}
+    for fact in facts {
+        let n=t.nodes[fact.part].clone()
+        let upper=n.op=="LE" || n.op=="LT" || n.op=="GE" || n.op=="GT"
+        let subset=n.op=="SET_SUBSET_EQ"
+        if n.op!="EQ" && !(kind=="Set" && (upper || subset)) {continue}
+        for side in 0..2 {
+            if side==0 && (n.op=="GE" || n.op=="GT") {continue}
+            if side==1 && (n.op=="LE" || n.op=="LT" || subset) {continue}
+            let lhs=t.nodes[n.xs[side]].clone()
+            if subset {
+                if !t.subject(n.xs[side],fact) {continue}
+            } else {
+                let op=if kind=="Set" {"Cardinality"} else if kind=="Seq" {"Len"} else {"DOMAIN"}
+                if lhs.op!=op || !t.subject(lhs.xs[0],fact) {continue}
+            }
+            let rhs=n.xs[1-side]
+            if !t.shapeConstant(rhs,fact.env,32) {continue}
+            let values=m.values(t,rhs,d,fact.env)?
+            if values.len()!=1 || values[0].g!="true" {continue}
+            let value=values[0].v
+            if m.pool.guarded(value) || m.pool.hasTerm(value) {continue}
+            if subset || kind=="Map" {
+                if m.pool.cells[value].op!="Set" {continue}
+                if plan.domain is .Some(old) && m.pool.cells[value].xs.len()>=m.pool.cells[old].xs.len() {continue}
+                plan.domain=.Some(value)
+            } else {
+                if m.pool.cells[value].op!="Int" {continue}
+                let size=m.pool.int(value)?
+                if size<0 {size=0}
+                if size>0 && (n.op=="LT" || n.op=="GT") {size-=1}
+                if plan.cap is .Some(old) && old<size.to_u64() {continue}
+                plan.cap=.Some(size.to_u64())
+                plan.exact=n.op=="EQ"
+            }
+        }
+    }
+    plan
+}
+
+// Share one allocation budget across a complete successor tree. The
+// quantified predicates are still checked against the generated value.
+@derive(Copy)
+struct ShapeBudget {left:u64=4096}
+fn Encoder.nestedValue(mut m:Encoder,t:Task,ty:str,name:str,facts:Vec<ShapeFact>,d:u64,mut names:Vec<str>,mut budget:ShapeBudget,fuel:u64)->u64 fails {Problem,NotFound} {
+    if fuel==0 || budget.left==0 {fail Problem {why:"Inconclusive: nested successor budget"}}
+    budget.left-=1
+    let record=ty.starts_with("{") && ty.ends_with("}")
+    let tuple=ty.starts_with("<<") && ty.ends_with(">>")
+    if record || tuple {
+        let offset=if record {1u64} else {2u64}
+        let parts=splitType(ty[offset..ty.len()-offset],",")
+        let fields=Vec.new<u64>()
+        for i in 0..parts.len() {
+            let field=parts[i].clone()
+            let key="Int:${i+1}"
+            if record {
+                let pair=splitType(field,":")
+                if pair.len()!=2 {fail Problem {why:"Inconclusive: unknown record field type"}}
+                fields.push(m.pool.put("Str",pair[0],[]))
+                key="Str:${pair[0]}"
+                field=pair[1].clone()
+            }
+            let rules=facts.clone()
+            for rule in mut rules {rule.indices.push(key.clone())}
+            fields.push(m.nestedValue(t,field,"${name}_$i",rules,d,mut names,mut budget,fuel-1)?)
+        }
+        if record {return m.pool.obj("Record",fields)?}
+        return m.pool.put("TUPLE","",move fields)
+    }
+    let element=""
+    let kind=""
+    if ty.starts_with("Seq(") || ty.starts_with("Set(") {
+        kind=ty[0..3].clone()
+        element=ty[4..ty.len()-1].clone()
+    } else if ty.starts_with("(") && ty.ends_with(")") {
+        let pair=splitType(ty[1..ty.len()-1],"->")
+        if pair.len()!=2 {fail Problem {why:"Inconclusive: invalid nested map type"}}
+        kind="Map"
+        element=pair[1].clone()
+    } else {
+        let items=m.freshScalar(ty,name,mut names)?
+        return if items.len()==1 {items[0].v} else {m.pack("Choice",items)}
+    }
+    let plan=m.innerPlan(t,kind,facts,d)?
+    let size=0u64
+    let keys=Vec.new<u64>()
+    let members=Vec.new<Alt>()
+    if plan.domain is .Some(carrier) {
+        keys=m.pool.cells[carrier].xs.clone()
+        size=keys.len()
+        if kind=="Set" && size<=budget.left {
+            budget.left-=size
+            for i in 0..size {
+                let g="member_${name}_$i"
+                let _=m.freshScalar("Bool",g,mut names)?
+                members.push(Alt {g,v:keys[i]})
+            }
+            return m.pack("Family",members)
+        }
+    }
+    if kind!="Map" {
+        size=plan.cap ?? fail Problem {why:"Inconclusive: missing necessary bound for nested $ty"}
+        if kind=="Set" && size>128 {fail Problem {why:"Inconclusive: nested set cardinality budget"}}
+    } else if plan.domain.is_none() {fail Problem {why:"Inconclusive: missing nested map domain"}}
+    if size>budget.left {fail Problem {why:"Inconclusive: nested successor budget"}}
+    let fields=Vec.new<u64>()
+    for i in 0..size {
+        let key:Option<u64> = .None
+        if kind=="Map" {key=.Some(keys[i]);fields.push(keys[i])}
+        if kind=="Seq" {key=.Some(m.pool.num(i.to_i64()+1))}
+        let rules=t.childFacts(facts,key)
+        let v=m.nestedValue(t,element,"${name}_$i",rules,d,mut names,mut budget,fuel-1)?
+        if kind=="Set" {
+            let g="true"
+            if !plan.exact {
+                g="present_${name}_$i"
+                let _=m.freshScalar("Bool",g,mut names)?
+            }
+            members.push(Alt {v,g})
+        } else {fields.push(v)}
+    }
+    if kind=="Set" {return m.pack("Family",members)}
+    if kind=="Map" {return m.pool.obj("Map",fields)?}
+    m.pool.put("TUPLE","",move fields)
+}
