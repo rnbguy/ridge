@@ -7,6 +7,49 @@ fn Task.arrayName(t:Task,k:u64,arrays:Vec<str>)->bool {
     if n.op=="PRIME" {n=t.nodes[n.xs[0]].clone()}
     n.op=="Var" && arrays.contains(n.text)
 }
+// Only length-preserving identities belong here. In particular two distinct
+// variables need a scoped equality proof, even when their elements coincide.
+fn Task.sizeKey(t:Task,k:u64,fuel:u64)->str fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Sequence length depth"}}
+    let n=t.nodes[k].clone()
+    if n.op=="TUPLE" {return "n${n.xs.len()}"}
+    if n.op=="SeqAppend" || n.op=="SeqConcat" {
+        let a=t.sizeKey(n.xs[0],fuel-1)?
+        let b=if n.op=="SeqAppend" {"n1"} else {t.sizeKey(n.xs[1],fuel-1)?}
+        return "($a+$b)"
+    }
+    if n.op=="SeqWrite" {return t.sizeKey(n.xs[0],fuel-1)?}
+    "v$k"
+}
+fn Task.sizedOperand(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str>,fuel:u64) fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Sequence operand depth"}}
+    if t.arrayName(k,arrays) {return}
+    let n=t.nodes[k].clone()
+    let xs=n.xs.clone()
+    if n.op=="TUPLE" {
+        for el in xs {t.sizedCheck(el,arrays,aliases,indices,fuel-1)?}
+        return
+    }
+    if n.op=="IF" {
+        t.sizedCheck(xs[0],arrays,aliases,indices,fuel-1)?
+        for i in 1..3 {t.sizedOperand(xs[i],arrays,aliases,indices,fuel-1)?}
+        return
+    }
+    if n.op=="SeqAppend" || n.op=="SeqConcat" || n.op=="SeqWrite" {
+        t.sizedOperand(xs[0],arrays,aliases,indices,fuel-1)?
+        if n.op=="SeqConcat" {t.sizedOperand(xs[1],arrays,aliases,indices,fuel-1)?}
+        else {
+            if n.op=="SeqWrite" {
+                let path=t.nodes[xs[1]].clone()
+                if path.op!="TUPLE" || path.xs.len()!=1 {fail Unsupported {why:"Sequence update path"}}
+                t.sizedCheck(path.xs[0],arrays,aliases,indices,fuel-1)?
+            }
+            t.sizedCheck(xs[xs.len()-1],arrays,aliases,indices,fuel-1)?
+        }
+        return
+    }
+    fail Unsupported {why:"Sequence operand"}
+}
 fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str>,fuel:u64) fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"Sequence expression depth"}}
     let n=t.nodes[k].clone()
@@ -37,13 +80,16 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
         t.sizedCheck(xs[0],arrays,aliases,indices,fuel-1)?
         let dom=t.nodes[xs[0]].clone()
         let scope=[s.clone() for s in indices if !s.starts_with("${n.text}:")]
-        if dom.op=="DOMAIN" {scope.push("${n.text}:${dom.xs[0]}")}
+        if dom.op=="DOMAIN" {scope.push("${n.text}:${t.sizeKey(dom.xs[0],fuel-1)?}")}
         if dom.op=="INT_RANGE" && t.nodes[dom.xs[0]].op=="Int" && t.nodes[dom.xs[0]].text=="1" {
             let hi=t.nodes[dom.xs[1]].clone()
-            if hi.op=="Len" {scope.push("${n.text}:${hi.xs[0]}")}
+            if hi.op=="Len" {scope.push("${n.text}:${t.sizeKey(hi.xs[0],fuel-1)?}")}
             for fact in aliases {
                 let pair=fact.split(":")
-                if pair[1]=="${dom.xs[1]}" {scope.push("${n.text}:${pair[0]}")}
+                if pair[1]=="${dom.xs[1]}" {
+                    let seq=std.num.parse_u64(pair[0]) ?? fail Unsupported {why:"Invalid length alias"}
+                    scope.push("${n.text}:${t.sizeKey(seq,fuel-1)?}")
+                }
             }
         }
         let local=Vec.new<str>()
@@ -56,9 +102,11 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
     }
     if n.op=="FUN_APP" {
         let index=t.nodes[xs[1]].clone()
-        if !t.arrayName(xs[0],arrays) || index.op!="Bound" || !indices.contains("${index.text}:${xs[0]}") {
+        let key=t.sizeKey(xs[0],fuel-1)?
+        if index.op!="Bound" || !indices.contains("${index.text}:$key") {
             fail Unsupported {why:"Unproved sequence index"}
         }
+        t.sizedOperand(xs[0],arrays,aliases,indices,fuel-1)?
         return
     }
     if n.op=="UNCHANGED" {
@@ -66,13 +114,8 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
         for field in fields {if t.nodes[field].op!="Var" {fail Unsupported {why:"Sequence subscript"}}}
         return
     }
-    if (n.op=="DOMAIN" || n.op=="Len") && t.arrayName(xs[0],arrays) {return}
-    if n.op=="SeqSame" || n.op=="SeqDiff" {
-        for y in xs {
-            if t.arrayName(y,arrays) {continue}
-            if t.nodes[y].op!="TUPLE" {fail Unsupported {why:"Sequence operand"}}
-            for el in t.nodes[y].xs {t.sizedCheck(el,arrays,aliases,indices,fuel-1)?}
-        }
+    if n.op=="DOMAIN" || n.op=="Len" || n.op=="SeqSame" || n.op=="SeqDiff" {
+        for y in xs {t.sizedOperand(y,arrays,aliases,indices,fuel-1)?}
         return
     }
     if t.arrayName(k,arrays) || n.op=="STUTTER" || n.op=="NO_STUTTER" || n.op=="Gen" || n.op=="SET_FILTER" || (n.op=="PRIME" && t.nodes[xs[0]].op!="Var") {
@@ -87,15 +130,21 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
 fn Task.sequenceTerm(t:Task,k:u64,arrays:Vec<str>,fuel:u64)->bool fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"Sequence operand depth"}}
     let n=t.nodes[k].clone()
+    if n.op=="SeqAppend" || n.op=="SeqConcat" || n.op=="SeqWrite" {return true}
     if n.op=="PRIME" {return t.sequenceTerm(n.xs[0],arrays,fuel-1)?}
     if n.op=="IF" {return t.sequenceTerm(n.xs[1],arrays,fuel-1)? || t.sequenceTerm(n.xs[2],arrays,fuel-1)?}
     n.op=="Var" && arrays.contains(n.text)
 }
 
-fn Task.markSequences(mut t:Task,arrays:Vec<str>) fails {Unsupported} {
+fn Task.markSequences(mut t:Task,arrays:Vec<str>,sized:bool=false) fails {Unsupported} {
     let labels=std.text.join(arrays,",")
     for i in 0..t.nodes.len() {
         let n=t.nodes[i].clone()
+        if sized {
+            if n.op=="Append" {t.nodes[i].op="SeqAppend"}
+            if n.op=="Concat" {t.nodes[i].op="SeqConcat"}
+            if n.op=="EXCEPT" && t.sequenceTerm(n.xs[0],arrays,180)? {t.nodes[i].op="SeqWrite"}
+        }
         if n.op=="UNCHANGED" || n.op=="STUTTER" || n.op=="NO_STUTTER" {t.nodes[i].text=labels.clone()}
         if n.op!="EQ" && n.op!="NE" {continue}
         if n.op=="EQ" && t.nodes[n.xs[1]].op=="Gen" {continue}
@@ -122,9 +171,59 @@ fn Task.prepareSized(mut t:Task,sorts:Vec<str>) fails {Unsupported} {
         }
     }
     for root in [t.init,t.step,t.prop] {t.sizedCheck(root,arrays,[],[],180)?}
+    // Projection is safe only after checking index scopes above. A derived
+    // domain has no fixed capacity, even if an input was generated.
+    for i in 0..t.nodes.len() {
+        let n=t.nodes[i].clone()
+        if n.op!="Len" && n.op!="DOMAIN" && n.op!="FUN_APP" {continue}
+        if t.arrayName(n.xs[0],arrays) {continue}
+        t.nodes[i].op=if n.op=="Len" {"SeqSize"} else if n.op=="DOMAIN" {"SeqDomain"} else {"SeqRead"}
+    }
+}
+
+// Observe just the length and one indexed element. Equality supplies a
+// universally quantified index. A read supplies its checked bound variable.
+// No upper bound or arbitrary array tail becomes part of the formula.
+struct SeqView {size:str,item:str}
+fn Task.seqView(t:Task,k:u64,at:str,d:u64,fuel:u64)->SeqView fails {Unsupported} {
+    if fuel==0 {fail Unsupported {why:"Sequence projection depth"}}
+    let n=t.nodes[k].clone()
+    let xs=n.xs.clone()
+    if n.op=="Var" || n.op=="PRIME" {
+        let a=t.smt(k,d,fuel-1)?
+        return SeqView {size:"(select $a 0)",item:"(select $a $at)"}
+    }
+    if n.op=="TUPLE" {
+        let item="0"
+        for i in 0..xs.len() {item="(ite (= $at ${i+1}) ${t.smt(xs[i],d,fuel-1)?} $item)"}
+        return SeqView {size:"${xs.len()}",item}
+    }
+    if n.op=="IF" {
+        let c=t.smt(xs[0],d,fuel-1)?
+        let a=t.seqView(xs[1],at,d,fuel-1)?
+        let b=t.seqView(xs[2],at,d,fuel-1)?
+        return SeqView {size:"(ite $c ${a.size} ${b.size})",item:"(ite $c ${a.item} ${b.item})"}
+    }
+    if n.op!="SeqAppend" && n.op!="SeqConcat" && n.op!="SeqWrite" {fail Unsupported {why:"Invalid sequence projection"}}
+    let a=t.seqView(xs[0],at,d,fuel-1)?
+    if n.op=="SeqWrite" {
+        let index=t.smt(t.nodes[xs[1]].xs[0],d,fuel-1)?
+        let value=t.smt(xs[2],d,fuel-1)?
+        return SeqView {size:a.size.clone(),item:"(ite (= $at $index) $value ${a.item})"}
+    }
+    let b=if n.op=="SeqAppend" {SeqView {size:"1",item:t.smt(xs[1],d,fuel-1)?}} else {t.seqView(xs[1],"(- $at ${a.size})",d,fuel-1)?}
+    SeqView {size:"(+ ${a.size} ${b.size})",item:"(ite (<= $at ${a.size}) ${a.item} ${b.item})"}
 }
 
 fn Task.sameSequence(t:Task,a:u64,b:u64,d:u64,fuel:u64)->str fails {Unsupported} {
+    for id in [a,b] {
+        let op=t.nodes[id].op.clone()
+        if op=="SeqAppend" || op=="SeqConcat" || op=="SeqWrite" || op=="IF" || (t.nodes[a].op=="TUPLE" && t.nodes[b].op=="TUPLE") {
+            let left=t.seqView(a,"sq_i",d,fuel)?
+            let right=t.seqView(b,"sq_i",d,fuel)?
+            return "(and (= ${left.size} ${right.size}) (forall ((sq_i Int)) (=> (and (>= sq_i 1) (<= sq_i ${left.size})) (= ${left.item} ${right.item}))))"
+        }
+    }
     if t.nodes[a].op=="TUPLE" {return t.sameSequence(b,a,d,fuel)?}
     let x=t.smt(a,d,fuel)?
     if t.nodes[b].op=="TUPLE" {
@@ -233,4 +332,19 @@ test "array indices require a proof scoped to their sequence and conjunction" {
         let rejected=try {t.sizedCheck(id,["q","r"],[],[],24)?;false} catch {Unsupported {..}=>true}
         assert rejected
     }
+}
+
+test "an append proves the size of concatenation with a singleton only" {
+    let p=Pool {}
+    let q=p.put("Var","q",[])
+    let r=p.put("Var","r",[])
+    let one=p.num(1)
+    let item=p.put("TUPLE","",[one])
+    let append=p.put("SeqAppend","",[q,one])
+    let cat=p.put("SeqConcat","",[q,item])
+    let wrong=p.put("SeqConcat","",[r,item])
+    let t=Task {vars:["q","r"],nodes:p.cells,init:q,step:q,prop:q,bound:0,temporal:false}
+    assert t.sizeKey(append,24)?==t.sizeKey(cat,24)?
+    assert t.sizeKey(append,24)?!=t.sizeKey(wrong,24)?
+    assert t.sizeKey(append,24)?!=t.sizeKey(q,24)?
 }

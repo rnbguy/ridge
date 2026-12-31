@@ -1,6 +1,17 @@
 # Structured checking and interchange
 
-See the [new four-engine results](../evidence/semantics/structured.tsv). An unresolved result indicates that the engine produced no comparable answer.
+The [current four-engine matrix](../evidence/semantics/collections.tsv) has 107 checks per tool. The [earlier run](../evidence/semantics/structured.tsv) used a smaller corpus. A match means agreement with the stated expectation for that case. An unresolved run produced no comparable answer. This suite deliberately includes relational constraints and infinite domains outside some engines' input languages. Counts describe the suite and do not estimate general tool accuracy.
+
+| Engine | Matched | Disagreed | Unresolved |
+|---|---:|---:|---:|
+| Ridge | 107 | 0 | 0 |
+| Apalache 0.63.0 | 38 | 2 | 67 |
+| TLC 1.8.0 | 56 | 0 | 51 |
+| sTLA+ 1.37.0 | 56 | 0 | 51 |
+
+The two disagreements are IndexLogic (see below) and BranchStop. The latter asks for a deadlocked state even when another branch can continue. Ridge uses its exact deadlock option. Apalache reports no error at that bound. The matrix preserves the distinction between these checks.
+
+The new cases include sequence growth beyond a generator bound, concatenation and updates, simultaneous recursive accumulators, and set successors with only a size bound. Both explicit engines confirm the finite controls. For example, OrderedCardinality enumerates the powerset of 0..3, while RelationCardinality bounds the number of elements and constrains each one. The former confirms the invariant, a pair with distinct elements, an empty successor and a successor containing 3. Apalache finds those three counterexamples and rejects the invariant with ENABLED. The [encoding notes](sized.md) describe the proof obligations and limits.
 
 Run the Blood parity binary with `semantic "$ROOT" "$RIDGE_BIN" "$fresh_directory"` for the local gate or use differential for the four-engine matrix. Each directory must be new. The CLI contracts also exercise successful and rejected typechecks, JSON round trips, postconditions, settings, trace expressions and VMT.
 
@@ -26,12 +37,14 @@ IndexLogic defines f[i] = i+1 on Int. The strict inequality follows from adding 
 
 ## Interchange and CLI
 
-ScopedIR and OrderedProduct were exported by both Ridge and Apalache. Checking each JSON file with Ridge reproduced the source verdicts for Inv and Bad. First-order calls evaluate arguments in the caller and resolve the body against module globals and fresh parameters. The importer accepts single bounded binders. Sequence-valued states use ITF arrays, including nested record fields. VMT flattens closed products into typed scalar leaves. A one-step check of ScopedIR with a false next ready bit is unsatisfiable in Z3.
+ScopedIR and OrderedProduct were exported by both Ridge and Apalache. Checking each JSON file with Ridge reproduced the source verdicts for Inv and Bad. First-order calls evaluate arguments in the caller and resolve the body against module globals and fresh parameters. The importer accepts single bounded binders and simultaneous function and set-map binders. It shares nested EXCEPT lowering with the source frontend. Recursive operators, recursive functions, folds, ordinary imported definitions, variant intrinsics and large decimal literals are covered by the [round-trip tests](../parity/roundtrip.blood). The [94-model rerun](../evidence/semantics/roundtrip.tsv) preserves all 76 definitive default results and all 86 definitive relational results through typed JSON. The earlier [sweep](../evidence/audit-9ef270f/roundtrip.tsv) lost 35 of the 76. The earlier relational timeout on FiniteGraphs now completes and matches the default decision. Both deliberately ill-typed inputs still fail export. The 92 successful exports include inconclusive and unsupported checks. The [independent import gate](../evidence/semantics/apalache-ir.tsv) loads seven actual Apalache exports and checks four known failures at their expected depths.
+
+Sequence-valued states use ITF arrays, including nested record fields. VMT flattens closed products into typed scalar leaves. A one-step check of ScopedIR with a false next ready bit is unsatisfiable in Z3.
 
 ## Remaining work
 
 - Extend successor planning to arbitrary polarity, dependent infinite binders and collection constraints without an explicit candidate domain.
 - Compare expression-level types, higher-order parameters, imported aliases and rejection locations across all Snowcat cases.
 - Add induction or a termination argument for unbounded recurrences. Extend quantified function reasoning beyond solver-supported fragments.
-- Cover recursive JSON calls, recursive LET, multi-binders, complete source positions and portable representations for infinite traces.
+- Extend recursive LET and tuple-pattern coverage in JSON. Preserve complete source positions and provide portable representations for infinite traces.
 - Extend VMT beyond finite integer sets and products, broader settings and diagnostics, and compare complete CLI and RPC transcripts.

@@ -21,6 +21,7 @@ fn Task.polyStep(t:Task,k:u64,binder:str,identity:str,fuel:u64)->Option<StepPoly
     let n=t.nodes[k].clone()
     if n.op=="Int" {return .Some(StepPolynomial {coeff:[std.num.parse_i64(n.text) ?? return .None]})}
     if n.op=="Bound" && n.text==binder {return .Some(StepPolynomial {coeff:[0,1]})}
+    if n.op=="Bound" && identity=="acc:${n.text}" {return .Some(StepPolynomial {coeff:[0],selfCoeff:1})}
     let xs=n.xs.clone()
     if (n.op=="SelfCall" && xs.len()==1 && identity=="op:${n.text}") ||
         (n.op=="FUN_APP" && t.nodes[xs[0]].op=="Bound" && identity=="self:${t.nodes[xs[0]].text}") {
@@ -94,15 +95,31 @@ fn Encoder.summed(mut m:Encoder,t:Task,frame:u64,key:u64)->Option<u64> fails {Pr
     if cutoff<0 {return .None}
     let step=t.polyStep(body.xs[2],binder,identity,40)? ?? return .None
     if step.selfCoeff!=1 {return .None}
+    let start=m.pool.num(initial)
+    let stopAt=SumStop {cutoff,equal:testNode.op=="EQ",natural:m.tables[frame].universe=="Nat"}
+    m.sumValue(step,key,start,stopAt)?
+}
+
+@derive(Copy)
+struct SumStop {cutoff:i64,equal:bool,natural:bool=false}
+fn Encoder.sumValue(mut m:Encoder,step:StepPolynomial,key:u64,start:u64,stopAt:SumStop)->Option<u64> fails {Problem} {
+    let cutoff=stopAt.cutoff
+    if m.pool.cells[start].op!="Int" && m.pool.cells[start].op!="Sym" {return .None}
     if m.pool.cells[key].op=="Int" {
         let n=m.pool.int(key)?
-        if n<cutoff && testNode.op=="EQ" {return .None}
-        if n<=cutoff {return .Some(m.pool.num(initial))}
-        return .Some(m.pool.num(evaluateSum(step.differences(cutoff)?,n-cutoff,initial)?))
+        if n<cutoff && stopAt.equal {return .None}
+        if n<=cutoff {return .Some(start)}
+        let values=step.differences(cutoff)?
+        if m.pool.cells[start].op=="Int" {
+            let value=evaluateSum(values,n-cutoff,m.pool.int(start)?)?
+            return .Some(m.pool.num(value))
+        }
+        let delta=m.pool.num(evaluateSum(values,n-cutoff,0)?)
+        return .Some(m.integerTerm("(+ ${m.pool.term(start)?} ${m.pool.term(delta)?})"))
     }
     if m.pool.cells[key].op!="Sym" {return .None}
     let n=m.pool.term(key)?
-    if testNode.op=="EQ" && !(m.tables[frame].universe=="Nat" && cutoff==0) {
+    if stopAt.equal && !(stopAt.natural && cutoff==0) {
         let outside=m.gate("and",m.path,"(< $n $cutoff)")
         m.invalid=m.gate("or",m.invalid,outside)
     }
@@ -111,8 +128,7 @@ fn Encoder.summed(mut m:Encoder,t:Task,frame:u64,key:u64)->Option<u64> fails {Pr
     let scale=1i64
     for j in 0..values.len() {scale*=j.to_i64()+1}
     let product=""
-    let c=m.pool.num(initial)
-    let baseTerm="(* $scale ${m.pool.term(c)?})"
+    let baseTerm="(* $scale ${m.pool.term(start)?})"
     let total="(+ $baseTerm"
     let weight=scale
     for j in 0..values.len() {
@@ -123,13 +139,83 @@ fn Encoder.summed(mut m:Encoder,t:Task,frame:u64,key:u64)->Option<u64> fails {Pr
         total.push(" (* $weight ${m.pool.term(v)?}$product)")
     }
     total.push(")")
-    if testNode.op=="LE" {total="(ite (<= $n $cutoff) $baseTerm $total)"}
+    if !stopAt.equal {total="(ite (<= $n $cutoff) $baseTerm $total)"}
     if m.level==0 {
         let result=m.integerTerm("")
         m.defs.push("(assert (= (* $scale ${m.pool.term(result)?}) $total))\n")
         return .Some(result)
     }
     .Some(m.integerTerm("(div $total $scale)"))
+}
+
+// Restrict the base to total expressions. No call may re-enter the frame.
+fn Task.tailBase(t:Task,k:u64,fuel:u64)->bool {
+    if fuel==0 {return false}
+    let n=t.nodes[k].clone()
+    let allowed:Vec<str>=["Bound","Var","Int","Str","TRUE","FALSE","PLUS","MINUS","MULT","Negate","RECORD","TUPLE"]
+    if !allowed.contains(n.op) {return false}
+    for child in n.xs {if !t.tailBase(child,fuel-1) {return false}}
+    true
+}
+
+// A tail call updates all accumulators simultaneously. Each delta must be
+// polynomial in the same countdown, independent of every other accumulator.
+// Evaluate the original base expression once in the final environment.
+fn Encoder.tailSum(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Option<Vec<Alt>> fails {Problem,NotFound} {
+    let table=m.tables[frame].clone()
+    if !table.identity.starts_with("op:") {return .None}
+    let labels=table.binder.split(":")
+    let args=m.pool.cells[key].xs.clone()
+    if labels.len()<2 || labels.len()!=args.len() {return .None}
+    let body=t.nodes[table.body].clone()
+    if body.op!="IF" {return .None}
+    let condition=t.nodes[body.xs[0]].clone()
+    if condition.op!="LE" && condition.op!="EQ" {return .None}
+    let index=t.nodes[condition.xs[0]].clone()
+    let stop=t.nodes[condition.xs[1]].clone()
+    if index.op!="Bound" || stop.op!="Int" || !labels.contains(index.text) {return .None}
+    let cutoff=std.num.parse_i64(stop.text) ?? return .None
+    if cutoff<0 {return .None}
+    let call=t.nodes[body.xs[2]].clone()
+    if call.op!="SelfCall" || table.identity!="op:${call.text}" || call.xs.len()!=args.len() {return .None}
+    if !t.tailBase(body.xs[1],48) {return .None}
+    let steps=Vec.new<StepPolynomial>()
+    let position=0u64
+    for i in 0..args.len() {
+        let v=m.pool.cells[args[i]].op.clone()
+        if v!="Int" && v!="Sym" {return .None}
+        if labels[i]==index.text {
+            let pred=t.nodes[call.xs[i]].clone()
+            if pred.op!="MINUS" || pred.xs[0]!=condition.xs[0] {return .None}
+            let one=t.nodes[pred.xs[1]].clone()
+            if one.op!="Int" || one.text!="1" {return .None}
+            position=i
+            steps.push(StepPolynomial {coeff:[0]})
+        } else {
+            let step=t.polyStep(call.xs[i],index.text,"acc:${labels[i]}",40)? ?? return .None
+            if step.selfCoeff!=1 {return .None}
+            steps.push(step)
+        }
+    }
+    let input=args[position]
+    let stopAt=SumStop {cutoff,equal:condition.op=="EQ"}
+    let local=table.scope.clone()
+    for i in 0..args.len() {
+        if i==position {continue}
+        let result=m.sumValue(steps[i],input,args[i],stopAt)? ?? return .None
+        local.insert(labels[i].clone(),result)
+    }
+    let end=m.pool.num(cutoff)
+    if !stopAt.equal {
+        if m.pool.cells[input].op=="Int" {
+            if m.pool.int(input)?<cutoff {end=input}
+        } else {
+            let n=m.pool.term(input)?
+            end=m.integerTerm("(ite (<= $n $cutoff) $n $cutoff)")
+        }
+    }
+    local.insert(index.text.clone(),end)
+    .Some(m.values(t,body.xs[1],d,local)?)
 }
 
 test "sum recognition requires the same recursion and an exact predecessor" {
@@ -199,4 +285,44 @@ test "finite differences agree with signed polynomial iteration through degree s
             }
         }
     }
+}
+
+test "tail summaries require simultaneous independent updates and unit descent" {
+    let p=Pool {}
+    let n=p.put("Bound","n",[])
+    let a=p.put("Bound","a",[])
+    let b=p.put("Bound","b",[])
+    let one=p.num(1)
+    let two=p.num(2)
+    let stop=p.put("LE","",[n,two])
+    let step=p.put("MINUS","",[n,one])
+    let skip=p.put("MINUS","",[n,two])
+    let delta=p.put("PLUS","",[n,a])
+    let other=p.put("PLUS","",[b,one])
+    let result=p.put("MINUS","",[a,b])
+    let call=p.put("SelfCall","sum",[delta,step,other])
+    let body=p.put("IF","",[stop,result,call])
+    let t=Task {vars:[],nodes:p.cells,init:body,step:body,prop:body,bound:0,temporal:false}
+    let m=initEncoder()
+    m.tables.push(RecTable {identity:"op:sum",body,binder:"a:n:b",scope:Map.new<str,u64>()})
+    let left=m.pool.num(5)
+    let right=m.pool.num(8)
+    let expected= -3i64
+    for i in 0..151 {
+        if i>2 {expected+=i.to_i64()-1}
+        let count=m.pool.num(i.to_i64())
+        let key=m.pool.put("TUPLE","",[left,count,right])
+        let out=m.tailSum(t,0,key,0)? ?? fail Problem {why:"Expected exact tail sum"}
+        assert out.len()==1 && m.pool.int(out[0].v)?==expected
+    }
+    let hundred=m.pool.num(100)
+    let key=m.pool.put("TUPLE","",[left,hundred,right])
+    t.nodes[call].xs[1]=skip
+    assert m.tailSum(t,0,key,0)?.is_none()
+    t.nodes[call].xs[1]=step
+    t.nodes[call].xs[0]=other
+    assert m.tailSum(t,0,key,0)?.is_none()
+    t.nodes[call].xs[0]=delta
+    t.nodes[call].text="different"
+    assert m.tailSum(t,0,key,0)?.is_none()
 }

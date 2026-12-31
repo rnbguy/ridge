@@ -142,6 +142,16 @@ fn Encoder.domainEdge(mut local:Encoder,t:Task,k:u64,d:u64,sub:Option<u64>,arm:E
             break true
         } else {false}
         if shaped {continue}
+        if t.cardPlan(parts,bound) is .Some(index) {
+            let shape=t.cardShape(parts[index]) ?? fail Problem {why:"Missing cardinality bound"}
+            let g=local.setSlots(t,shape,d,arm.scopes[index],mut names)?
+            domain=local.gate("and",domain,g)
+            if domain=="false" {return domain}
+            names.push("(v_${shape.name}_${d+1} (_ BitVec 32))")
+            bound.push(shape.name.clone())
+            // Keep the original cardinality predicate for duplicate keys.
+            continue
+        }
         // A collection generator may depend on an otherwise open scalar.
         // Introduce one independent leaf and resume dependency resolution.
         let introduced=for i in 0..t.vars.len() {

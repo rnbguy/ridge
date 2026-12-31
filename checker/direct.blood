@@ -38,6 +38,8 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
         return "(* ${std.text.join(factors," ")})"
     }
     if op=="SeqSame" || op=="SeqDiff" {let eq=t.sameSequence(xs[0],xs[1],d,fuel-1)?;return if op=="SeqSame" {eq} else {neg(eq)}}
+    if op=="SeqSize" {return t.seqView(xs[0],"1",d,fuel-1)?.size.clone()}
+    if op=="SeqRead" {return t.seqView(xs[0],t.smt(xs[1],d,fuel-1)?,d,fuel-1)?.item.clone()}
     if op=="Len" && (t.nodes[xs[0]].op=="Var" || t.nodes[xs[0]].op=="PRIME") {return "(select ${t.smt(xs[0],d,fuel-1)?} 0)"}
     if op=="FUN_APP" {
         if t.nodes[xs[0]].op=="Var" || t.nodes[xs[0]].op=="PRIME" {
@@ -118,6 +120,10 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
 fn Task.domainGuard(t:Task,v:str,id:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"SMT term depth"}}
     let n=t.nodes[id].clone()
+    if n.op=="SeqDomain" {
+        let size=t.seqView(n.xs[0],"1",d,fuel-1)?.size.clone()
+        return "(and (<= 1 $v) (<= $v $size))"
+    }
     if n.op=="DOMAIN" && (t.nodes[n.xs[0]].op=="Var" || t.nodes[n.xs[0]].op=="PRIME") {
         let seq=t.smt(n.xs[0],d,fuel-1)?
         return "(and (<= 1 $v) (<= $v (select $seq 0)))"
@@ -154,7 +160,7 @@ fn direct(input:Task,sorts:Vec<str>,sized:bool)->Program fails {Unsupported} {
     let t=input.clone()
     if sorts.contains("Seq(Int)") {
         let arrays=[t.vars[i].clone() for i in 0..sorts.len() if sorts[i]=="Seq(Int)"]
-        t.markSequences(arrays)?
+        t.markSequences(arrays,sized)?
     }
     if sized {t.prepareSized(sorts)?}
     let frames=Vec.new<ScalarFrame>()

@@ -46,6 +46,7 @@ Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and 
 2. **Symbolic arena and encodings**
    - [x] [Summarize unary affine predecessor recurrences](research/unbounded.md) and generate successors from sequence lengths, finite map domains and set carriers.
    - [x] Encode [symbolic integer sequence lengths](research/sized.md), propagate guarded set and function domains and sum unary polynomial increments through degree six.
+   - [x] [Project concatenation and updates, generate sets from cardinality bounds and summarize independent polynomial accumulators](research/sized.md). Check finite restrictions with both explicit engines.
    - [ ] Extend the proof of index safety to expression guards and slices. Cover nested symbolic collections and maps without enumerating every possible domain.
    - [x] Handle finite symbolic key aliases, record defaults independent of integer indices and guarded construction. Retain the zero-fallback probes in [the algorithm log](ALGORITHMS.md).
    - [x] Exercise symbolic indices, nested record and sequence values, aliasing updates to constant total maps and finite controls in the 34-case matrix. Use guarded alternatives for structured values.
@@ -57,7 +58,7 @@ Keep the checker and RPC code in Blood, the browser UI in strict TypeScript and 
    - [x] Check symbolic membership, aliasing keys, mutually recursive operators and order-sensitive MapThenFoldSet with two explicit engines, three Ridge encodings and ITF replay.
    - [x] Project guarded recursive domains and reads without subset expansion. Check direct recursive reads over Nat and Int against TLC and sTLA+.
    - [x] Exercise symbolic Nat recursion with checked unfolding coverage, finite predecessor recursion through 100 and product-valued keys across three encodings.
-   - [ ] Extend recursive domains beyond finite candidates. Handle unbounded recursive arguments and arbitrary symbolic choosers without expanding all subsets.
+   - [ ] Extend unbounded recursion beyond the recognized sums. Handle coupled updates, non-unit descent and arbitrary symbolic choosers without expanding all subsets.
    - [ ] Extend the array encodings beyond integers. Cover arbitrary function domains, nested records, sequences, variants, total maps, symbolic updates and all combinations in a cross-encoding matrix. Keep unsupported shapes explicit.
 3. **Types and frontend**
    - [x] Enforce both nullary result annotation forms and round-trip captured local operators in JSON.

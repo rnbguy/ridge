@@ -3,9 +3,8 @@ namespace parity
 // A failed export, a lost decision or a different earliest violation must
 // never count as a match. Keep the two intentionally ill-typed controls.
 struct RoundTrip {dir:str,bin:str}
-fn RoundTrip.checkedResult(c:RoundTrip,file:str,label:str,relational:bool)->str needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+fn RoundTrip.checkedResult(c:RoundTrip,file:str,label:str,relational:bool,prop:str="Inv")->str needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
     let dir=c.dir.clone()
-    let prop=if label=="mutant" {"Bad"} else {"Inv"}
     let args:Vec<str>=[c.bin.clone(),"check","--ridge-result","--no-deadlock","--length=2","--inv=$prop","--out-dir=$label"]
     if relational {args.push("--relational")}
     args.push(file.clone())
@@ -54,7 +53,29 @@ fn roundtrip(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,st
         std.sys.Stdio.write_out("$file\t$status\t$source\t$json\t$relational\t$restored\t$pass\n")?
     }
     std.sys.Stdio.eprintln("$lost round-trip failures across ${seen.len()} models")
-    if lost==0 && seen.len()==94 {0} else {1}
+    if lost!=0 || seen.len()!=94 {return 1}
+    // Additional controls are outside the frozen 94-input manifest.
+    for entry in ["TailSums 0","RelationConcat 0","RelationCardinality 1","OrderedCardinality 1"] {
+        let parts=entry.split(" ")
+        let name=parts[0].clone()
+        let dir="$base/extra/$name"
+        std.sys.Fs.make_dir_all(dir)?
+        let file="$root/corpus/$name.tla"
+        let emitted=child(dir,[bin.clone(),"typecheck","--output=typed.json",file.clone()],"export")?
+        if emitted.status!=(.Code {code:0}) {return 1}
+        let c=RoundTrip {dir:dir.clone(),bin:bin.clone()}
+        for prop in ["Inv","Bad"] {
+            let want=if prop=="Inv" {"0/bounded/2"} else {"12/violation/${parts[1]}"}
+            let rel=name.starts_with("Relation")
+            let before=c.checkedResult(file,"source-$prop",rel,prop)?
+            let after=c.checkedResult("typed.json","import-$prop",rel,prop)?
+            if !preserves(want,before,after) {
+                std.sys.Stdio.eprintln("$name $prop expected $want got $before and $after")
+                return 1
+            }
+        }
+    }
+    0
 }
 
 // Read actual Apalache exports as an independent check on the wire format.
@@ -76,7 +97,7 @@ fn apalacheIR(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,s
         if emitted.status!=(.Code {code:0}) {return 1}
         let c=RoundTrip {dir:dir.clone(),bin:bin.clone()}
         let good=c.checkedResult("apa.json","import",false)?
-        let mutant=if parts[1]=="-" {"-"} else {c.checkedResult("apa.json","mutant",false)?}
+        let mutant=if parts[1]=="-" {"-"} else {c.checkedResult("apa.json","mutant",false,"Bad")?}
         let pass=good=="0/bounded/2" && (parts[1]=="-" || mutant=="12/violation/${parts[1]}")
         if !pass {errors+=1}
         std.sys.Stdio.write_out("$name\t$good\t$mutant\t$pass\n")?

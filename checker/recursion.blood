@@ -12,6 +12,9 @@ fn Encoder.recEntry(mut m:Encoder,t:Task,frame:u64,key:u64,d:u64)->Vec<Alt> fail
     // Never truncate a feasible call. The frame checks this guard against
     // the reachable prefix before accepting a result, including under negation.
     let symbolic=m.pool.hasTerm(key)
+    if m.tables[frame].active.is_empty() && m.pool.cells[key].op=="TUPLE" {
+        if m.tailSum(t,frame,key,d)? is .Some(values) {return values}
+    }
     if m.tables[frame].active.is_empty() && (symbolic || (m.pool.cells[key].op=="Int" && m.pool.int(key)? > 24)) {
         if m.summed(t,frame,key)? is .Some(value) {return [Alt {v:value}]}
     }

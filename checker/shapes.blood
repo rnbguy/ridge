@@ -25,6 +25,89 @@ fn Task.shape(t:Task,k:u64)->Option<Shape> {
     .None
 }
 
+// Only necessary upper bounds can generate a finite set. A lower bound
+// cannot justify omitting larger successors. The original comparison stays
+// in the conjunction and is evaluated with extensional set cardinality.
+fn Task.cardShape(t:Task,k:u64)->Option<Shape> {
+    let n=t.nodes[k].clone()
+    if n.op!="EQ" && n.op!="LE" && n.op!="GE" && n.op!="LT" && n.op!="GT" {return .None}
+    for side in 0..2 {
+        if side==0 && (n.op=="GE" || n.op=="GT") {continue}
+        if side==1 && (n.op=="LE" || n.op=="LT") {continue}
+        let a=t.nodes[n.xs[side]].clone()
+        let outer=a.op=="PRIME"
+        if outer {a=t.nodes[a.xs[0]].clone()}
+        if a.op!="Cardinality" {continue}
+        let set=t.nodes[a.xs[0]].clone()
+        if !outer {
+            if set.op!="PRIME" {continue}
+            set=t.nodes[set.xs[0]].clone()
+        }
+        if set.op!="Var" {continue}
+        let kind=if n.op=="EQ" {"exact"} else if n.op=="LT" || n.op=="GT" {"below"} else {"atMost"}
+        return .Some(Shape {name:set.text.clone(),kind,rhs:n.xs[1-side]})
+    }
+    .None
+}
+
+// A loose cap before a tighter one must not cause a spurious budget
+// failure. Prefer the smallest known number of slots over a symbolic bound.
+fn Task.cardPlan(t:Task,parts:Vec<u64>,bound:Vec<str>)->Option<u64> {
+    let choice:Option<u64>=.None
+    let best:Option<u64>=.None
+    for i in 0..parts.len() {
+        let .Some(shape)=t.cardShape(parts[i]) else {continue}
+        if bound.contains(shape.name) {continue}
+        let ready=try {t.requireBound(shape.rhs,bound,false)?;true} catch {Problem {..}=>false}
+        if !ready {continue}
+        if choice.is_none() {choice=.Some(i)}
+        let rhs=t.nodes[shape.rhs].clone()
+        if rhs.op!="Int" {continue}
+        let size=std.num.parse_u64(rhs.text) ?? continue
+        if shape.kind=="below" && size>0 {size-=1}
+        if best is .Some(limit) && size>=limit {continue}
+        best=.Some(size)
+        choice=.Some(i)
+    }
+    choice
+}
+
+// Every set of size at most n is the image of n independently guarded
+// slots. With exact size all slots are present. The retained predicate
+// rejects duplicate slots if they reduce the cardinality below n.
+fn Encoder.setSlots(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
+    let label="\"${shape.name}\":\""
+    if !m.typeInfo.contains(label) {fail Problem {why:"Inconclusive: unknown set type"}}
+    let ty=m.typeInfo.split(label)[1].split("\"")[0].clone()
+    if !ty.starts_with("Set(") || !ty.ends_with(")") {fail Problem {why:"Expected set type for cardinality"}}
+    let element=ty[4..ty.len()-1].clone()
+    let options=Vec.new<Alt>()
+    for dom in m.values(t,shape.rhs,d,env)? {
+        if dom.g=="false" {continue}
+        if m.pool.cells[dom.v].op!="Int" {fail Problem {why:"Inconclusive: symbolic cardinality without a finite upper bound"}}
+        let limit=m.pool.int(dom.v)?
+        if limit<0 || (limit==0 && shape.kind=="below") {continue}
+        if shape.kind=="below" {limit-=1}
+        // Extensional duplicate elimination compares every pair.
+        if limit>128 {fail Problem {why:"Inconclusive: set successor cardinality budget"}}
+        m.branchId+=1
+        let members=Vec.new<Alt>()
+        for j in 0..limit.to_u64() {
+            let name="slot_${m.level}_${m.branchId}_$j"
+            let items=m.freshSuccessor(element,name,mut names,32)?
+            let v=if items.len()==1 {items[0].v} else {m.pack("Choice",items)}
+            let g="true"
+            if shape.kind!="exact" {
+                g="present_$name"
+                let _=m.freshSuccessor("Bool",g,mut names,32)?
+            }
+            members.push(Alt {v,g})
+        }
+        options.push(Alt {v:m.pack("Family",members),g:dom.g.clone()})
+    }
+    m.assign(shape.name,d+1,options)
+}
+
 fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut names:Vec<str>)->str fails {Problem,NotFound} {
     let label="\"${shape.name}\":\""
     if !m.typeInfo.contains(label) {fail Problem {why:"Inconclusive: unknown successor shape"}}
@@ -114,4 +197,30 @@ fn Encoder.shaped(mut m:Encoder,t:Task,shape:Shape,d:u64,env:Map<str,u64>,mut na
         options.push(Alt {v:value,g:dom.g.clone()})
     }
     m.assign(shape.name,d+1,options)
+}
+
+test "only necessary cardinality caps can generate a set" {
+    let p=Pool {}
+    let set=p.put("Var","s",[])
+    let prime=p.put("PRIME","",[set])
+    let size=p.put("Cardinality","",[prime])
+    let two=p.num(2)
+    let upper=p.put("LE","",[size,two])
+    let strict=p.put("GT","",[two,size])
+    let reversed=p.put("EQ","",[two,size])
+    let lower=p.put("GE","",[size,two])
+    let wrong=p.put("LT","",[two,size])
+    let big=p.num(10000)
+    let loose=p.put("LE","",[size,big])
+    let now=p.put("Cardinality","",[set])
+    let unprimed=p.put("EQ","",[now,two])
+    let t=Task {vars:["s"],nodes:p.cells,init:now,step:upper,prop:lower,bound:1,temporal:false}
+    for id in [upper,strict,reversed] {
+        let shape=t.cardShape(id) ?? fail Problem {why:"Lost upper bound"}
+        assert shape.name=="s" && shape.rhs==two
+    }
+    assert t.cardPlan([loose,upper],[])==.Some(1u64)
+    assert t.cardPlan([upper,loose],[])==.Some(0u64)
+    assert t.cardPlan([upper],["s"]).is_none()
+    for id in [lower,wrong,unprimed] {assert t.cardShape(id).is_none()}
 }
