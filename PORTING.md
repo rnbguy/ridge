@@ -25,7 +25,7 @@ run=$(mktemp -d "$ROOT/runs/comparison.XXXXXX")
 JVM_ARGS='-XX:TieredStopAtLevel=1 -Xmx900m' "$run/parity" cli evidence/cli.tsv "$ROOT/tools/apalache/bin/apalache-mc" "$ROOT/runs/audit/tla" "$run/oracle" 150 >"$run/oracle.tsv"
 ```
 
-For the explicit suite, use the [TLC v1.8.0 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0) at tools/tla2tools-1.8.0.jar with SHA-256 660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8. The replay and benchmark suites use the TLC bundled with Apalache.
+For the explicit suite, use the [TLC v1.8.0 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0) (revision 209da27) at tools/tla2tools-1.8.0.jar with SHA-256 649f217632db06cd5ae2f6e4fc82a0ea0872e6471f7b6b59fe19a3e02db5abdf. The replay and benchmark suites use the TLC bundled with Apalache.
 
 Run timings alone with JVM_ARGS and JVM_GC_ARGS unset. The browser test requires the rebuilt site on port 8000 and installed Playwright Chromium. See README for the WASM build.
 
