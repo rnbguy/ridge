@@ -189,6 +189,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64 > SHA256SUMS
-          sha256sum -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64 SHA256SUMS
+          assets=(ridge-linux-x86_64 ridge-linux-arm64 ridge-macos-arm64)
+          sha256sum "${assets[@]}" | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Ridge $GITHUB_REF_NAME" --generate-notes "${assets[@]}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+            --jq '.assets[] | (.digest | ltrimstr("sha256:")) + "  " + .name' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/published"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/published"

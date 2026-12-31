@@ -4,7 +4,7 @@ Start in a fresh checkout on x86-64 Ubuntu 24.04 with Git, curl and sudo. For a 
 
 ## Dependencies
 
-For the complete reference suite, start with a clean Ubuntu 24.04 checkout. For CI and a standalone build, install clang-18, lld-18, Node 24 and Python pip, then run `distribution/bootstrap.sh` instead of this block. The browser runtime and native parser are pinned to sTLA+ 1.13.0.
+For the complete reference suite, start with a clean Ubuntu 24.04 checkout. For CI and a standalone build, install clang-18, lld-18, Node 24 and Python pip, then run `distribution/bootstrap.sh` instead of this block. The browser runtime and native parser are pinned to sTLA+ 1.36.0.
 
 ```bash
 set -euo pipefail
@@ -14,9 +14,8 @@ fetch() { curl --retry 3 -fsSL "$1" -o "$2"; echo "$3  $2" | sha256sum -c -; }
 
 fetch https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz blood-0.0.26-linux-x86_64.tar.gz 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 tar xf blood-0.0.26-linux-x86_64.tar.gz
-fetch https://github.com/vjeux/stlaplus/releases/download/v1.13.0/stla-linux-x86_64.tar.gz stla-linux-x86_64.tar.gz 40dcb7d4868328000ee64f5499514ce30efc5b78f973e8304ffca2f02c7cf0f4
-tar xf stla-linux-x86_64.tar.gz
-fetch https://raw.githubusercontent.com/vjeux/stlaplus/30e09e7adc58f12a560ddb78469c11d97dc539ae/check/stla.wasm.gz ../web/stla.wasm.gz 69ea307927a2303350b3f10b8018cb6e595f286e29185e64a8ae6d10a4bacbce
+source ../distribution/stla.sh
+stla_install
 
 
 fetch https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache.tgz apalache.tgz 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
@@ -27,7 +26,7 @@ fetch https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar 
 
 
 git clone -q --depth 1 -b v0.63.0 https://github.com/apalache-mc/apalache reference
-git clone -q --filter=blob:none --sparse --depth 1 -b v1.13.0 https://github.com/vjeux/stlaplus.git stla-src
+git clone -q --filter=blob:none --sparse --depth 1 -b "v$stla_version" https://github.com/vjeux/stlaplus.git stla-src
 
 
 sudo apt-get update -qq; sudo apt-get install -y -qq python3-pip time

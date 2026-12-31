@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ./env.sh
+source distribution/stla.sh
 unset RIDGE_DARWIN_LINK RIDGE_SECTION
 mkdir -p runs
 tmp=$(mktemp -d "$ROOT/runs/bundle.XXXXXXXX")
@@ -14,9 +15,16 @@ if [[ $# != 0 ]]; then
   distribution/arm.sh --macos-deps "$deps"
   export BLOOD_CC="$ROOT/distribution/darwin-clang" RIDGE_DARWIN_LINK="$deps/link"
   target=(--target aarch64-apple-darwin)
-elif [[ $(uname -m) == x86_64 ]]; then
-  echo '5bced4401cd76d5acab201353ae29ae4462d8e6fd752511cbc0a7a3c30517c45  tools/stla/stla' | sha256sum -c -
+  stla_platform macos-arm64
+else
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) stla_platform linux-x86_64 ;;
+    Linux-aarch64) stla_platform linux-arm64 ;;
+    Darwin-arm64) stla_platform macos-arm64 ;;
+    *) exit 2 ;;
+  esac
 fi
+echo "$stla_binary  $deps/stla/stla" | shasum -a 256 -c -
 p="$tmp/payload"
 mkdir -p "$p"/{bin,lib,licenses/stla,licenses/blood} "$tmp/launcher"
 blood pkg fetch --frozen

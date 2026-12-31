@@ -8,7 +8,7 @@ fn adjudicate(kind:str,run:str,data:Expectations)->bool {
     let manifest=data.manifest.clone()
     let want=[l.clone() for l in baseline.lines() if l!=""]
     let got=[l.clone() for l in run.lines() if l!=""]
-    let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>38u64,"explicit"=>9u64,_=>return false}
+    let count=match kind {"cli"=>344u64,"types"=>71u64,"docs"=>14u64,"tut"=>20u64,"regress"=>4u64,"e2e"=>38u64,"explicit"=>11u64,_=>return false}
     if want.len()!=count || got.len()!=count {return false}
     let seen=Map.new<str,bool>()
     let used=0u64

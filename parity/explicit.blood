@@ -1,19 +1,21 @@
 namespace parity
 
-// The two semantic cases and help check from Apalache's
-// test/tla/tlc-integration-tests.md. Use its pinned TLC for this suite.
+// Include a late violation after enough transitions to exercise compiled
+// callbacks in sTLA+. On a swapped INSTANCE, the callback must see b, not a.
+// Test the explicit runtimes independently of the bounded checker.
 fn explicitSuite(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
     if std.sys.Fs.exists(base)? || !base.starts_with("/") {return 2}
     let failures=0u64
     std.sys.Stdio.write_out("case\tengine\tstatus\tconfirmed\n")?
     for tool in ["tlc","stla","blood"] {
-        for model in ["help","TestVariants","TestApalache"] {
-            if model=="help" && tool=="blood" {continue}
+        for model in ["help","TestVariants","TestApalache","Exchange"] {
+            if (model=="help" || model=="Exchange") && tool=="blood" {continue}
             let dir="$base/$tool-$model"
             std.sys.Fs.make_dir_all(dir)?
-            for file in ["Apalache.tla","Variants.tla","TestVariants.tla","TestApalache.tla","test.cfg"] {
-                std.sys.write_text("$dir/$file",std.sys.Fs.read_text("$root/runs/audit/tla/$file")?)?
-            }
+            let exchange=model=="Exchange"
+            let from=if exchange {"$root/research/explicit"} else {"$root/runs/audit/tla"}
+            let files:Vec<str>=if exchange {["Selection.tla","Exchange.tla","Exchange.cfg"]} else {["Apalache.tla","Variants.tla","TestVariants.tla","TestApalache.tla","test.cfg"]}
+            for file in files {std.sys.write_text("$dir/$file",std.sys.Fs.read_text("$from/$file")?)?}
             let cmd:Vec<str> = []
             let expected="Model checking completed. No error has been found."
             if tool=="blood" {
@@ -27,12 +29,17 @@ fn explicitSuite(root:str,bin:str,base:str)->u8 needs {std.sys.Process,std.sys.F
                     cmd.push("-help")
                     expected="The model checker"
                 } else {
-                    for arg in ["-workers","1","-config","test.cfg","$model.tla"] {cmd.push(arg.clone())}
+                    let config=if exchange {"Exchange.cfg"} else {"test.cfg"}
+                    if exchange {expected="Invariant Inv is violated"}
+                    for arg in ["-workers","1","-config",config,"$model.tla"] {cmd.push(arg.clone())}
                 }
             }
             let result=child(dir,cmd,"check")?
             let status=match result.status {.Code {code}=>code,_=>255u8}
-            let confirmed=status==(if model=="help" {1u8} else {0u8}) && (result.stdout.contains(expected) || result.stderr.contains(expected))
+            let want=if exchange {12u8} else if model=="help" {1u8} else {0u8}
+            let output=result.stdout.clone()
+            output.push(result.stderr)
+            let confirmed=status==want && output.contains(expected) && (!exchange || (output.contains("n = 301") && output.contains("ok = FALSE")))
             if !confirmed {failures+=1}
             std.sys.Stdio.write_out("$model\t$tool\t$status\t$confirmed\n")?
         }
