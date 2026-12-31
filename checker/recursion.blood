@@ -213,17 +213,19 @@ fn Encoder.recCall(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt> 
         m.tables.push(RecTable {identity:name.clone(),body:n.xs[count],binder,scope})
     }
     let result=Vec.new<Alt>()
-    let saved=m.path.clone()
     for r in rows {
         // Only the selected tuple needs to be in the recursion domain.
-        m.path=m.gate("and",saved,r.g)
+        // Guard faults after evaluation so a total call adds no SMT gates.
+        let prior=m.invalid.clone()
+        m.invalid="false"
         let key=if count==1 {r.args[0]} else {m.pool.put("TUPLE","",r.args.clone())}
         for value in m.recEntry(t,frame,key,d)? {
             let g=m.gate("and",r.g,value.g)
             m.add(mut result,value.v,g)
         }
+        let active=m.gate("and",r.g,m.invalid)
+        m.invalid=m.gate("or",prior,active)
     }
-    m.path=saved
     if root {let _=m.tables.pop()?}
     result
 }
