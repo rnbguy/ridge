@@ -12,12 +12,14 @@ Ridge is a symbolic TLA+ model checker written in Blood. Use the Apalache-style 
 
 ## Releases and upgrades
 
-[Ridge v0.1.0-alpha.4](https://github.com/rnbguy/ridge/releases/tag/v0.1.0-alpha.4) was the first release to fix [R01–R05](research/soundness/README.md) and [R06–R13](research/audit-followup.md). **Rerun checks you relied on from earlier builds.** Those builds could miss violations involving operator names or TLC overrides and report invalid sequence counterexamples.
+**[Upgrade to Ridge v0.1.0-alpha.5](https://github.com/rnbguy/ridge/releases/tag/v0.1.0-alpha.5) and rerun affected checks.** Two confirmed errors in alpha.4 can hide counterexamples.
 
-**Rerun affected alpha.4 checks with a [build from main](SETUP.md).** Two cases can hide a counterexample.
+- With `--relational`, a [sequence that grows](corpus/RelationGrowth.tla) beyond its initial `Gen` capacity could incorrectly pass. Alpha.5 finds the violating two-element sequence at depth one.
+- [Repeated constraints](corpus/SharedBindings.tla) on a state variable could incorrectly produce an empty initial state set. Run `ridge check --inv=Bad --length=2 --no-deadlock corpus/SharedBindings.tla` to see the corrected trace from `x = 1` to `x = 2`.
 
-- A [sequence that grows](corpus/RelationGrowth.tla) beyond its initial `Gen` capacity can pass incorrectly with `--relational`.
-- [Repeated constraints](corpus/SharedBindings.tla) on a state variable can incorrectly produce an empty initial state set. Run `ridge check --inv=Bad --length=2 --no-deadlock corpus/SharedBindings.tla` to see the corrected trace from `x = 1` to `x = 2`.
+Alpha.5 also fixes [symbolic function domains and counterexample enumeration](research/independence/README.md#ridge-controls), extends [sequence and recursion support](research/sized.md) and bundles sTLA+ 1.37.0.
+
+If you used alpha.3 or earlier, rerun checks you relied on. Alpha.4 fixed [R01–R05](research/soundness/README.md) and [R06–R13](research/audit-followup.md), including missed violations involving operator names or TLC overrides and invalid sequence counterexamples.
 
 Download the executable for your platform from [GitHub Releases](https://github.com/rnbguy/ridge/releases). Compare the downloaded file’s SHA-256 digest with the one GitHub lists for that asset.
 

@@ -21,6 +21,12 @@ The optimized launcher includes a compressed tar archive with the core checker, 
 
 On Linux, use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, GMP, coreutils, gzip and GNU tar. Use a private, writable, executable HOME or absolute XDG_CACHE_HOME on a trusted local filesystem. Avoid colons in the cache path. The first run verifies the archived SHA-256 digest and atomically installs about 93 MiB into a content-addressed directory under `$XDG_CACHE_HOME/ridge` or `$HOME/.cache/ridge`. The digest detects accidental corruption. It does not authenticate the publisher. Later launches trust the private cache. Remove the corresponding cache directory while Ridge is stopped to force re-extraction. Do not redistribute before reviewing the bundled licenses and source obligations.
 
+## Release cadence
+
+Group changes on `main` until the published build is materially behind. A confirmed missed violation, a substantial new checking capability or several accumulated improvements can justify a release. Routine commits stay on `main` until the next milestone.
+
+Update the [upgrade guidance](../README.md#releases-and-upgrades) and tag the release commit. The [tag workflow](../.github/workflows/ci.yml) tests the three native packages and the browser build before publication. Verify the published assets and include any checks users should rerun in the release notes.
+
 ## Reproduce
 
 On ARM64, run `distribution/arm.sh`, `distribution/build.sh` and `distribution/arm-smoke.sh` in a fresh checkout. The ARM packages use static cvc5 1.5.0. The macOS package uses a relative library path and ad hoc signing.
@@ -72,4 +78,3 @@ RIDGE_BIN="$PWD/ridge" blood test ridge_rpc --engine native --frozen
 ```
 
 The WASM build stages workspace sources and the same lock in a temporary directory to change linker flags locally. The self-extracting launcher is generated in a separate directory after the payload is hashed. Its generated package has zero dependencies and locks offline. The RPC and core packages build from the root workspace.
-
