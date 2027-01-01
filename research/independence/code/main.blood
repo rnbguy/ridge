@@ -1,0 +1,114 @@
+namespace independence
+
+struct Suite {root:str,bin:str,base:str}
+fn Suite.check(s:Suite,row:str,mode:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
+    let root=s.root.clone()
+    let bin=s.bin.clone()
+    let folder=s.base.clone()
+    let v=row.split(" ")
+    let spec=v[0].clone()
+    let prop=v[1].clone()
+    let depth=v[2].clone()
+    let expected=v[3].clone()
+    let dial=v[4].clone()
+    let dir="$folder/$spec-$prop/$mode"
+    if std.sys.Fs.exists(dir)? {return false}
+    std.sys.Fs.make_dir_all(dir)?
+    let name="$spec.tla"
+    std.sys.write_text("$dir/$name",std.sys.Fs.read_text("specs/$name")?)?
+    std.sys.write_text("$dir/$spec.cfg","INIT Init\nNEXT Next\nINVARIANT $prop\n")?
+    let args:Vec<str>=[]
+    let explicit=mode=="tlc" || mode=="stla"
+    let ridge=mode.starts_with("ridge")
+    if explicit {
+        args=explicitArgs(root,mode)
+        for a in ["-workers","1","-deadlock",spec.clone()] {args.push(a.clone())}
+    } else {
+        args=[if ridge {bin} else {"$root/tools/apalache/bin/apalache-mc"},"check","--length=$depth","--inv=$prop","--no-deadlock"]
+        if ridge {args.push("--independent");args.push("--ridge-result")}
+        if dial=="cinit" {args.push("--cinit=ChooseParams")}
+        if mode.ends_with("-array") {args.push("--smt-encoding=arrays")}
+        if mode.ends_with("-fun") {args.push("--smt-encoding=funArrays")}
+        if mode=="ridge-rel" {args.push("--relational")}
+        args.push(name.clone())
+    }
+    let cmd=std.sys.command("timeout")
+    std.sys.in_dir(mut cmd,dir)
+    for a in ["-k","3","18"] {std.sys.arg(mut cmd,a)}
+    for a in args {std.sys.arg(mut cmd,a)}
+    let run=std.sys.Process.run_status(cmd)?
+    std.sys.write_text("$dir/stdout.txt",run.stdout)?
+    std.sys.write_text("$dir/stderr.txt",run.stderr)?
+    let code=match run.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
+    let log=run.stdout
+    let answer="other"
+    if code==124 {answer="timeout"}
+    if explicit {
+        if code==0 && log.contains("No error has been found") && log.contains("0 states left on queue") {answer="pass"}
+        if code==12 && log.contains("Invariant $prop is violated") && (log.contains("State 1:") || log.contains("is violated by the initial state")) && !log.contains("unexpected exception") {answer="fail"}
+    } else if ridge {
+        let path="$dir/_ridge-out/result.json"
+        if std.sys.Fs.exists(path)? {
+            let res=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+            let verdict=res.field("verdict")?.as_str()?
+            answer=verdict.clone()
+            if verdict=="bounded" || verdict=="violation" {
+                let jobs=res.field("obligations")?
+                let item=jobs.next_elem()? ?? return false
+                let reached=std.num.parse_u64(v[6])?
+                let witness=std.sys.Fs.exists("$dir/_ridge-out/violation.itf.json")?
+                let valid=jobs.next_elem()?.is_none() && item.field("property")?.as_str()?==prop &&
+                    item.field("verdict")?.as_str()?==verdict && item.field("level")?.as_str()?=="state" &&
+                    item.field("reached")?.as_u64()?==reached && res.field("reached")?.as_u64()?==reached &&
+                    res.field("bound")?.as_u64()?==std.num.parse_u64(depth)? && res.field("property")?.as_str()?==prop &&
+                    res.field("deadlockMode")?.as_str()?=="off"
+                if valid && code==0 && verdict=="bounded" && !witness {answer="pass"}
+                if valid && code==12 && verdict=="violation" && witness {answer="fail"}
+            }
+        }
+    } else {
+        if code==0 && log.contains("Checker reports no error up to computation length $depth") {answer="pass"}
+        if code==12 && log.contains("state invariant ") && log.contains(" violated.") {answer="fail"}
+    }
+    let comparison=if expected==answer {"agrees"} else if answer=="pass" || answer=="fail" {"disagrees"} else {"unresolved"}
+    std.sys.Stdio.write_out("$spec\t$prop\t$depth\t$expected\t$mode\t$code\t$answer\t$comparison\n")?
+    // Reference discrepancies are evidence. The expected result comes
+    // from the model, never a vote or a successful process exit alone.
+    if ridge {return expected==answer}
+    answer=="pass" || answer=="fail" || code==75 || (explicit && code==151) || (!explicit && code==255 && log.contains("EXITCODE: ERROR"))
+}
+pub fn main()->u8 fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
+    provide {std.sys.Host} {
+        let args=std.os.args()
+        if args.len()!=4 || !args[3].starts_with("/") {return 2}
+        let op=args[0].clone()
+        let root=args[1].clone()
+        let bin=args[2].clone()
+        let base=args[3].clone()
+        let suite=Suite {root,bin,base}
+        if op=="replay" {return suite.witnesses("matrix.txt")?}
+        if std.sys.Fs.exists(suite.base)? {return 2}
+        if op=="controls" {return suite.controls()?}
+        if op!="gate" && op!="compare" {return 2}
+        std.sys.Stdio.write_out("model\tproperty\tbound\texpected\tchecker\texit\tobserved\tcomparison\n")?
+        let data=std.sys.Fs.read_text("matrix.txt")?
+        let seen=Map.new<str,bool>()
+        let bad=0u64
+        let count=0u64
+        for line in data.lines() {
+            if line=="" || line.starts_with("#") {continue}
+            let fields=line.split(" ")
+            if fields.len()!=7 || (fields[3]!="pass" && fields[3]!="fail") {return 2}
+            let key="${fields[0]}/${fields[1]}"
+            if seen.contains(key) {return 2}
+            seen.insert(key,true)
+            for mode in fields[5].split(",") {
+                if op=="gate" && !mode.starts_with("ridge") {continue}
+                if !suite.check(line,mode)? {bad+=1}
+                count+=1
+            }
+        }
+        let expected=if op=="gate" {159u64} else {372u64}
+        if bad>0 || count!=expected || seen.len()!=66 {1} else {0}
+    }
+}

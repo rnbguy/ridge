@@ -1,0 +1,1 @@
+{"#meta":{"loopStart":0},"vars":["s","f"],"states":[{"s":{"#set":[{"#bigint":"1"},{"#bigint":"2"}]},"f":{"#map":[[{"#bigint":"1"},{"#bigint":"10"}],[{"#bigint":"2"},{"#bigint":"20"}]]}},{"s":{"#set":[{"#bigint":"1"},{"#bigint":"2"}]},"f":{"#map":[[{"#bigint":"1"},{"#bigint":"10"}],[{"#bigint":"2"},{"#bigint":"20"}]]}}]}

@@ -1,22 +1,72 @@
 namespace ridge
 
-fn Tree.bindConstants(t:Tree,k:u64,mut ir:Pool,mut scope:Map<u64,u64>) fails {Problem,NotFound} {
+// Only mandatory conjuncts can define constants. Lower right sides with
+// declaration IDs as placeholders, so LET, helper operators and substitutions
+// contribute their actual free dependencies. Do not retain provisional cells.
+priv fn Tree.constantEquations(t:Tree,k:u64,mut rhs:Map<u64,u64>) fails {Problem,NotFound} {
+    if t.nodes[k].tag!="OpApplNode" {fail Problem {why:"Expected constant definition"}}
     let args=t.nodes[t.child(k,"operands")].kids.clone()
     let op=code(t.intrinsic(t.op(k)?)?)
     if op=="AND" {
-        for a in args {t.bindConstants(a,mut ir,mut scope)?}
+        for a in args {t.constantEquations(a,mut rhs)?}
         return
     }
-    if op!="EQ" || args.len()!=2 {fail Problem {why:"Expected constant definition"}}
+    if op!="EQ" || args.len()!=2 || t.nodes[args[0]].tag!="OpApplNode" {fail Problem {why:"Expected constant definition"}}
     let lhs=args[0]
     if t.name(lhs)?=="'" {lhs=t.first(t.child(lhs,"operands"))}
     let key=t.op(lhs)?
-    if t.nodes[key].tag!="OpDeclNode" || t.value(key,"kind")=="3" || scope.contains(key) {
-        fail Problem {why:"Expected a single assignment per constant"}
+    if t.nodes[key].tag!="OpDeclNode" || t.value(key,"kind")=="3" || rhs.contains(key) {
+        fail Problem {why:"Expected constant definition"}
     }
-    let val=t.lower(mut ir,args[1],scope,150)?
-    if ir.cells[val].op=="Gen" {fail Problem {why:"Expected constant definition"}}
-    scope.insert(key,val)
+    rhs.insert(key,args[1])
+}
+priv fn Pool.dependencies(p:Pool,root:u64,refs:Map<u64,u64>)->Vec<u64> {
+    let todo:Vec<u64>=[root]
+    let seen=Map.new<u64,bool>()
+    let deps=Vec.new<u64>()
+    while !todo.is_empty() {
+        let k=todo.pop() ?? break
+        if seen.contains(k) {continue}
+        seen.insert(k,true)
+        if refs.lookup(k) is .Some(key) {deps.push(key)}
+        for child in p.cells[k].xs {todo.push(child)}
+    }
+    deps
+}
+fn Tree.bindConstants(t:Tree,k:u64,mut ir:Pool,mut scope:Map<u64,u64>) fails {Problem,NotFound} {
+    let rhs=Map.new<u64,u64>()
+    t.constantEquations(k,mut rhs)?
+    let probe=ir.clone()
+    let env=scope.clone()
+    let refs=Map.new<u64,u64>()
+    let deps=Map.new<u64,Vec<u64>>()
+    for key in rhs.keys_view() {
+        if scope.contains(key) {fail Problem {why:"Expected constant definition"}}
+        let ref=probe.put("ConstantRef","$key",[])
+        env.insert(key,ref)
+        refs.insert(ref,key)
+    }
+    for key in rhs.keys_view() {
+        let body=t.lower(mut probe,rhs.get(key)?,env,150)?
+        deps.insert(key,probe.dependencies(body,refs))
+    }
+    // A residual cycle is a simultaneous constraint. Let prepare lower the
+    // complete original relation, with every unresolved parameter stable.
+    let remaining=rhs.len()
+    while remaining>0 {
+        let previous=remaining
+        for key in rhs.keys_view() {
+            if scope.contains(key) {continue}
+            let ready=true
+            for dep in deps.get(key)? {if !scope.contains(dep) {ready=false}}
+            if !ready {continue}
+            let value=t.lower(mut ir,rhs.get(key)?,scope,150)?
+            if ir.cells[value].op=="Gen" {fail Problem {why:"Expected constant definition"}}
+            scope.insert(key,value)
+            remaining-=1
+        }
+        if previous==remaining {fail Problem {why:"Expected constant definition"}}
+    }
 }
 
 fn Pool.literal(mut p:Pool,s:str,fuel:u64)->u64 fails {Problem} {

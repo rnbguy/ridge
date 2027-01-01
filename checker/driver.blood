@@ -2,7 +2,7 @@ namespace ridge
 struct Options {
     destination:str="",
     startNs:u64=0,parsedNs:u64=0,loweredNs:u64=0,typedNs:u64=0,
-    relational:bool=false,result:bool=false,force:str="auto",
+    independent:bool=false,relational:bool=false,result:bool=false,force:str="auto",
     legacyRecords:bool=false,
     inferMissing:bool=false,
     satThreads:u64=1,smtThreads:u64=1,workers:u64=1,portfolio:bool=false,
@@ -33,7 +33,9 @@ fn prepare(t:Tree,o:Options)->Task fails {Problem,NotFound} {
         let c=t.first(t.child(t.defn(o.cinit)?,"body"))
         let bindings=scope.clone()
         try {
-            t.bindConstants(c,mut ir,mut bindings)?
+            let resolved=ir.clone()
+            t.bindConstants(c,mut resolved,mut bindings)?
+            ir=move resolved
             scope=move bindings
         } catch {
             Problem {why}=>{
@@ -331,13 +333,13 @@ fn run(input:Options) -> u8 needs {std.sys.Clock, std.sys.Stdio,std.sys.Fs,std.s
         },
         _=>?
     }
-    if o.cmd=="replay" {std.sys.Stdio.write_out(replay(tree,o,types)?)?;return 0}
+    if o.cmd=="replay" {std.sys.Stdio.write_out(replay(tree,t,o,types)?)?;return 0}
     if o.cmd=="typecheck" { if o.output!="" {
         for name in signatures.keys_view() {tree.types.insert(name.clone(),signatures.get(name)?)}
         emitSource(o,tree)?
     };std.sys.Stdio.write_out("Types: $types\n")?;return 0 }
     if o.cmd=="tracee" {
-        let data=traceValues(t,o,types,signatures,std.sys.Fs.read_text(o.trace)?)?
+        let data=traceValues(t,o,types,signatures,tree,std.sys.Fs.read_text(o.trace)?)?
         writeResult(o,"example.itf.json",data)?
         return 0
     }
@@ -418,29 +420,48 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
     let results=Results {}
     for job in jobs {
         let q=job.options.clone()
-        let r=if q.portfolio {portfolio(job.task,tree,q,source,job.types)?}
+        let r=try {
+            if q.portfolio {portfolio(job.task,tree,q,source,job.types)?}
             else if q.cvc {cvcSolve(job.task,tree,q,source,job.types)?}
             else {solve(job.task,tree,q,source,job.types,false)?}
+        } catch {
+            Problem {why}=>{
+                let failure=failureKind(why).label()
+                recordFailure(q,failure,why,failedRows(jobs,results.rows,failure))?
+                fail Problem {why}
+            },
+            std.sys.IoError {kind,path}=>{
+                recordFailure(q,"inconclusive","Solver I/O error",failedRows(jobs,results.rows,"inconclusive"))?
+                fail std.sys.IoError {kind,path}
+            },
+            _=>?
+        }
         results.add(job,r)
     }
     let report=results.finish()?
     o=jobs[results.selected].options.clone()
     if jobs.len()>1 {
         for row in report.outcomes {
-            std.sys.Stdio.write_out("${row.property} (${row.level}) ${row.verdict} at ${row.reached}\n")?
+            let label=if row.level=="deadlock" {"Deadlock check"} else {"${row.property} (${row.level})"}
+            std.sys.Stdio.write_out("$label ${row.verdict} at ${row.reached}\n")?
         }
     }
     if report.inductive {std.sys.Stdio.write_out("Inductive map bound established. Checked one reachable path through the bound.\n")?}
     std.sys.Stdio.write_out("Depth ${report.depth} · ${report.cells} cells · ${report.guards} guards\n")?
     if o.profile {
         let endNs=std.sys.Clock.now()
+        // The frontend clock belongs to the whole request. A later
+        // obligation can supply the selected witness without owning it.
+        let timing=jobs[0].options.clone()
+        let nodes=jobs[results.selected].task.nodes.len()
         std.sys.Fs.make_dir_all(o.dir)?
         let dest="${o.dir}/profile.tsv"
         if std.sys.Fs.exists(dest)? {fail Problem {why:"Profile already exists"}}
+        if report.plan.explanation!="" {std.sys.Stdio.write_out("Plan ${report.plan.explanation}\n")?}
         if o.portfolio || o.representation!="default" {
             std.sys.Stdio.write_out("Plan ${report.plan.mode} · ${report.plan.merges} merges · ${report.plan.switches} changes\n")?
         }
-        std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\tfrontend_ns\tlower_ns\ttype_ns\tsearch_ns\n${report.depth}\t${t.nodes.len()}\t${report.cells}\t${report.guards}\t${report.bytes}\t${o.parsedNs-o.startNs}\t${o.loweredNs-o.parsedNs}\t${o.typedNs-o.loweredNs}\t${endNs-o.typedNs}\n")?
+        std.sys.write_text(dest,"depth\tir_nodes\tcells\tguards\tsmt_bytes\tfrontend_ns\tlower_ns\ttype_ns\tsearch_ns\n${report.depth}\t$nodes\t${report.cells}\t${report.guards}\t${report.bytes}\t${timing.parsedNs-timing.startNs}\t${timing.loweredNs-timing.parsedNs}\t${timing.typedNs-timing.loweredNs}\t${endNs-timing.typedNs}\n")?
     }
     if report.example!="" {
         std.sys.Fs.make_dir_all(o.dir)?
@@ -468,10 +489,14 @@ priv fn execute(jobs:Vec<Obligation>,tree:Tree,source:str)->u8 needs {std.sys.Cl
         }
         std.sys.write_text(file,report.trace)?
         report.publish(o)?
-        std.sys.Stdio.write_out("Violation at ${report.depth}. ${o.displayDir()}/violation.itf.json\n")?
+        let label=if report.deadlock && o.independent {"Deadlock"} else {"Violation"}
+        std.sys.Stdio.write_out("$label at ${report.depth}. ${o.displayDir()}/violation.itf.json\n")?
         return 12
     }
     report.publish(o)?
+    if !o.skipDeadlock && !o.exact && o.cmd=="check" {
+        std.sys.Stdio.write_out("Compatibility search does not exclude every reachable deadlock. Use --independent for a separate exact check.\n")?
+    }
     if o.atDepth {std.sys.Stdio.write_out("No violation at the requested depth ${t.bound} on this symbolic prefix.\n")?}
     else if report.depth<t.bound {std.sys.Stdio.write_out("No violation through ${report.depth}. Frontier exhausted before bound ${t.bound}.\n")?}
     else {std.sys.Stdio.write_out("No violation through ${t.bound}\n")?}
@@ -487,6 +512,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
     let smtprof=false
     for j in 1..a.len() {
         if a[j].starts_with("--") {o.cli.push(a[j].split("=")[0].clone())}
+        if a[j]=="--independent" {o.independent=true;continue}
         if a[j]=="--relational" {o.relational=true;continue}
         if a[j]=="--ridge-result" {o.result=true;continue}
         let flag=a[j].split("=")
@@ -568,6 +594,7 @@ fn arguments(a:Vec<str>)->Options fails { Problem } {
             _=>fail Problem {why:a[j].clone()}
         }
     }
+    if o.independent && o.cmd!="check" && o.cmd!="replay" {fail Problem {why:"Unsupported independent command"}}
     o.profile=profile || smtprof
     if o.cmd!="transpile" && o.cmd!="simulate" && o.cmd!="parse" && o.cmd!="check" && o.cmd!="typecheck" && o.cmd!="fmt" && o.cmd!="ir" && o.cmd!="highlight" && o.cmd!="replay" { fail Problem {why:"Unknown command"} }
     o
@@ -590,7 +617,7 @@ pub fn main() -> u8 fails { std.Malformed, std.sys.IoError, xml.Error } {
             for arg in argv {
                 if arg=="--version" {std.sys.Stdio.write_out("Ridge (Blood) · Apalache compatibility target 0.63.0\n")?;return 0}
                 if arg=="--help" || arg=="-h" {
-                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --relational        resolve typed successor constraints including structured values\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=A,B           check state, action or history invariants\n  --temporal=P,Q      check bounded loops alongside invariants\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
+                    std.sys.Stdio.write_out("Usage: ridge <parse|typecheck|check|simulate|test|tracee|transpile|config|replay|fmt|ir|highlight> [options] Module.tla\n  ridge test Module.tla Before Action Assertion\n  ridge server --server-type=checker|explorer --port=8822 (bundle)\n  --init=Init --next=Next --length=10\n  --independent       check exact deadlocks separately and resolve relational dependencies\n  --relational        resolve typed successor constraints including structured values\n  --ridge-result      write result.json with verdict and scope\n  --exact-deadlock    check reachable sources through the final depth\n  --inv=A,B           check state, action or history invariants\n  --temporal=P,Q      check bounded loops alongside invariants\n  --smt-encoding=oopsla19|arrays|funArrays\n  --solver-threads=N   native Z3 threads\n  --workers=N          parallel simulation paths\n  --portfolio          race adaptive and threshold plans\n  --representation=default|fixed|threshold|adaptive (experimental)\n  --config=FILE       read TLC configuration\n  --out-dir=DIR       write results\nIncomplete encodings may return inconclusive. A bounded pass is not a proof.\n")?
                     return 0
                 }
             }

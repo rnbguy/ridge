@@ -20,6 +20,12 @@ ridge fmt examples/NatCounter.tla
 
 A check without a property can establish a path without establishing deadlock freedom. Use `--exact-deadlock` where supported. See [coverage](../COVERAGE.md) for restrictions.
 
+## Trace integrity
+
+Both `replay` and `tracee` check the ITF variable header, any recorded frame indices and repeated parameters against the typed states. Standard `loop` points from the last state back to the indexed state. Ridge's older `#meta.loopStart` uses a duplicated endpoint and must close there. An ambiguous unmarked lasso needs an explicit target. Apalache monitor traces use the source of the first edge entering `__InLoop` and must match the saved variables. Set, map and record order has no effect on state equality.
+
+Replay generates a constrained TLA+ module. A successful translation alone says nothing about reachability. Run that module with a model checker and confirm the named violation at the expected depth. The [independent regression suite](../research/independence/README.md) runs this check on both explicit engines.
+
 ## Scope and diagnostics
 
 ```sh
@@ -44,6 +50,20 @@ For a successful simulation, `reached` is the maximum sampled depth, `shortestRu
 | unsupported, ill-typed, invalid-input, resource-limit, unknown, timeout, cancelled, inconclusive | No successful verification claim |
 
 The default deadlock check can miss a terminal state while another branch continues. `--exact-deadlock` checks each reachable state for a successor through the final depth, including the initial state at bound zero. `--no-deadlock` disables the check. The last explicit mode controls the CLI request.
+
+### Independent checking
+
+Use `--independent` to check deadlocks as a separate exact obligation, even when an invariant fails first. It also enables simultaneous successor solving for a primed read before assignment. The default CLI retains the Apalache-style ordering rule. Use `--no-deadlock` to ask only about properties in either mode.
+
+```sh
+out=$(mktemp -d)
+ridge check --independent --ridge-result --inv=Inv,CanMove --length=2 --out-dir="$out" research/independence/specs/PartialSink.tla
+cat "$out/result.json"
+```
+
+This example exits 12. The state invariant holds through depth 2. `CanMove` fails at depth 0 and the deadlock row confirms the same sink. Read `obligations` for each answer. A failed solver call has no reached depth and subsequent unattempted properties are marked `not-run`. The top-level `deadlockVerdict` distinguishes a counterexample, a completed bounded check, an incomplete result, compatibility coverage (`not-exhaustive`) and a disabled check (`off`).
+
+### Relational checks
 
 Use `--relational` when a transition constrains a primed variable before assigning it. The native Z3 backend supports integers, Booleans, [integer sequences with symbolic lengths](../research/sized.md) and [structured successors](../research/structured.md#successors) such as records, tuples and collections with known generators. `ENABLED` uses its own successor. This mode excludes cvc5 and portfolio searches.
 

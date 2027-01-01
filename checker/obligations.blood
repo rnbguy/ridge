@@ -23,6 +23,17 @@ fn Options.requests(o:Options)->Vec<Options> fails {Problem} {
             jobs.push(move job)
         }
     }
+    if o.independent && !o.skipDeadlock {
+        // A sink cannot decide a separate invariant. Run both obligations
+        // to their own bound and retain the shortest available witness.
+        for job in mut jobs {job.skipDeadlock=true;job.exact=false}
+        let sinks=o.clone()
+        sinks.prop=""
+        sinks.live=""
+        sinks.temporal=false
+        sinks.exact=true
+        jobs.push(move sinks)
+    }
     if jobs.is_empty() {return [o.clone()]}
     if jobs.len()>1 && (o.cmd=="simulate" || o.pathFile!="" || o.postOnly || o.maxErrors>1 || o.outputTraces || o.intermediate) {
         fail Problem {why:"Unsupported combination of multiple properties and single-trace options"}
@@ -44,6 +55,10 @@ fn Level.label(k:Level)->str {
 @derive(std.Json)
 struct Outcome {property:str,level:str,verdict:str,reached:u64,engine:str}
 struct Obligation {options:Options,task:Task,types:str,kind:Level}
+fn Obligation.label(job:Obligation)->str {
+    if job.options.prop=="" && job.options.exact {return "deadlock"}
+    job.kind.label()
+}
 struct Results {selected:u64=0, best:Option<Report>=.None, rows:Vec<Outcome>=[]}
 
 // Every obligation is checked separately. Select the shortest counterexample
@@ -54,7 +69,7 @@ fn Results.add(mut rs:Results,job:Obligation,r:Report) {
         r.initialEmpty || (!old.initialEmpty && r.trace!="" && (old.trace=="" || r.depth<old.depth))
     } else {true}
     if take {rs.selected=rs.rows.len();rs.best=.Some(r.clone())}
-    rs.rows.push(Outcome {property:job.options.prop.clone(),level:job.kind.label(),verdict:candidate.label(),reached:r.depth,engine:r.engine.clone()})
+    rs.rows.push(Outcome {property:job.options.prop.clone(),level:job.label(),verdict:candidate.label(),reached:r.depth,engine:r.engine.clone()})
 }
 fn Results.finish(rs:Results)->Report fails {Problem} {
     let .Some(chosen)=rs.best else {fail Problem {why:"No verification request"}}

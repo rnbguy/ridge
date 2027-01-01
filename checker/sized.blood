@@ -57,6 +57,11 @@ fn Task.sizedCheck(t:Task,k:u64,arrays:Vec<str>,aliases:Vec<str>,indices:Vec<str
     // direct() handles an initial generator as a capacity constraint.
     // Reject generators anywhere else via the ordinary SMT term check.
     if n.op=="EQ" && t.nodes[xs[0]].op=="Var" && arrays.contains(t.nodes[xs[0]].text) && t.nodes[xs[1]].op=="Gen" {return}
+    if (n.op=="SET_IN" || n.op=="SET_NOT_IN") && t.nodes[xs[1]].op=="Seq" {
+        t.sizedOperand(xs[0],arrays,aliases,indices,fuel-1)?
+        t.sizedCheck(t.nodes[xs[1]].xs[0],arrays,aliases,indices,fuel-1)?
+        return
+    }
     if n.op=="BoundSuccessor" {t.sizedCheck(xs[0],arrays,[],[],fuel-1)?;return}
     if n.op=="AND" {
         let facts=aliases.clone()

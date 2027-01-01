@@ -1,0 +1,61 @@
+namespace independence
+
+// The generator is only a translation step. A matching violation of Witness
+// at the final index is required from both explicit interpreters.
+fn Suite.witnesses(s:Suite,plan:str) ->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
+    let bad=0u64
+    let base=s.base.clone()
+    std.sys.Stdio.write_out("model\tproperty\tmode\tstates\tchecker\texit\treplayed\n")?
+    for row in std.sys.Fs.read_text(plan)?.lines() {
+        if row=="" || row.starts_with("#") {continue}
+        let a=row.split(" ")
+        let model=a[0].clone()
+        let prop=a[1].clone()
+        for mode in a[5].split(",") {
+            if !mode.starts_with("ridge") {continue}
+            let dir="$base/$model-$prop/$mode"
+            let path="$dir/_ridge-out/violation.itf.json"
+            if a[3]!="fail" {continue}
+            if !std.sys.Fs.exists(path)? {bad+=1;continue}
+            let doc=std.json.Cursor.new(std.sys.Fs.read_text(path)?)
+            let states=doc.field("states")?
+            let n=0u64
+            while states.next_elem()? is .Some(_) {n+=1}
+            if n!=std.num.parse_u64(a[6])?+1 {bad+=1;continue}
+            let generate=std.sys.command(s.bin)
+            std.sys.in_dir(mut generate,dir)
+            for x in ["replay","--inv=$prop","--trace=_ridge-out/violation.itf.json"] {std.sys.arg(mut generate,x)}
+            if a[4]=="cinit" {std.sys.arg(mut generate,"--cinit=ChooseParams")}
+            std.sys.arg(mut generate,"$model.tla")
+            let made=std.sys.Process.run_status(generate)?
+            std.sys.write_text("$dir/translate.err",made.stderr)?
+            if made.status!=(.Code {code:0}) || !made.stdout.contains("Witness ==") {
+                std.sys.Stdio.write_out("$model\t$prop\t$mode\t$n\tgenerate\t-\tfalse\n")?
+                bad+=1
+                continue
+            }
+            std.sys.write_text("$dir/Replay.tla",made.stdout)?
+            let cfg="INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"
+            for line in made.stdout.lines() {
+                if line.starts_with("\\* CONSTANT ") {cfg.push(line.replace("\\* CONSTANT ","CONSTANT "));cfg.push("\n")}
+            }
+            std.sys.write_text("$dir/Replay.cfg",cfg)?
+            for tool in ["stla","tlc"] {
+                let cmd=std.sys.command("timeout")
+                std.sys.in_dir(mut cmd,dir)
+                std.sys.arg(mut cmd,"18")
+                let inv=explicitArgs(s.root,tool)
+                for arg in inv {std.sys.arg(mut cmd,arg)}
+                for arg in ["-deadlock","-workers","1","Replay"] {std.sys.arg(mut cmd,arg)}
+                let out=std.sys.Process.run_status(cmd)?
+                std.sys.write_text("$dir/$tool-replay.log",out.stdout)?
+                let code=match out.status {.Code {code}=>code.to_u64(),.Signal {number}=>128+number.to_u64(),.Unknown=>256}
+                let depth=if n==1 {out.stdout.contains("violated by the initial state")} else {n>1 && out.stdout.contains("State $n:") && !out.stdout.contains("State ${n+1}:")}
+                let ok=depth && code==12 && out.stdout.contains("Invariant Witness is violated") && !out.stdout.contains("unexpected exception")
+                if !ok {bad+=1}
+                std.sys.Stdio.write_out("$model\t$prop\t$mode\t$n\t$tool\t$code\t$ok\n")?
+            }
+        }
+    }
+    if bad>0 {1} else {0}
+}

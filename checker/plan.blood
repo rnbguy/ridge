@@ -2,13 +2,14 @@ namespace ridge
 
 // Scheduling hints only. A missing dependency never suppresses a constraint.
 struct Plan {
-    mode:str="default",
+    mode:str="default", subsets:Vec<u64>=[], explanation:str="",
     observed:Vec<str>=[],
     previous:Vec<str>=[],
     merges:u64=0, switches:u64=0
 }
-fn Task.observations(t:Task)->Vec<str> {
-    let todo:Vec<u64>=[t.prop]
+fn Task.observations(t:Task)->Vec<str> {t.variablesIn(t.prop)}
+fn Task.variablesIn(t:Task,root:u64)->Vec<str> {
+    let todo:Vec<u64>=[root]
     let seen=Map.new<u64,bool>()
     let names=Vec.new<str>()
     while !todo.is_empty() {
@@ -20,6 +21,90 @@ fn Task.observations(t:Task)->Vec<str> {
         for child in n.xs {todo.push(child)}
     }
     names
+}
+
+// Plan before constructing the first power set. Estimate log2 of the
+// unguarded Cartesian product from static carriers. A repeated read of the
+// same variable contributes once. The estimate affects scheduling only.
+fn Task.subsetPlan(t:Task,checkSuccessors:bool=false)->Plan {
+    let plan=Plan {}
+    let widths=Map.new<str,u64>()
+    let sites=Map.new<str,Vec<u64>>()
+    for i in 0..t.nodes.len() {
+        let n=t.nodes[i].clone()
+        if n.op!="SET_IN" || t.nodes[n.xs[1]].op!="SET_POWERSET" {continue}
+        let x=t.nodes[n.xs[0]].clone()
+        if x.op=="PRIME" {x=t.nodes[x.xs[0]].clone()}
+        if x.op!="Var" {continue}
+        let carrier=t.nodes[t.nodes[n.xs[1]].xs[0]].clone()
+        let width=0u64
+        if carrier.op=="SET_ENUM" {width=carrier.xs.len()}
+        if carrier.op=="INT_RANGE" {
+            let lo=t.nodes[carrier.xs[0]].clone()
+            let hi=t.nodes[carrier.xs[1]].clone()
+            if lo.op!="Int" || hi.op!="Int" {continue}
+            let start=std.num.parse_u64(lo.text) ?? continue
+            let end=std.num.parse_u64(hi.text) ?? continue
+            if end>=start {width=if end-start>=50000 {50001u64} else {end-start+1}}
+        }
+        if width==0 {continue}
+        if width>(widths.lookup(x.text) ?? 0) {widths.insert(x.text.clone(),width)}
+        let bindings=sites.lookup(x.text) ?? Vec.new<u64>()
+        bindings.push(i)
+        sites.insert(x.text.clone(),bindings)
+    }
+    if sites.is_empty() {return plan}
+    let demand=t.observations()
+    if checkSuccessors {
+        for name in t.variablesIn(t.step) {if !demand.contains(name) {demand.push(name.clone())}}
+    }
+    // Follow assignments backwards, including aliases carried by Next.
+    loop {
+        let before=demand.len()
+        for n in t.nodes {
+            if n.op!="EQ" {continue}
+            let lhs=t.nodes[n.xs[0]].clone()
+            if lhs.op=="PRIME" {lhs=t.nodes[lhs.xs[0]].clone()}
+            if lhs.op!="Var" || !demand.contains(lhs.text) {continue}
+            for name in t.variablesIn(n.xs[1]) {if !demand.contains(name) {demand.push(name.clone())}}
+        }
+        if demand.len()==before {break}
+    }
+    let bits=0u64
+    for name in demand {
+        if sites.lookup(name) is .Some(bindings) {
+            for id in bindings {plan.subsets.push(id)}
+            bits+=widths.lookup(name) ?? 0
+            plan.observed.push(name.clone())
+        }
+    }
+    // 2^16 exceeds the arena's 50,000-row product budget.
+    if bits<16 {
+        plan.subsets.clear()
+        plan.explanation="Explicit subsets, estimated width $bits bits below product budget"
+    } else {
+        plan.explanation="Guarded subsets ${std.text.join(plan.observed,",")}, estimated product 2^$bits"
+    }
+    plan
+}
+
+test "plan subset bindings before multiplying independent alternatives" {
+    let p=Pool {}
+    let a=p.put("Var","a",[])
+    let b=p.put("Var","b",[])
+    let l=p.num(1)
+    let h=p.num(8)
+    let interval=p.put("INT_RANGE","",[l,h])
+    let power=p.put("SET_POWERSET","",[interval])
+    let left=p.put("SET_IN","",[a,power])
+    let right=p.put("SET_IN","",[b,power])
+    let init=p.put("AND","",[left,right])
+    let meet=p.put("SET_INTERSECT","",[a,b])
+    let t=Task {nodes:p.cells,vars:["a","b"],init,step:init,prop:meet,bound:1,temporal:false}
+    assert t.subsetPlan().subsets.len()==2
+    t.prop=a
+    assert t.subsetPlan().subsets.is_empty()
+    assert t.subsetPlan(true).subsets.len()==2
 }
 
 // Compare selector fan-out to the cost of constructing and retaining a view.

@@ -15,6 +15,17 @@ priv fn earliest(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,candid
     candidate.clone()
 }
 fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+    if o.independent && !o.relational {
+        let assigned=Vec.new<str>()
+        try {t.order(t.step,mut assigned)?} catch {
+            Problem {why}=>{
+                if !why.ends_with("used before assignment") {fail Problem {why}}
+                let simultaneous=o.clone()
+                simultaneous.relational=true
+                return search(t,tree,simultaneous,source,types,web,false)?
+            }
+        }
+    }
     if o.relational {return search(t,tree,o,source,types,web,false)?}
     if o.force=="auto" && t.bound>=2 && o.cmd=="check" && !t.temporal && o.prop!="" && !o.atDepth && !o.exact && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces && !actionProperty(t,t.prop) && t.actionPairs() is .Some(plan) {
         let count=plan.nodes[plan.step].xs.len()
@@ -29,9 +40,10 @@ fn solve(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool)->Report needs
             }
         }
     }
+    let planned= !t.subsetPlan().subsets.is_empty()
     let probe=o.prop=="" || (o.cmd=="check" && !t.lowerBound().is_none())
     for n in t.nodes {
-        if (n.op=="Head" || n.op=="SET_POWERSET") && !factored(t) {probe=true}
+        if (n.op=="Head" || n.op=="SET_POWERSET") && !planned && !factored(t) {probe=true}
     }
     if o.force=="auto" && probe && !o.exact && !t.temporal && o.maxErrors==1 && t.bound>0 && !o.outputTraces {
         let first:Option<Report>=try {.Some(search(t,tree,o,source,types,web,true)?)} catch {Problem {..}=>.None,NotFound {..}=>.None,_=>?}
@@ -58,9 +70,17 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
     // Rebuild the entire query when a cutoff may be reachable. No partial
     // assertions or memoized answers may escape a failed coverage proof.
     let budget=24u64
+    let plan=Plan {}
+    if !probe && o.force=="auto" && o.cmd=="check" && !t.temporal && o.pathFile=="" && o.maxErrors==1 && !o.outputTraces {
+        plan=t.subsetPlan(o.exact)
+    }
     loop {
-        try {return boundedSearch(t,tree,o,source,types,web,probe,budget)?} catch {
+        try {return boundedSearch(t,tree,o,source,types,web,probe,budget,plan)?} catch {
             Problem {why}=>{
+                if !plan.subsets.is_empty() && (why.contains("powerset") || why.contains("guarded") || why.contains("budget") || why.starts_with("Unsupported")) {
+                    plan=Plan {explanation:"Restarted explicit search after guarded subsets: $why"}
+                    continue
+                }
                 if web || probe || budget>=96 || !why.starts_with("Inconclusive: recursive ") {fail Problem {why}}
                 budget*=2
             },
@@ -68,10 +88,9 @@ priv fn search(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bo
         }
     }
 }
-priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool,budget:u64)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
+priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,probe:bool,budget:u64,plan:Plan)->Report needs { Z3 } fails { Problem,NotFound,std.Malformed } {
     for n in t.nodes {
         if n.op=="SET_FLATTEN" {t.checkExpansion(n.xs[0])?}
-        if n.op=="Seq" && !o.relational {fail Problem {why:"Unsupported expression: ${n.op}"}}
     }
     let needsIndexing=false
     for n in t.nodes {if n.op=="Head" || n.op=="Append" {needsIndexing=true}}
@@ -80,9 +99,9 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
     if !t.temporal && containsTemporal(t,t.prop) {fail Problem {why:"Temporal operator in invariant"}}
     for v in t.vars { if !assigns(t,t.init,v,true) || (!o.relational && !assigns(t,t.step,v,false)) { fail Problem {why:"Incomplete assignment to $v"} } }
     let compact:Option<Program>=if o.force=="arena" || o.force=="packed" {.None} else {chooseScalar(t,tree,o,source,types)}
-    if o.relational && compact.is_none() {for n in t.nodes {if n.op=="Seq" {fail Problem {why:"Unsupported expression: Seq"}}}}
     let symmetric=if o.exact || o.relational || o.pathFile!="" {false} else if compact is .Some(p) { equivariant(t,p) } else {false}
     let m=initEncoder()
+    m.plan=plan.clone()
     m.unroll=budget
     m.encoding=o.encoding.clone()
     m.typeInfo=types.clone()
@@ -182,6 +201,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             if (m.invalid!="false" || d<t.bound) && query(ctx,"(check-sat)")?.trim()!="sat" {fail Problem {why:"No model for trace prefix"}}
             let raw=query(ctx,f.read)?
             example=if compact is .Some(p) {modelTrace(t,p,d,raw,ctx)?} else {m.traceWithModel(t,d,raw,ctx)?}
+            example=tree.withParameters(t,o,example)?
         }
         if m.packed && d<t.bound {
             // Every feasible prefix assigns every variable. A unique remaining
@@ -214,21 +234,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             if t.temporal {
                 trace=withLoop(trace,d,query(ctx,"(get-value (ridge_loop_$d))")?)?
             }
-            let parameters=Vec.new<str>()
-            for uid in tree.refs.keys_view() {
-                let key=tree.refs.get(uid)?
-                if tree.nodes[key].tag=="OpDeclNode" && tree.value(key,"kind")!="3" && tree.top(key) {
-                    let name=tree.value(key,"uniquename")
-                    if t.vars.contains(name) {parameters.push(name)}
-                }
-            }
-            if !parameters.is_empty() {
-                let vars=[v.clone() for v in t.vars if !parameters.contains(v)]
-                let all=std.json.encode(t.vars)
-                let names=std.json.encode(vars)
-                let params=std.json.encode(parameters)
-                trace=trace.replace("\"vars\":$all","\"params\":$params,\"vars\":$names")
-            }
+            trace=tree.withParameters(t,o,trace)?
             latest=d
             if o.maxErrors==1 {return Report {engine:engine.clone(),bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             all.push(trace)
@@ -246,7 +252,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             let dead=query(ctx,"(push 1)\n(assert (not $enabled))\n(check-sat)")?
             if dead.trim()=="sat" {
                 let trace=m.traceWithModel(t,d,query(ctx,f.read)?,ctx)?.replace("\"description\":\"Ridge Blood\"","\"description\":\"Deadlock\",\"varTypes\":$types")
-                return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
+                return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace:tree.withParameters(t,o,trace)?,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}
             }
             if dead.trim()!="unsat" {fail Problem {why:dead}}
             let _=query(ctx,"(pop 1)")?
@@ -273,7 +279,7 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
                 let dead=query(ctx,"(push 1)\n${p.frames[d].deadlock}\n(check-sat)")?
                 if dead.trim()=="sat" {
                     let trace=modelTrace(t,p,d,query(ctx,f.read)?,ctx)?.replace("\"format\":\"ITF\"","\"format\":\"ITF\",\"description\":\"Deadlock\"")
-                    return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace,cells:0,guards:0}
+                    return Report {engine:engine.clone(),deadlock:true,bytes,depth:d,trace:tree.withParameters(t,o,trace)?,cells:0,guards:0}
                 }
                 if dead.trim()!="unsat" {fail Problem {why:dead}}
                 let _=query(ctx,"(pop 1)")?

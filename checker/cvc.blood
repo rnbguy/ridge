@@ -10,12 +10,25 @@ fn cvcQuery(text:str,o:Options)->str needs {std.sys.Process} fails {std.sys.IoEr
     let bytes=std.text.into_bytes("(set-logic ${o.logic})\n$text\n(exit)\n")
     try {child.write_all(bytes.view_of())?} catch {std.sys.IoError {kind,path}=>{child.abort();fail std.sys.IoError {kind,path}}}
     let answer=child.close()?
-    if answer.status!=(.Code {code:0}) || answer.stdout.contains("(error") {
+    checkedSolverOutput(answer)?
+}
+fn checkedSolverOutput(answer:std.sys.Output)->str fails {Problem} {
+    if answer.status is .Signal {number} {fail Problem {why:"Solver cancelled by signal $number"}}
+    if answer.stdout.contains("(error") {
         fail Problem {why:"Input error: cvc5: ${answer.stdout} ${answer.stderr}"}
     }
+    if answer.status!=(.Code {code:0}) {fail Problem {why:"Solver process failed: ${answer.stdout} ${answer.stderr}"}}
     answer.stdout.trim().clone()
 }
-fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.sys.Process} fails {std.sys.IoError,Problem} {
+test "a killed solver cannot publish a buffered result as success" {
+    let output=std.sys.Output {status:.Signal {number:9},stdout:"unsat\n",stderr:""}
+    let failed=try {let _=checkedSolverOutput(output)?;false} catch {Problem {why}=>failureKind(why)==.Cancelled}
+    assert failed
+    let invalid=std.sys.Output {status:.Code {code:1},stdout:"(error \"invalid logic\")",stderr:""}
+    let rejected=try {let _=checkedSolverOutput(invalid)?;false} catch {Problem {why}=>failureKind(why)==.InvalidInput}
+    assert rejected
+}
+fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.sys.Process} fails {std.sys.IoError,Problem,NotFound} {
     if o.exact || o.maxErrors>1 || o.live!="" || o.outputTraces || o.cmd=="simulate" {fail Problem {why:"Unsupported cvc5 mode"}}
     let .Some(p)=chooseScalar(t,tree,o,source,types) else {fail Problem {why:"cvc5 requires a scalar task"}}
     if p.sorts.contains("Seq(Int)") {fail Problem {why:"cvc5 sequence models unsupported"}}
@@ -42,7 +55,7 @@ fn cvcSolve(t:Task,tree:Tree,o:Options,source:str,types:str)->Report needs {std.
                 if parts.len()!=2 {fail Problem {why:"Missing cvc5 loop witness"}}
                 trace=withLoop(trace,d,"((ridge_loop_${parts[1]}")?
             }
-            return Report {engine:"cvc5",depth:d,trace,cells:0,guards:0,bytes:prefix.len()}
+            return Report {engine:"cvc5",depth:d,trace:tree.withParameters(t,o,trace)?,cells:0,guards:0,bytes:prefix.len()}
         }
         if result!="unsat" {fail Problem {why:"cvc5 returned $result"}}
     }

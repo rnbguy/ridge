@@ -214,7 +214,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     return m.assign(name,d,[Alt {v:value,g:guard}])
                 }
             }
-            if m.packed && op=="SET_IN" && t.nodes[xs[1]].op=="SET_POWERSET" {
+            if (m.packed || m.plan.subsets.contains(k)) && op=="SET_IN" && t.nodes[xs[1]].op=="SET_POWERSET" {
                 let domain=m.values(t,t.nodes[xs[1]].xs[0],prev,env)?
                 if domain.len()!=1 || domain[0].g!="true" || (m.pool.cells[domain[0].v].op!="Set" && m.pool.cells[domain[0].v].op!="Family") {fail Problem {why:"Dynamic powerset domain"}}
                 let choices=Vec.new<Alt>()

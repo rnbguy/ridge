@@ -10,6 +10,16 @@ fn Encoder.member(mut m:Encoder,t:Task,v:u64,k:u64,d:u64,env:Map<str,u64>)->str 
         if x.op!="Int" {return "false"}
         return if n.text=="Int" || m.pool.int(v)?>=0 {"true"} else {"false"}
     }
+    if n.op=="Seq" {
+        // Only a sequence or a tuple has the required contiguous domain.
+        if x.op!="Seq" && x.op!="TUPLE" {fail Problem {why:"Unsupported sequence representation"}}
+        let ok="true"
+        for item in x.xs {
+            let yes=m.member(t,item,n.xs[0],d,env)?
+            ok=m.gate("and",ok,yes)
+        }
+        return ok
+    }
     if n.op=="SET_FILTER" {
         let inDomain=m.member(t,v,n.xs[0],d,env)?
         if inDomain=="false" {return "false"}

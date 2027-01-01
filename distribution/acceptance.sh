@@ -30,3 +30,11 @@ done
 "$p" gate "$ROOT" "$r"
 "$p" audit "$ROOT" "$bin" "$ROOT/runs/audit/tla" "$r-cli" "$r-numbered" >"$r-numbered.tsv"
 diff -u <(LC_ALL=C sort evidence/semantics/numbered.tsv) <(LC_ALL=C sort "$r-numbered.tsv")
+# Pin independent decisions and first-bad depths separately from CLI parity.
+(
+  cd research/independence
+  (cd code && blood build --release -o "$r-models")
+  "$r-models" gate "$ROOT" "$bin" "$r-independent" >"$r-independent.tsv"
+  "$r-models" replay "$ROOT" "$bin" "$r-independent" >"$r-independent-replay.tsv"
+  "$r-models" controls "$ROOT" "$bin" "$r-controls" >"$r-controls.tsv"
+)

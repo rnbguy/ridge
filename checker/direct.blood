@@ -2,11 +2,16 @@ namespace ridge
 
 // Translate scalar task nodes directly. Nondeterministic parameters have
 // one symbol per frame, constrained by UNCHANGED like the other state cells.
+fn Task.knownInfinite(t:Task,k:u64)->bool {
+    let n=t.nodes[k].clone()
+    n.op=="Universe" && (n.text=="Nat" || n.text=="Int")
+}
 fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     if fuel==0 {fail Unsupported {why:"SMT term depth"}}
     let n=t.nodes[k].clone()
     let op=n.op.clone()
     let xs=n.xs.clone()
+    if op=="IsFiniteSet" && t.knownInfinite(xs[0]) {return "false"}
     if op=="Str" {return "$k"}
     if op=="VmtSet" {return "v_${n.text}_$d"}
     if op=="VmtMember" {
@@ -79,6 +84,12 @@ fn Task.smt(t:Task,k:u64,d:u64,fuel:u64)->str fails {Unsupported} {
     }
     if op=="UNCHANGED" {return neg(t.changedAt(xs[0],d,fuel-1,n.text)?)}
     if op=="SET_IN" || op=="SET_NOT_IN" {
+        if t.nodes[xs[1]].op=="Seq" {
+            let seq=t.seqView(xs[0],"sq_member",d,fuel-1)?
+            let guard=t.domainGuard(seq.item,t.nodes[xs[1]].xs[0],d,fuel-1)?
+            let all="(forall ((sq_member Int)) (=> (and (<= 1 sq_member) (<= sq_member ${seq.size})) $guard))"
+            return if op=="SET_IN" {all} else {neg(all)}
+        }
         let v=t.smt(xs[0],d,fuel-1)?
         let pred=t.domainGuard(v,xs[1],d,fuel-1)?
         if op=="SET_NOT_IN" {return neg(pred)}

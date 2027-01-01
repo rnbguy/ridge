@@ -1,0 +1,167 @@
+namespace independence
+
+fn run(dir:str,args:Vec<str>,log:str)->std.sys.Output needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError} {
+    let cmd=std.sys.command("timeout")
+    std.sys.in_dir(mut cmd,dir)
+    std.sys.arg(mut cmd,"30")
+    for arg in args {std.sys.arg(mut cmd,arg)}
+    let result=std.sys.Process.run_status(cmd)?
+    std.sys.write_text("$dir/$log.out",result.stdout)?
+    std.sys.write_text("$dir/$log.err",result.stderr)?
+    result
+}
+fn explicitArgs(root:str,engine:str)->Vec<str> {
+    if engine=="stla" {return ["$root/tools/stla/stla","tlc"]}
+    ["$root/tools/jre/bin/java","-XX:TieredStopAtLevel=1","-Xmx850m","-XX:ActiveProcessorCount=2","-cp","$root/tools/tla2tools-1.8.0.jar","tlc2.TLC"]
+}
+
+// A syntactically valid but unreachable mutation may translate. Require
+// the constrained model to reach the original violation in both engines.
+fn Suite.mutation(s:Suite,id:str,want:str)->bool needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let dir="${s.base}/$id"
+    let bin=s.bin.clone()
+    std.sys.Fs.make_dir_all(dir)?
+    let timed= !id.starts_with("mut-")
+    let model=if !timed {"StepConst"} else if id.starts_with("loops-") {"LoopClaim"} else {"OrderLoop"}
+    let spec="$model.tla"
+    let raw=std.sys.Fs.read_text("traces/$id.json")?
+    std.sys.write_text("$dir/$spec",std.sys.Fs.read_text("specs/$spec")?)?
+    std.sys.write_text("$dir/in.json",raw)?
+    let generate:Vec<str>=[bin.clone(),"replay","--trace=in.json"]
+    let evaluate:Vec<str>=[bin.clone(),"tracee",spec.clone(),"in.json",if model=="OrderLoop" {"s,f"} else {"x"},"--output=out.json"]
+    if timed {generate.push("--temporal=Live")} else {
+        generate.push("--inv=Small")
+        generate.push("--cinit=ChooseParams")
+        evaluate.push("--cinit=ChooseParams")
+    }
+    generate.push(spec)
+    let made=run(dir,generate,"replay")?
+    let projected=run(dir,evaluate,"tracee")?
+    if want=="reject" {
+        return made.status==(.Code {code:1}) && projected.status==(.Code {code:1}) &&
+            !std.sys.Fs.exists("$dir/out.json")? && !made.stdout.contains("ReplayNext ==")
+    }
+    if made.status!=(.Code {code:0}) || projected.status!=(.Code {code:0}) {return false}
+    let out=std.json.Cursor.new(std.sys.Fs.read_text("$dir/out.json")?)
+    let input=std.json.Cursor.new(raw)
+    if input.get_field("loop")? is .Some(at) {
+        if out.field("loop")?.as_u64()?!=at.as_u64()? {return false}
+    }
+    if input.get_field("#meta")? is .Some(meta) && meta.get_field("loopStart")? is .Some(at) {
+        if out.field("#meta")?.field("loopStart")?.as_u64()?!=at.as_u64()? {return false}
+    }
+    std.sys.write_text("$dir/Replay.tla",made.stdout)?
+    let cfg=if timed {"SPECIFICATION ReplaySpec\nPROPERTY Live\n"} else {"INIT ReplayInit\nNEXT ReplayNext\nINVARIANT Witness\n"}
+    for line in made.stdout.lines() {if line.starts_with("\\* CONSTANT ") {cfg.push("${line[3..]}\n")}}
+    std.sys.write_text("$dir/Replay.cfg",cfg)?
+    for engine in ["stla","tlc"] {
+        let args=explicitArgs(s.root,engine)
+        for arg in ["-deadlock","-workers","1","Replay"] {args.push(arg.clone())}
+        let result=run(dir,args,engine)?
+        let log=result.stdout
+        let valid=match want {
+            "live"|"unreachable"=>result.status==(.Code {code:0}) && log.contains("No error has been found") && log.contains("0 states left on queue"),
+            "cycle"=>result.status==(.Code {code:13}) && log.contains("Temporal property Live was violated"),
+            "witness"=>result.status==(.Code {code:12}) && log.contains("Invariant Witness is violated") && log.contains("State 2:"),
+            _=>false
+        }
+        if !valid {return false}
+    }
+    true
+}
+
+fn resultControls(root:str,bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let dir="$base/scopes"
+    std.sys.Fs.make_dir_all(dir)?
+    let spec="PartialSink.tla"
+    std.sys.write_text("$dir/$spec",std.sys.Fs.read_text("specs/$spec")?)?
+    std.sys.write_text("$dir/PartialSink.cfg","INIT Init\nNEXT Next\nINVARIANT Inv\n")?
+    for tool in ["stla","tlc"] {
+        let args=explicitArgs(root,tool)
+        for arg in ["-workers","1","PartialSink"] {args.push(arg.clone())}
+        let result=run(dir,args,tool)?
+        if result.status!=(.Code {code:11}) || !result.stdout.contains("Deadlock") {return false}
+    }
+    let compat=run(dir,[bin.clone(),"check","--ridge-result","--length=2","--inv=Inv","--out-dir=compat",spec.clone()],"compat")?
+    let summary=std.json.Cursor.new(std.sys.Fs.read_text("$dir/compat/result.json")?)
+    if compat.status!=(.Code {code:0}) || summary.field("deadlockVerdict")?.as_str()?!="not-exhaustive" {return false}
+    let args:Vec<str>=[bin.clone(),"check","--independent","--ridge-result","--length=2","--inv=Inv,CanMove","--out-dir=mixed",spec.clone()]
+    let independent=run(dir,args,"independent")?
+    let raw=std.sys.Fs.read_text("$dir/mixed/result.json")?
+    let doc=std.json.Cursor.new(raw)
+    if independent.status!=(.Code {code:12}) || doc.field("deadlockVerdict")?.as_str()?!="deadlock" {return false}
+    let rows=doc.field("obligations")?
+    for row in ["state Inv bounded 2","state CanMove violation 0","deadlock - deadlock 0"] {
+        let a=row.split(" ")
+        let item=rows.next_elem()? ?? return false
+        let depth=item.field("reached")?.as_u64()?
+        if item.field("level")?.as_str()?!=a[0] || item.field("verdict")?.as_str()?!=a[2] || "$depth"!=a[3] {return false}
+        if a[1]!="-" && item.field("property")?.as_str()?!=a[1] {return false}
+    }
+    if rows.next_elem()?.is_some() {return false}
+    let stale=run(dir,args,"stale")?
+    if stale.status==(.Code {code:0}) || !stale.stderr.contains("Result already exists") || std.sys.Fs.read_text("$dir/mixed/result.json")?!=raw {return false}
+    let source=std.sys.Fs.read_text("specs/StepConst.tla")?.replace("ChooseParams ==","ASSUME N = 0\nChooseParams ==")
+    std.sys.write_text("$dir/StepConst.tla",source)?
+    let empty=run(dir,[bin.clone(),"check","--independent","--ridge-result","--length=1","--cinit=ChooseParams","--inv=Stable","--out-dir=empty","StepConst.tla"],"empty")?
+    let claim=std.json.Cursor.new(std.sys.Fs.read_text("$dir/empty/result.json")?)
+    if empty.status!=(.Code {code:12}) || claim.field("verdict")?.as_str()?!="empty-init" || std.sys.Fs.exists("$dir/empty/violation.itf.json")? {return false}
+    let sample=run(dir,[bin.clone(),"simulate","--ridge-result","--no-deadlock","--inv=Inv","--length=1","--out-dir=sample",spec.clone()],"sample")?
+    let sampled=std.json.Cursor.new(std.sys.Fs.read_text("$dir/sample/result.json")?)
+    sample.status==(.Code {code:0}) && sampled.field("verdict")?.as_str()?=="sample"
+}
+
+fn extraControls(bin:str,base:str)->bool needs {std.sys.Process,std.sys.Fs} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let dir="$base/extra"
+    std.sys.Fs.make_dir_all(dir)?
+    for model in ["TwoSets","TwoSetsIdle","TwoSetsExtra","Forward","SeqMembership","WideSwap"] {
+        let file="$model.tla"
+        std.sys.write_text("$dir/$file",std.sys.Fs.read_text("specs/$file")?)?
+        let quorum=model.starts_with("TwoSets")
+        let props=if quorum {"Safe,Bug"} else if model=="Forward" {"Right,Wrong"} else {"Good,Bad"}
+        let args:Vec<str>=[bin.clone(),"check","--independent","--inv=$props","--profiling","--length=2","--ridge-result","--out-dir=$model",file.clone()]
+        if model=="Forward" {args.push("--cinit=ChooseParams")}
+        if model=="SeqMembership" {args.push("--relational")}
+        let out=run(dir,args,model)?
+        if out.status!=(.Code {code:12}) || !std.sys.Fs.exists("$dir/$model/profile.tsv")? {return false}
+        if quorum && !out.stdout.contains("Guarded subsets") {return false}
+        let doc=std.json.Cursor.new(std.sys.Fs.read_text("$dir/$model/result.json")?)
+        let jobs=doc.field("obligations")?
+        if jobs.index(0)?.field("verdict")?.as_str()?!="bounded" || jobs.index(1)?.field("verdict")?.as_str()?!="violation" ||
+            doc.field("deadlockVerdict")?.as_str()?!="bounded-deadlock-free" {return false}
+    }
+    let raw=std.sys.Fs.read_text("$dir/Forward/violation.itf.json")?
+    let changed=raw.replace("\"K\":{\"#bigint\":\"3\"}","\"K\":{\"#bigint\":\"4\"}")
+    if raw==changed {return false}
+    std.sys.write_text("$dir/changed.json",changed)?
+    let invalid=run(dir,[bin.clone(),"replay","--cinit=ChooseParams","--inv=Wrong","--trace=changed.json","Forward.tla"],"fixed")?
+    if invalid.status!=(.Code {code:1}) || !invalid.stderr.contains("Incorrect fixed ITF parameter") {return false}
+    let partial=std.sys.Fs.read_text("specs/InfiniteCarrier.tla")?.replace("====","UnknownSize == Cardinality(Nat) > 0\n====")
+    std.sys.write_text("$dir/InfiniteCarrier.tla",partial)?
+    let outcome=run(dir,[bin.clone(),"check","--ridge-result","--no-deadlock","--inv=Good,UnknownSize,Bad","--out-dir=partial","InfiniteCarrier.tla"],"partial")?
+    if outcome.status==(.Code {code:0}) {return false}
+    let report=std.json.Cursor.new(std.sys.Fs.read_text("$dir/partial/result.json")?)
+    let rows=report.field("obligations")?
+    let verdict=report.field("verdict")?.as_str()?
+    (verdict=="inconclusive" || verdict=="unsupported") && rows.index(0)?.field("verdict")?.as_str()?=="bounded" &&
+        rows.index(1)?.field("verdict")?.as_str()?==verdict && rows.index(2)?.field("verdict")?.as_str()?=="not-run"
+}
+
+fn Suite.controls(s:Suite)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let bad=0u64
+    std.sys.Stdio.write_out("case\texpected\tmatched\n")?
+    for row in ["loops-standard0 live","loops-standard2 cycle","loops-native0 live","loops-native2 cycle",
+        "loops-open live","loops-self cycle","loops-conflict reject","loops-outside reject","orders-same cycle","orders-sets cycle",
+        "orders-maps cycle","orders-both cycle","orders-changed reject","mut-base witness","mut-drift reject",
+        "mut-header reject","mut-index reject","mut-badedge unreachable","mut-source reject"] {
+        let a=row.split(" ")
+        let good=s.mutation(a[0],a[1])?
+        std.sys.Stdio.write_out("${a[0]}\t${a[1]}\t$good\n")?
+        if !good {bad+=1}
+    }
+    let scopes=resultControls(s.root,s.bin,s.base)?
+    std.sys.Stdio.write_out("scopes\tseparate\t$scopes\n")?
+    let extra=extraControls(s.bin,s.base)?
+    std.sys.Stdio.write_out("combined\tconsistent\t$extra\n")?
+    if bad>0 || !scopes || !extra {1} else {0}
+}

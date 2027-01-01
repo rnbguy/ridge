@@ -23,10 +23,14 @@ fn Verdict.label(v:Verdict)->str {
     }
 }
 @derive(std.Json)
-struct ResultV1 { version:u64=1, verdict:str, bound:u64, reached:u64, engine:str, deadlockMode:str, property:str, obligations:Vec<Outcome>,exhaustedRuns:u64,shortestRun:u64,frontierExhausted:bool }
+struct ResultV1 { version:u64=1, verdict:str, bound:u64, reached:u64, engine:str, deadlockMode:str, deadlockVerdict:str, property:str, obligations:Vec<Outcome>,exhaustedRuns:u64,shortestRun:u64,frontierExhausted:bool }
 fn Report.summary(r:Report,o:Options)->ResultV1 {
     let mode=if o.skipDeadlock {"off"} else if o.exact {"exact"} else {"compatibility"}
-    ResultV1 {verdict:r.verdict(o).label(),bound:o.bound,reached:r.depth,engine:r.engine.clone(),deadlockMode:mode,property:o.prop.clone(),obligations:r.outcomes.clone(),exhaustedRuns:r.exhaustedRuns,shortestRun:r.shortestRun,frontierExhausted:r.frontierExhausted}
+    let deadlock=if r.deadlock {"deadlock"} else if o.skipDeadlock {"off"} else if !o.exact {"not-exhaustive"} else if r.initialEmpty || r.trace!="" {"incomplete"} else {"bounded-deadlock-free"}
+    for row in r.outcomes {
+        if row.level=="deadlock" {mode="exact";deadlock=row.verdict.clone()}
+    }
+    ResultV1 {verdict:r.verdict(o).label(),bound:o.bound,reached:r.depth,engine:r.engine.clone(),deadlockMode:mode,deadlockVerdict:deadlock,property:o.prop.clone(),obligations:r.outcomes.clone(),exhaustedRuns:r.exhaustedRuns,shortestRun:r.shortestRun,frontierExhausted:r.frontierExhausted}
 }
 fn Report.publish(r:Report,o:Options) needs {std.sys.Fs} fails {Problem,std.sys.IoError} {
     if !o.result {return}
@@ -64,12 +68,34 @@ fn FailureKind.label(v:FailureKind)->str {
         .InvalidInput=>"invalid-input"
     }
 }
-fn recordFailure(o:Options,kind:str,why:str) needs {std.sys.Fs} fails {Problem,std.sys.IoError} {
+// A failed obligation has no completed depth. Keep previous decisions
+// scoped to their properties and mark unattempted siblings explicitly.
+fn failedRows(jobs:Vec<Obligation>,completed:Vec<Outcome>,kind:str)->Vec<str> {
+    let rows=[std.json.encode(row) for row in completed]
+    for i in completed.len()..jobs.len() {
+        let prop=std.json.encode(jobs[i].options.prop)
+        let level=jobs[i].label()
+        let status=if i==completed.len() {kind} else {"not-run"}
+        rows.push("{\"property\":$prop,\"level\":\"$level\",\"verdict\":\"$status\",\"reached\":null,\"engine\":\"unknown\"}")
+    }
+    rows
+}
+fn recordFailure(o:Options,kind:str,why:str,details:Vec<str>=[]) needs {std.sys.Fs} fails {Problem,std.sys.IoError} {
     if !o.result || (o.destination!="" && !std.sys.Fs.exists(o.dir)?) {return}
     std.sys.Fs.make_dir_all(o.dir)?
     let file="${o.dir}/result.json"
     if std.sys.Fs.exists(file)? {return}
-    std.sys.write_text(file,"{\"version\":1,\"verdict\":${std.json.encode(kind)},\"bound\":${o.bound},\"reached\":null,\"detail\":${std.json.encode(why)}}")?
+    let rows=details.clone()
+    if rows.is_empty() {
+        for names in [o.prop.clone(),o.live.clone()] {
+            for name in names.split(",") {
+                if name.trim()=="" {continue}
+                let key=std.json.encode(name.trim())
+                rows.push("{\"property\":$key,\"level\":\"unresolved\",\"verdict\":\"not-run\",\"reached\":null,\"engine\":\"unknown\"}")
+            }
+        }
+    }
+    std.sys.write_text(file,"{\"version\":1,\"verdict\":${std.json.encode(kind)},\"bound\":${o.bound},\"reached\":null,\"detail\":${std.json.encode(why)},\"obligations\":[${std.text.join(rows,",")}]}")?
     o.commitResult()?
 }
 test "failure scopes cannot become bounded success" {

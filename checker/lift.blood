@@ -93,6 +93,8 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     let e=t.nodes[k].clone()
     let op=e.op.clone()
     let xs=e.xs.clone()
+    if op=="Seq" {fail Problem {why:"Unsupported expression: enumeration of Seq"}}
+    if op=="IsFiniteSet" && t.knownInfinite(xs[0]) {return bools("false")}
     if op=="FiniteCases" {
         let cases=Vec.new<Alt>()
         for domain in m.values(t,xs[0],d,env)? {
@@ -150,7 +152,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
     }
     if op=="SET_IN" || op=="SET_NOT_IN" {
         let rhs=t.nodes[xs[1]].op.clone()
-        if rhs=="SET_FILTER" || rhs=="FUN_SET" || rhs=="RECORD_SET" || rhs=="SET_POWERSET" {
+        if rhs=="Seq" || rhs=="SET_FILTER" || rhs=="FUN_SET" || rhs=="RECORD_SET" || rhs=="SET_POWERSET" {
             let acc="false"
             for item in m.values(t,xs[0],d,env)? {
                 let yes=m.member(t,item.v,xs[1],d,env)?
