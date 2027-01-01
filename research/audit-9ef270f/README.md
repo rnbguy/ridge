@@ -1,6 +1,6 @@
 # Ridge correctness and compatibility audit
 
-> **Historical audit.** These findings describe the builds identified below. Ridge [shipped the corrections](../../README.md#releases-and-upgrades) for [R01–R05](../soundness/README.md) and [R06–R13](../audit-followup.md). A01 remains a discrepancy with Apalache.
+> **Historical audit.** These findings describe the builds identified below. Follow-up experiments cover [R01–R05](../soundness/README.md) and [R06–R13](../audit-followup.md). A01 remains a discrepancy with Apalache.
 
 30 December 2026 · [Source under test](https://github.com/rnbguy/ridge/tree/9ef270fa388de8f37bb47c20a50d41370550e845) · [CI artifacts](https://github.com/rnbguy/ridge/actions/runs/52752662305) · [Reduced models](fixtures/) · [Raw comparisons](../../evidence/audit-9ef270f/comparisons.tsv) · [94-module sweep](../../evidence/audit-9ef270f/roundtrip.tsv)
 

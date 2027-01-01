@@ -69,7 +69,7 @@ The [Blood word generator](../parity/words.blood) independently enumerates every
 
 The [comparison](../evidence/semantics/polynomial.tsv) distinguishes unsupported inputs from disagreements. OrderedLength is a finite restriction of the unbounded relation. OrderedCarrier enumerates the same successor graphs as RelationCarrier. BoundIR exercises multi-variable comprehensions and function constructors. Ridge checked both the Ridge and Apalache 0.63.0 typed JSON exports of BoundIR, passing Inv through depth two and finding Bad at depth one. The importer resolves all domains in the enclosing scope and binds fresh names for the body. General tuple patterns, fully typed expression exports and diagnostic parity remain open.
 
-Native profiling with --profiling=true appends elapsed nanoseconds for frontend, lowering, type inference and search to profile.tsv. For JSON input the import is entirely in frontend. Search includes encoding, solver work and any model decoding. The counters exclude launcher extraction and final artifact writes. See [installation and verification](../README.md#releases-and-upgrades) and [rollback](../distribution/README.md#native-builds) for packaged builds.
+Native profiling with --profiling=true appends elapsed nanoseconds for frontend, lowering, type inference and search to profile.tsv. For JSON input the import is entirely in frontend. Search includes encoding, solver work and any model decoding. The counters exclude launcher extraction and final artifact writes. See [installation](../README.md#installation) and [native builds](../distribution/README.md#native-builds).
 
 ## Command-line spellings
 

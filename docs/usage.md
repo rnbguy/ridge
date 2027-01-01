@@ -2,7 +2,7 @@
 
 ## Command line
 
-[Install Ridge](../README.md#releases-and-upgrades) and run these examples from the repository root.
+[Install Ridge](../README.md#installation) and run these examples from the repository root.
 
 ```sh
 ridge typecheck corpus/MC3_TwoPhaseTyped.tla

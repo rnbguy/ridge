@@ -2,7 +2,7 @@
 
 ## Correctness audit follow-up
 
-Ridge [shipped the fixes for R01–R13](README.md#releases-and-upgrades) from the [original audit](research/audit-9ef270f/README.md). All [36 audit cases](evidence/audit-followup/audit.tsv) pass. The [expanded regression suite](research/soundness/README.md) covers 46 CLI cases and Explorer.
+The regression suite covers R01–R13 from the [original audit](research/audit-9ef270f/README.md). All [36 audit cases](evidence/audit-followup/audit.tsv) pass. The [expanded regression suite](research/soundness/README.md) covers 46 CLI cases and Explorer.
 
 - [x] **R01** Resolve local operators by declaration identity across source, IR, standard modules and exported predicates. Renaming a user definition must preserve the answer.
 - [x] **R02** Apply TLC substitutions to the selected Init, Next and property exactly as through a forwarding definition. Test each entry point on both sides of the compiler.

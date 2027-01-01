@@ -27,7 +27,7 @@ Use Blood for the checker and experiment logic. Keep browser code in strict Type
 - Explain the observable change and link a regression test. Include a passing case and a failing one.
 - For semantic changes, run `distribution/check.sh` after provisioning the [reference fixtures](PORTING.md). Inspect mismatches individually. Never regenerate expected results from Ridge.
 - Replay counterexamples against the original specification. Report unknowns, timeouts and unsupported inputs separately.
-- Keep upgrade advice in [Releases and upgrades](README.md#releases-and-upgrades). Link to it from other guides. Keep historical reports tied to the builds they tested.
+- Describe current behavior and limitations. Keep historical findings and reproduction steps in the research reports for the builds tested.
 - For performance claims, compare optimized builds on identical inputs. Record versions, limits, warmups and raw trials.
 - For a durable design choice, add a short [decision record](docs/adr/README.md). Update examples affected by the change.
 

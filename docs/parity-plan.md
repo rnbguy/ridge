@@ -1,6 +1,6 @@
 # Ridge after the first parity pass
 
-This plan records the baseline before the [validation work](../research/validation.md) and [released audit fixes](../README.md#releases-and-upgrades). See the [roadmap](../ROADMAP.md) for current priorities and [coverage](../COVERAGE.md) for supported features.
+This plan records the baseline before the [validation work](../research/validation.md) and [audit follow-up](../research/audit-followup.md). See the [roadmap](../ROADMAP.md) for current priorities and [coverage](../COVERAGE.md) for supported features.
 
 Proposed execution plan · 30 December 2026 · [Ridge 4152456](https://github.com/rnbguy/ridge/tree/4152456) · [Apalache 0.63.0 at 67b8ec6](https://github.com/apalache-mc/apalache/tree/67b8ec69d8b3d702ed9afcf6a4a086fe0ab3cb5f)
 

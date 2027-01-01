@@ -1,6 +1,6 @@
 # Ridge compatibility with Apalache 0.63.0
 
-Ridge targets the Apalache CLI and language features below. Matching exit codes can hide differences in inferred types, diagnostics, traces and checking scope. See [differential testing](PORTING.md) and [release and upgrade guidance](README.md#releases-and-upgrades).
+Ridge targets the Apalache CLI and language features below. Matching exit codes can hide differences in inferred types, diagnostics, traces and checking scope. See [differential testing](PORTING.md).
 
 🟢 means the stated tests pass. 🟡 means useful implementations with limits. 🔴 means an open gap or disagreement.
 
@@ -26,7 +26,7 @@ Ridge targets the Apalache CLI and language features below. Matching exit codes 
 | 🟡 | Formatting and tooling | CLI fmt with annotation preservation checks, highlight, ir and replay. Formatting coverage and transformed TLA+ output differ. Web editing uses CodeMirror. |
 | 🔴 | Exact parity | [InfDomFun](ALGORITHMS.md) has one semantic disagreement. The three encoding options now check both the point update and unchanged neighbors in OverrideInt and a finite control in OverrideWindow. Both formerly timed-out sorted postconditions now return bounded passes in Ridge. Apalache timed out. |
 | 🟡 | [RPC](rpc/README.md) | Five Shai unary endpoints, JSON-RPC Explorer snapshots and selected paths. Synchronous, loopback only. Replay-based exploration, scalar restrictions and incomplete protocol parity. |
-| 🟡 | Native bundles | One self-extracting [executable per platform](README.md#releases-and-upgrades) with the solvers, parser and RPC server. See [runtime requirements](distribution/README.md#contents-and-platform). |
+| 🟡 | Native bundles | One self-extracting [executable per platform](README.md#installation) with the solvers, parser and RPC server. See [runtime requirements](distribution/README.md#contents-and-platform). |
 | 🔴 | Full distribution | One-step test covers scalar and structured relational postconditions and deadlocks. State-level ITF tracee preserves loop indices and evaluates typed enabledness. VMT supports scalar leaves, closed products and selected finite integer set expressions. Config only supports statistics off. Full command parity remains open. Missing full tuning dictionary, output directory contract, diagnostics, complete encodings and full CLI help. |
 | 🔴 | Production validation | Need broader differential checks, exact type and trace validation, large models, clean-machine checks, resource isolation, failure injection, release signing and long-running stability tests. |
 

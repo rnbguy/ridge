@@ -1,6 +1,6 @@
 # Native Ridge packages
 
-[Install the native package](../README.md#releases-and-upgrades) for your platform. The launcher extracts its dependencies on first use. Check [Apalache compatibility](../COVERAGE.md) before using a temporary alias. Keep upstream available for comparison.
+[Install the native package](../README.md#installation) for your platform. The launcher extracts its dependencies on first use. Check [Apalache compatibility](../COVERAGE.md) before using a temporary alias. Keep upstream available for comparison.
 
 ```bash
 alias apalache="$HOME/.local/bin/ridge"
@@ -25,7 +25,7 @@ On Linux, use an Ubuntu 24.04 compatible system with glibc, libstdc++, libgcc, G
 
 Group changes on `main` until the published build is materially behind. A confirmed missed violation, a substantial new checking capability or several accumulated improvements can justify a release. Routine commits stay on `main` until the next milestone.
 
-Update the [upgrade guidance](../README.md#releases-and-upgrades) and tag the release commit. The [tag workflow](../.github/workflows/ci.yml) tests the three native packages and the browser build before publication. Verify the published assets and include any checks users should rerun in the release notes.
+Tag a milestone to run the [release workflow](../.github/workflows/ci.yml). It tests the three native packages and the browser build before publication. Verify the assets and describe the experiments supported by the build.
 
 ## Reproduce
 
@@ -61,8 +61,6 @@ install -Dm755 runs/ridge "$HOME/.local/bin/ridge"
 ```
 
 The smoke test checks two racing cold launches, an alias symlink, spaces in arguments, both solvers and Explorer. Install grpcurl on PATH for the Shai ping. The smoke test uses loopback ports 19822 and 19823. Run `distribution/check.sh` for the integrated build, differential checks and browser tests on a provisioned test checkout. It writes generated web assets and uses port 19825. For the timing sweep, build runs/parity per SETUP.md and run `distribution/bench.sh` with GNU time installed and no other intensive workloads.
-
-For rollback, choose a verified build that includes the [correctness fixes](../README.md#releases-and-upgrades). Restore the Pages build by reverting the relevant commit and letting CI rebuild it.
 
 ## Blood workspace
 
