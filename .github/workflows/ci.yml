@@ -54,6 +54,12 @@ jobs:
           runs/parity graphs "$RIDGE_BIN" "$ROOT/runs/graph-smoke" 0 128 >runs/graph-smoke.tsv
           mkdir release
           cp runs/ridge release/ridge-linux-x86_64
+      # The upstream TLC tag can move. Recheck the cached bytes against the pin on every run.
+      - name: Restore pinned TLC reference
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/tla2tools-1.8.0.jar
+          key: ridge-tlc-${{ hashFiles('distribution/bootstrap.sh') }}
       - name: Verify the shipped checker against independent models and upstream inputs
         run: |
           distribution/bootstrap.sh --oracles

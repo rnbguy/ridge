@@ -22,7 +22,7 @@ fetch https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache
 tar xf apalache.tgz
 fetch https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz java.tgz 18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0
 mkdir -p jre; tar xf java.tgz --strip-components=1 -C jre
-fetch https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar tla2tools-1.8.0.jar 649f217632db06cd5ae2f6e4fc82a0ea0872e6471f7b6b59fe19a3e02db5abdf
+fetch https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar tla2tools-1.8.0.jar 31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c
 
 
 git clone -q --depth 1 -b v0.63.0 https://github.com/apalache-mc/apalache reference

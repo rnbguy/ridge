@@ -13,7 +13,7 @@ fetch() {
 fetch https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz blood-0.0.26-linux-x86_64.tar.gz 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
 tar xf blood-0.0.26-linux-x86_64.tar.gz
 if [[ ${1:-} == --oracles ]]; then
-  fetch https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar tla2tools-1.8.0.jar 649f217632db06cd5ae2f6e4fc82a0ea0872e6471f7b6b59fe19a3e02db5abdf
+  fetch https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar tla2tools-1.8.0.jar 31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c
   fetch https://github.com/apalache-mc/apalache/releases/download/v0.63.0/apalache.tgz apalache.tgz 0d135c7a5756a0bb47174a6767ca05dbebbc6ad3e2254f0f19fa574ea86d4da8
   tar xf apalache.tgz
   if [[ ! -x jre/bin/java ]]; then ln -s "$JAVA_HOME_21_X64" jre; fi
