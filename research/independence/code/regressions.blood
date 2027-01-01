@@ -1,0 +1,75 @@
+namespace independence
+
+// State invariants over stuttering models. A counterexample must already be
+// present at depth zero. None of the expected answers depend on a checker.
+priv fn invariant(model:str,prop:str,holds:bool,depth:u64=1,setup:str="base",relational:bool=false)->str {
+    let want=if holds {"pass"} else {"fail"}
+    let reached=if holds {depth} else {0u64}
+    let engines="ridge,ridge-array,ridge-fun"
+    if relational {engines.push(",ridge-rel")}
+    if setup!="cinit" {engines.push(",tlc,stla")}
+    engines.push(",apa,apa-array,apa-fun")
+    "$model $prop $depth $want $setup $engines $reached"
+}
+
+// The eleven opposite verdicts in the Apalache 0.63.0 comparison.
+fn disagreements()->Vec<str> {
+    [
+        // Only (3,0) and (7,1) are legal. The latter refutes Small.
+        invariant("BranchConst","Link",true,1,"cinit",true),
+        invariant("BranchConst","Small",false,1,"cinit",true),
+        // There is one empty map, but no total map from a nonempty
+        // domain into the empty set.
+        invariant("EmptyArrow","FromEmpty",true,1,"base",true),
+        invariant("EmptyArrow","IntoEmpty",true,1,"base",true),
+        invariant("EmptyArrow","Different",false,1,"base",true),
+        invariant("EmptyArrow","Nonempty",false,1,"base",true),
+        // Both integer carriers are infinite.
+        invariant("InfiniteCarrier","Good",true),
+        invariant("InfiniteCarrier","Bad",false),
+        // -7 = 3*(-3) + 2, with 0 <= 2 < 3.
+        invariant("SignedCalc","Floor",true),
+        invariant("SignedCalc","Trunc",false),
+        // The two nonempty witness sets are identical for every x.
+        invariant("Extensional","Good",true,2),
+    ]
+}
+
+fn regressions()->Vec<str> {
+    let rows=disagreements()
+    // A single state distinguishes the two polarities. In the 256-state
+    // grid, each polarity has a counterexample and both laws must hold.
+    rows.push(invariant("ArrowPair","Equal",false))
+    rows.push(invariant("ArrowPair","Unequal",true))
+    rows.push(invariant("ArrowGrid","Equal",false))
+    rows.push(invariant("ArrowGrid","Unequal",false))
+    rows.push(invariant("ArrowGrid","EqLaw",true))
+    rows.push(invariant("ArrowGrid","NeLaw",true))
+    // At x=0, {0,x} has one key. At x=1 it has two. Both outcomes
+    // must remain reachable under symbolic integer and finite generation.
+    for prop in ["FromLaw","IntoLaw","AliasLaw","AliasEq","AliasNe","AliasSize","GuardedSize","Keys"] {
+        rows.push(invariant("ArrowTerms",prop,prop!="AliasEq" && prop!="AliasNe",1,"symbolic-2"))
+    }
+    rows.push(invariant("ArrowImage","Domain",true,1,"symbolic-3"))
+    rows.push(invariant("ArrowImage","Nonempty",false,1,"symbolic-3"))
+    rows.push(invariant("ArrowImage","Zero",false,1,"symbolic-3"))
+    rows
+}
+
+// TLC and sTLA+ take concrete constants. Check the parameter predicate
+// itself for every combination, and both properties on each legal pair.
+fn Suite.parameters(s:Suite)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed,std.Overflow,std.json.Bad} {
+    let ok=true
+    for n in ["3","7"] {for flag in ["0","1"] {
+        let legal=(n=="3")==(flag=="0")
+        for mode in ["tlc","stla"] {
+            let key="$mode-$n-$flag"
+            let pair="CONSTANTS N = $n flag = $flag\n"
+            if !s.check(invariant("BranchConst","ChooseParams",legal),key,true,pair)? {ok=false}
+            if !legal {continue}
+            if !s.check(invariant("BranchConst","Link",true),key,true,pair)? {ok=false}
+            if !s.check(invariant("BranchConst","Small",n=="3"),key,true,pair)? {ok=false}
+        }
+    }}
+    ok
+}

@@ -187,23 +187,36 @@ fn Pool.itf(p:Pool,id:u64)->str {
     if v.op=="TUPLE" { return "{\"#tup\":[$content]}" }
     "[$content]"
 }
-fn Encoder.trace(m:Encoder,t:Task,d:u64,result:str)->str fails { Problem } {
+fn Task.modelCells(t:Task,d:u64,result:str,size:u64)->Vec<u64> fails {Problem} {
     let parts=result.replace("(","").replace(")","").replace("\n"," ").split(" ")
     let vals=Vec.new<str>()
     for part in parts { if part!="" { vals.push(part.clone()) } }
     let i:u64=0
+    let ids=Vec.new<u64>()
+    for j in 0..=d {
+        for v in t.vars {
+            if i+1>=vals.len() || vals[i]!="v_${v}_$j" { fail Problem {why:"Bad model $result"} }
+            let id=std.num.parse_u64_radix(vals[i+1].replace("#x",""),16) ?? fail Problem {why:"Invalid model value"}
+            if id>=size { fail Problem {why:"Unknown cell in model"} }
+            ids.push(id)
+            i+=2
+        }
+    }
+    ids
+}
+fn Encoder.trace(m:Encoder,t:Task,d:u64,result:str)->str fails { Problem } {
+    let ids=t.modelCells(d,result,m.pool.cells.len())?
     let states=Vec.new<str>()
+    let i=0u64
     for j in 0..=d {
         let fields=Vec.new<str>()
         fields.push("\"#meta\":{\"index\":$j}")
         for v in t.vars {
-            if i+1>=vals.len() || vals[i]!="v_${v}_$j" { fail Problem {why:"Bad model $result"} }
-            let id=std.num.parse_u64_radix(vals[i+1].replace("#x",""),16) ?? fail Problem {why:"Invalid model value"}
-            if id>=m.pool.cells.len() { fail Problem {why:"Unknown cell in model"} }
+            let id=ids[i]
             let label="\"$v\":\""
             let ty=if m.typeInfo.contains(label) {m.typeInfo.split(label)[1].split("\"")[0].clone()} else {""}
             fields.push("\"$v\":${m.pool.typedITF(id,ty)}")
-            i+=2
+            i+=1
         }
         states.push("{${std.text.join(fields,",")}}")
     }

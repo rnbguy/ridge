@@ -150,6 +150,16 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
         ((op=="EQ" || op=="NE") && ((t.nodes[xs[0]].op=="DOMAIN" && t.nodes[xs[1]].op=="Universe") || (t.nodes[xs[1]].op=="DOMAIN" && t.nodes[xs[0]].op=="Universe"))) {
         return m.domainTest(t,k,d,env)?
     }
+    if (op=="EQ" || op=="NE") && t.nodes[xs[0]].op=="FUN_SET" && t.nodes[xs[1]].op=="FUN_SET" {
+        let left=t.nodes[xs[0]].xs.clone()
+        let right=t.nodes[xs[1]].xs.clone()
+        let a=m.values(t,left[0],d,env)?
+        let b=m.values(t,left[1],d,env)?
+        let c=m.values(t,right[0],d,env)?
+        let range=m.values(t,right[1],d,env)?
+        let same=m.sameSpaces(a,b,c,range)?
+        return bools(if op=="EQ" {same} else {neg(same)})
+    }
     if op=="SET_IN" || op=="SET_NOT_IN" {
         let rhs=t.nodes[xs[1]].op.clone()
         if rhs=="Seq" || rhs=="SET_FILTER" || rhs=="FUN_SET" || rhs=="RECORD_SET" || rhs=="SET_POWERSET" {
@@ -542,7 +552,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
             }
             continue
         }
-        if m.packed || m.families || m.symbolic {
+        if m.packed || m.families || m.symbolic || (op=="FUN_SET" && !m.symbols.is_empty()) {
             if (op=="FUN_APP" || op=="EXCEPT") && (m.pool.guarded(r.args[1]) || m.pool.symbolicKeys(r.args[0])) {
                 let active=m.gate("and",m.path,r.g)
                 for item in m.lookupIndex(op,r.args,active)? {
@@ -552,7 +562,7 @@ fn Encoder.evaluate(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Alt>
                 continue
             }
             let guarded=false
-            if op=="SET_MINUS" || op=="SET_INTERSECT" || op=="Cardinality" {
+            if op=="SET_MINUS" || op=="SET_INTERSECT" || op=="Cardinality" || op=="FUN_SET" {
                 for arg in r.args {if m.pool.semanticLoop(arg) {guarded=true}}
             }
             for arg in r.args {if m.pool.guarded(arg) {guarded=true}}

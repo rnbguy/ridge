@@ -1,0 +1,119 @@
+namespace ridge
+
+// Compare the factors without enumerating their functions. Over the empty
+// domain every space is the singleton containing the empty map. A nonempty
+// domain and empty range give the empty space, irrespective of the keys.
+fn Encoder.sameSpaces(mut m:Encoder,a:Vec<Alt>,b:Vec<Alt>,c:Vec<Alt>,d:Vec<Alt>)->str fails {Problem} {
+    let empty:Vec<Alt>=[Alt {v:m.pool.set([])}]
+    let sameKeys=m.equalValues(a,c)?
+    let noKeys=m.equalValues(a,empty)?
+    if noKeys=="true" {return sameKeys}
+    let sameRange=m.equalValues(b,d)?
+    let same=m.gate("and",sameKeys,m.gate("or",noKeys,sameRange))
+    if same=="true" {return same}
+    let noValues=m.gate("and",m.equalValues(b,empty)?,m.equalValues(d,empty)?)
+    if noValues=="false" {return same}
+    let nonempty=m.gate("and",neg(noKeys),neg(m.equalValues(c,empty)?))
+    m.gate("or",same,m.gate("and",nonempty,noValues))
+}
+
+// Concrete arena sets are already canonical. A family interleaves its
+// candidates with presence conditions, which must never become map keys.
+fn Encoder.productItems(mut m:Encoder,id:u64)->Vec<Alt> fails {Problem} {
+    let kind=m.pool.cells[id].op.clone()
+    if kind!="Set" && kind!="Family" {fail Problem {why:"Expected a finite function-space factor"}}
+    if m.pool.semanticLoop(id) {return m.representatives(id)?}
+    m.pool.items(id)
+}
+
+// A generator needs one possible value per active key. Keep the compact
+// map for fixed domains and use conditional graph edges for dynamic ones.
+fn Encoder.productMap(mut m:Encoder,keys:Vec<Alt>,values:Vec<Alt>,guard:str)->Alt fails {Problem} {
+    let dynamic=false
+    for key in keys {if key.g!="true" {dynamic=true}}
+    let edges=Vec.new<Alt>()
+    let pairs=Vec.new<u64>()
+    let valid=guard.clone()
+    for j in 0..keys.len() {
+        let needed=m.gate("or",neg(keys[j].g),values[j].g)
+        valid=m.gate("and",valid,needed)
+        if dynamic {
+            let pair=m.pool.put("TUPLE","",[keys[j].v,values[j].v])
+            edges.push(Alt {v:pair,g:keys[j].g.clone()})
+        } else {
+            pairs.push(keys[j].v)
+            pairs.push(values[j].v)
+        }
+    }
+    let table=if dynamic {m.pack("Graph",edges)} else {m.pool.obj("Map",pairs)?}
+    Alt {v:table,g:valid}
+}
+
+// For consumers that need actual functions, extend each partial graph by
+// one row per distinct active key. When the key is absent or aliases a
+// previous key, keep the old graph unchanged. The empty product has one row.
+fn Encoder.functionProduct(mut m:Encoder,domain:u64,range:u64)->u64 fails {Problem} {
+    let keys=m.productItems(domain)?
+    let values=m.productItems(range)?
+    let rows:Vec<Row>=[Row {}]
+    for key in keys {
+        let next=Vec.new<Row>()
+        for row in rows {
+            let skip=m.gate("and",row.g,neg(key.g))
+            if skip!="false" {
+                next.push(Row {args:row.args.clone(),g:skip})
+                if next.len()>50000 {fail Problem {why:"Product exceeds enumeration budget"}}
+            }
+            let active=m.gate("and",row.g,key.g)
+            if active=="false" {continue}
+            for value in values {
+                let present=m.gate("and",active,value.g)
+                if present=="false" {continue}
+                let args=row.args.clone()
+                args.push(key.v)
+                args.push(value.v)
+                next.push(Row {args,g:present})
+                if next.len()>50000 {fail Problem {why:"Product exceeds enumeration budget"}}
+            }
+        }
+        rows=move next
+        if rows.is_empty() {break}
+    }
+    let maps=Vec.new<Alt>()
+    for row in rows {
+        let table=m.pool.obj("Map",row.args)?
+        maps.push(Alt {v:table,g:row.g.clone()})
+    }
+    m.pack("Family",maps)
+}
+
+test "all finite function spaces on a two point carrier agree with enumerated maps" {
+    let m=initEncoder()
+    let x=m.pool.num(0)
+    let y=m.pool.num(1)
+    let sets=[m.pool.set([]),m.pool.set([x]),m.pool.set([y]),m.pool.set([x,y])]
+    for a in sets {for b in sets {
+        let left=m.pool.apply("FUN_SET",[a,b])?
+        let product=m.functionProduct(a,b)?
+        assert m.same(product,left)?=="true"
+        for c in sets {for d in sets {
+            let right=m.pool.apply("FUN_SET",[c,d])?
+            let eq=m.sameSpaces([Alt {v:a}],[Alt {v:b}],[Alt {v:c}],[Alt {v:d}])?
+            assert eq==if left==right {"true"} else {"false"}
+        }}
+    }}
+}
+
+test "array equality of function spaces uses characteristic sets without asserting the result" {
+    let m=initEncoder()
+    m.encoding="arrays"
+    let x=m.integerTerm("")
+    let zero=m.pool.num(0)
+    let keys=m.pool.set([zero,x])
+    let one=m.pool.set([zero])
+    let before=m.defs.clone()
+    let predicate=m.sameSpaces([Alt {v:keys}],[Alt {v:one}],[Alt {v:one}],[Alt {v:one}])?
+    assert predicate.contains("(Array Int Bool)") && predicate.contains("z0")
+    assert !predicate.contains("(Array (Array")
+    assert m.defs==before
+}

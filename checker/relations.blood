@@ -150,16 +150,10 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     let keys=m.values(t,set.xs[0],prev,env)?
                     let functions=Vec.new<Alt>()
                     for dom in keys {
-                        if m.pool.hasTerm(dom.v) {fail Problem {why:"Symbolic function domain"}}
-                        let ids=m.pool.cells[dom.v].xs.clone()
-                        let pairs=Vec.new<u64>()
-                        let guard=dom.g.clone()
-                        for id in ids {
-                            let term=m.integerTerm("")
-                            pairs.push(id);pairs.push(term)
-                            if range.text=="Nat" {guard="(and $guard (>= ${m.pool.term(term)?} 0))"}
-                        }
-                        functions.push(Alt {v:m.pool.obj("Map",pairs)?,g:guard})
+                        let active=m.productItems(dom.v)?
+                        let values=Vec.new<Alt>()
+                        for _ in active {values.push(m.universeTerm(range.text)?)}
+                        functions.push(m.productMap(active,values,dom.g)?)
                     }
                     return m.assign(name,d,functions)
                 }
@@ -171,9 +165,10 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     let empty=m.pool.set([])
                     let representatives=Vec.new<Alt>()
                     for dom in keys {
-                        let pairs=Vec.new<u64>()
-                        for id in m.pool.cells[dom.v].xs {pairs.push(id);pairs.push(empty)}
-                        representatives.push(Alt {v:m.pool.obj("Map",pairs)?,g:dom.g.clone()})
+                        let active=m.productItems(dom.v)?
+                        let values=Vec.new<Alt>()
+                        for _ in active {values.push(Alt {v:empty})}
+                        representatives.push(m.productMap(active,values,dom.g)?)
                     }
                     return m.assign(name,d,representatives)
                 }
@@ -183,7 +178,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     let set=t.nodes[xs[1]].clone()
                     let keys=m.values(t,set.xs[0],prev,env)?
                     let range=m.values(t,set.xs[1],prev,env)?
-                    if keys.len()==1 && range.len()==1 && keys[0].g=="true" && range[0].g=="true" && !m.pool.guarded(keys[0].v) && !m.pool.guarded(range[0].v) {
+                    if keys.len()==1 && range.len()==1 && keys[0].g=="true" && range[0].g=="true" && !m.pool.semanticLoop(keys[0].v) && !m.pool.semanticLoop(range[0].v) {
                         let graph=m.recordGraph(keys[0].v,range[0].v)?
                         return m.assign(name,d,[graph])
                     }
@@ -193,25 +188,22 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     let keys=m.values(t,set.xs[0],prev,env)?
                     let bounds=m.values(t,set.xs[1],prev,env)?
                     if keys.len()!=1 || bounds.len()!=1 || keys[0].g!="true" || bounds[0].g!="true" {fail Problem {why:"Dynamic range"}}
-                    let ids=m.pool.cells[keys[0].v].xs.clone()
+                    let active=m.productItems(keys[0].v)?
                     let vs=m.pool.cells[bounds[0].v].xs.clone()
                     let lo=9223372036854775807i64
                     let hi= -9223372036854775807i64
                     for v in vs {let n=m.pool.int(v)?;if n<lo {lo=n};if n>hi {hi=n}}
                     let low=m.pool.num(lo)
                     let high=m.pool.num(hi)
-                    let fields=Vec.new<u64>()
-                    let guard="true"
-                    for key in ids {
-                        if vs.is_empty() {return "false"}
+                    let values=Vec.new<Alt>()
+                    for _ in active {
                         let x=m.integerTerm("")
                         let term=m.pool.term(x)?
                         let interval="(and (<= ${m.pool.term(low)?} $term) (<= $term ${m.pool.term(high)?}))"
-                        guard=m.gate("and",guard,interval)
-                        fields.push(key);fields.push(x)
+                        values.push(Alt {v:x,g:interval})
                     }
-                    let value=m.pool.obj("Map",fields)?
-                    return m.assign(name,d,[Alt {v:value,g:guard}])
+                    let value=m.productMap(active,values,"true")?
+                    return m.assign(name,d,[value])
                 }
             }
             if (m.packed || m.plan.subsets.contains(k)) && op=="SET_IN" && t.nodes[xs[1]].op=="SET_POWERSET" {
@@ -243,6 +235,7 @@ fn Encoder.rel(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,bound:Vec<str>=
                     let keys=m.values(t,set.xs[0],prev,env)?
                     let few=Vec.new<Alt>()
                     for dom in keys {
+                        if m.pool.semanticLoop(dom.v) {fail Problem {why:"Dynamic domain in preliminary search"}}
                         let ids=m.pool.cells[dom.v].xs.clone()
                         for values in range {
                             if m.pool.cells[values.v].xs.is_empty() {continue}

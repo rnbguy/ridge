@@ -239,7 +239,9 @@ priv fn boundedSearch(t:Task,tree:Tree,o:Options,source:str,types:str,web:bool,p
             if o.maxErrors==1 {return Report {engine:engine.clone(),bytes,depth:d,trace,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
             all.push(trace)
             if all.len()>=o.maxErrors {return Report {engine:engine.clone(),bytes,depth:latest,trace:all[all.len()-1].clone(),all,cells:m.pool.cells.len(),guards:m.count,plan:m.plan.clone()}}
-            let block=blockView(ctx,names)?
+            let block=if compact.is_none() && (m.packed || m.families || !m.symbols.is_empty()) {
+                m.blockArenaView(t,d,raw,ctx)?
+            } else {blockView(ctx,names)?}
             blocks.push(block.clone())
             s=query(ctx,"$block\n(check-sat)")?
         }

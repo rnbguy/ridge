@@ -44,3 +44,43 @@ fn projectModel(ctx:u64,names:Vec<str>)->str needs {Z3} fails {Problem,std.Malfo
     let body=std.text.join(conditions," ")
     "(and $body)"
 }
+
+// Copy a realized cell back into a symbolic pool. Interning the concrete
+// children again keeps keys in canonical order and collapses set aliases.
+fn Pool.frozenValue(mut p:Pool,model:Pool,id:u64)->u64 fails {Problem} {
+    let cell=model.cells[id].clone()
+    if cell.op=="Choice" || cell.op=="Guard" || cell.op=="Sym" || cell.op=="Graph" || cell.op=="Family" {
+        fail Problem {why:"Unresolved value in projected model"}
+    }
+    let xs=Vec.new<u64>()
+    for v in cell.xs {xs.push(p.frozenValue(model,v)?)}
+    if cell.op=="Set" {return p.set(move xs)}
+    if cell.op=="Map" || cell.op=="Record" {return p.obj(cell.op,xs)?}
+    p.put(cell.op,cell.text,move xs)
+}
+
+// A selector can name many concrete values. Freeze only the observed
+// variables, then exclude every assignment denoting this view prefix.
+// Keep the equality terms local to the block so they survive a solver pop.
+fn Encoder.blockArenaView(m:Encoder,t:Task,d:u64,raw:str,ctx:u64)->str needs {Z3} fails {Problem,std.Malformed,NotFound} {
+    let ids=t.modelCells(d,raw,m.pool.cells.len())?
+    let view=Encoder {pool:m.pool.clone(),level:1,encoding:m.encoding.clone()}
+    view.symbols=m.symbols.clone()
+    let model=view.materialize(ctx)?
+    if m.packed || m.families {model.realize(ctx)?}
+    let body="true"
+    for j in 0..=d {
+        for key in t.view {
+            let name=t.nodes[key].text.clone()
+            let index=0u64
+            while index<t.vars.len() && t.vars[index]!=name {index+=1}
+            if index==t.vars.len() {fail Problem {why:"Unknown view variable $name"}}
+            let frozen=view.pool.frozenValue(model,ids[j*t.vars.len()+index])?
+            let options=m.states[j].get(name)?
+            let equal=view.equalValues(options,[Alt {v:frozen}])?
+            body=view.gate("and",body,equal)
+        }
+    }
+    if view.defs!="" || body=="false" {fail Problem {why:"Invalid symbolic view projection"}}
+    "(assert (not $body))"
+}

@@ -1,0 +1,107 @@
+namespace independence
+
+// A set of bits is a subset of {0,1}. Enumerate all graphs on that
+// carrier, independently of Ridge's formula for equality of function sets.
+// Each trit denotes an absent key (0), image 0 (1), or image 1 (2).
+fn graphs(domain:u64,range:u64)->Vec<u64> {
+    let ids=Vec.new<u64>()
+    for id in 0u64..9 {
+        let good=true
+        for key in [1u64,2u64] {
+            let digit=if key==1 {id%3} else {id/3}
+            if ((domain/key)%2==0)!=(digit==0) {good=false}
+            if digit!=0 && (range/digit)%2==0 {good=false}
+        }
+        if good {ids.push(id)}
+    }
+    ids
+}
+
+fn readSubset(state:std.json.Cursor,name:str)->u64 fails {std.json.Bad} {
+    let items=state.field(name)?.field("#set")?
+    let mask=0u64
+    while items.next_elem()? is .Some(item) {
+        let bit=match item.field("#bigint")?.as_str()? {"0"=>1u64,"1"=>2u64,_=>return 4}
+        if (mask/bit)%2!=0 {return 4}
+        mask+=bit
+    }
+    mask
+}
+
+// A polarity check alone cannot detect an encoding that removes *some*
+// legal states. Request one more trace than the size of the whole universe.
+// The disjoint union of both counterexample sets must cover it exactly.
+fn Suite.partition(s:Suite,encoding:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let seen=Map.new<u64,bool>()
+    let bin=s.bin.clone()
+    for prop in ["Equal","Unequal"] {
+        let dir="${s.base}/$encoding-$prop"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/ArrowGrid.tla",std.sys.Fs.read_text("specs/ArrowGrid.tla")?)?
+        let out=run(dir,[bin.clone(),"check","--length=0","--no-deadlock","--independent","--inv=$prop",
+            "--smt-encoding=$encoding","--view=View","--max-error=257","ArrowGrid.tla"],"grid")?
+        if out.status!=(.Code {code:12}) {return false}
+        let count=0u64
+        while std.sys.Fs.exists("$dir/_ridge-out/violation${count+1}.itf.json")? {
+            let trace=std.sys.Fs.read_text("$dir/_ridge-out/violation${count+1}.itf.json")?
+            let states=std.json.Cursor.new(trace).field("states")?
+            let state=states.next_elem()? ?? return false
+            if !states.next_elem()?.is_none() {return false}
+            let a=readSubset(state,"a")?
+            let b=readSubset(state,"b")?
+            let c=readSubset(state,"c")?
+            let d=readSubset(state,"d")?
+            if a>3 || b>3 || c>3 || d>3 {return false}
+            let index=((a*4+b)*4+c)*4+d
+            if seen.contains(index) || ((graphs(a,b)==graphs(c,d))==(prop=="Equal")) {return false}
+            seen.insert(index,true)
+            count+=1
+        }
+        std.sys.Stdio.write_out("$encoding\t$prop\t$count\n")?
+        if !out.stdout.contains("Found $count error(s)") {return false}
+    }
+    seen.len()==256
+}
+
+// A symbolic view has three concrete (x,f) pairs but only two distinct x
+// values. Hidden images and values under absent keys must not create duplicates.
+fn Suite.images(s:Suite,encoding:str,view:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    let dir="${s.base}/$encoding-$view"
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.write_text("$dir/ArrowImage.tla",std.sys.Fs.read_text("specs/ArrowImage.tla")?)?
+    let out=run(dir,[s.bin.clone(),"check","--length=0","--no-deadlock","--independent","--inv=Never",
+        "--init=SymbolicInit","--smt-encoding=$encoding","--view=$view","--max-error=4","ArrowImage.tla"],"images")?
+    if out.status!=(.Code {code:12}) {return false}
+    let seen=Vec.new<str>()
+    while std.sys.Fs.exists("$dir/_ridge-out/violation${seen.len()+1}.itf.json")? {
+        let trace=std.sys.Fs.read_text("$dir/_ridge-out/violation${seen.len()+1}.itf.json")?
+        let states=std.json.Cursor.new(trace).field("states")?
+        let state=states.next_elem()? ?? return false
+        if !states.next_elem()?.is_none() {return false}
+        let x=state.field("x")?.field("#bigint")?.as_str()?
+        let edges=state.field("f")?.field("#map")?
+        let key=x.clone()
+        if x=="1" {
+            let pair=edges.next_elem()? ?? return false
+            let index=pair.next_elem()? ?? return false
+            let image=pair.next_elem()? ?? return false
+            let y=image.field("#bigint")?.as_str()?
+            if index.field("#bigint")?.as_str()?!="1" || (y!="0" && y!="1") || !pair.next_elem()?.is_none() {return false}
+            if view=="View" {key.push(y)}
+        } else if x!="0" {return false}
+        if !edges.next_elem()?.is_none() || seen.contains(key) {return false}
+        seen.push(key)
+    }
+    let count=seen.len()
+    std.sys.Stdio.write_out("$encoding\tNever/$view\t$count\n")?
+    count==(if view=="View" {3} else {2}) && out.stdout.contains("Found $count error(s)")
+}
+
+fn Suite.grid(s:Suite)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+    std.sys.Stdio.write_out("encoding\tinvariant\tcounterexamples\n")?
+    for encoding in ["oopsla19","arrays","funArrays"] {
+        if !s.partition(encoding)? {return 1}
+        for view in ["View","Keys"] {if !s.images(encoding,view)? {return 1}}
+    }
+    0
+}

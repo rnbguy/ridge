@@ -1,0 +1,137 @@
+namespace independence
+
+// Optional diagnostic for the pinned Apalache debug format. Re-solve every
+// assignment before and after the EqRule, before asserting the invariant.
+// No arena IDs or expected reference discrepancies are hard-coded.
+fn probes(bits:Vec<str>,equality:str)->str {
+    let script=""
+    for index in 0u64..256 {
+        let mask=index
+        script.push("(push 1)\n")
+        for bit in bits {
+            let value=if mask%2==0 {"false"} else {"true"}
+            script.push("(assert (= $bit $value))\n")
+            mask/=2
+        }
+        if equality=="" {script.push("(check-sat)\n")}
+        else {
+            script.push("(check-sat-assuming ($equality))\n")
+            script.push("(check-sat-assuming ((not $equality)))\n")
+        }
+        script.push("(pop 1)\n")
+    }
+    script
+}
+
+// Isolate each constraint in a copy of the arrays log. Removing the
+// equality between the initial arrays frees the second function space.
+// Extending the factor rule handles the two ways an empty set matters.
+// These diagnostic variants never run as part of the upstream checker.
+fn variation(script:str,bits:Vec<str>,variant:str)->Option<str> {
+    if variant=="original" {return .Some(script.clone())}
+    let cells=Vec.new<str>()
+    for line in script.lines() {
+        if line.starts_with("; } FunSetCtorRule returns ") {cells.push(line.split(" ")[4].clone())}
+    }
+    if cells.len()!=2 || bits.len()!=8 {return .None}
+    let alias="(assert (= ${cells[1]} ${cells[0]}))"
+    let prefix="(assert (= (= ${cells[0]} ${cells[1]}) "
+    let has=Vec.new<str>()
+    for i in [0u64,2u64,4u64,6u64] {has.push("(or ${bits[i]} ${bits[i+1]})")}
+    let emptyMaps="(and (not ${has[0]}) (not ${has[2]}))"
+    let noMaps="(and ${has[0]} ${has[2]} (not ${has[1]}) (not ${has[3]}))"
+    let aliases=0u64
+    let laws=0u64
+    let result=""
+    for line in script.lines() {
+        if line==alias {
+            aliases+=1
+            if variant.contains("free") {continue}
+        }
+        if line.starts_with(prefix) && line[prefix.len()..line.len()].starts_with("(and (=") && line.ends_with("))") {
+            laws+=1
+            if variant.contains("law") {
+                let factors=line[prefix.len()..line.len()-2].clone()
+                result.push("${prefix}(or $emptyMaps $noMaps $factors)))\n")
+                continue
+            }
+        }
+        result.push("$line\n")
+    }
+    if aliases!=1 || laws!=1 {return .None}
+    .Some(result)
+}
+
+fn projected(log:str,variant:str)->Option<str> {
+    let result=""
+    let bits=Vec.new<str>()
+    let labels=["a","b","c","d"]
+    let assigned=0u64
+    let initial=false
+    let comparing=false
+    for line in log.lines() {
+        if line=="(check-sat)" {
+            if initial || bits.len()!=8 || assigned!=4 {return .None}
+            result.push(probes(bits,""))
+            initial=true
+            continue
+        }
+        result.push("$line\n")
+        if !initial && line.starts_with(";; assert (Apalache!SelectInSet(") && line.contains(")) = ") {
+            let pair=line.split(")) = ")
+            let key=pair[0].split("SelectInSet(")[1].split(",")[0].clone()
+            let value=bits.len()%2
+            if !result.contains("(assert (= $key $value))") || bits.contains(pair[1]) {return .None}
+            bits.push(pair[1].clone())
+        }
+        if !initial && line.starts_with("; AssignmentRule(") {
+            if assigned>=4 || bits.len()!=2*(assigned+1) || !line.contains("(${labels[assigned]}',") {return .None}
+            assigned+=1
+        }
+        if line.starts_with("; EqRule(") {comparing=initial && line.contains("[a → b]") && line.contains("[c → d]")}
+        if line.starts_with("; } EqRule returns ") && comparing {
+            result.push(probes(bits,line.split(" ")[4]))
+            return variation(result,bits,variant)
+        }
+    }
+    .None
+}
+
+fn Suite.project(s:Suite)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let root=s.root.clone()
+    std.sys.Stdio.write_out("encoding\tvariant\tinitial\tequal\tunequal\texcluded\twrong\n")?
+    for mode in ["oopsla19","arrays","funArrays"] {
+        let dir="${s.base}/$mode"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/ArrowGrid.tla",std.sys.Fs.read_text("specs/ArrowGrid.tla")?)?
+        let out=run(dir,["$root/tools/apalache/bin/apalache-mc","check","--length=1","--no-deadlock",
+            "--smt-encoding=$mode","--inv=Equal","--debug","--run-dir=out","ArrowGrid.tla"],"check")?
+        if out.status!=(.Code {code:0}) && out.status!=(.Code {code:12}) {return 1}
+        let log=std.sys.Fs.read_text("$dir/out/log0.smt")?
+        let variants:Vec<str>=["original"]
+        if mode=="arrays" {for v in ["free","law","free+law"] {variants.push(v.clone())}}
+        for variant in variants {
+            let script=projected(log,variant) ?? return 1
+            std.sys.write_text("$dir/$variant.smt2",script)?
+            let replay=run(dir,["$root/tools/z3py/bin/z3","$variant.smt2"],"replay-$variant")?
+            let results=replay.stdout.trim().lines()
+            if replay.status!=(.Code {code:0}) || results.len()!=768 {return 1}
+            for answer in results {if answer!="sat" && answer!="unsat" {return 1}}
+            let yes=0u64
+            let no=0u64
+            let wrong=0u64
+            for i in 0u64..256 {
+                if results[i]!="sat" {return 1}
+                let equal=results[256+2*i]=="sat"
+                let unequal=results[257+2*i]=="sat"
+                if equal && unequal {return 1}
+                if !equal && !unequal {continue}
+                if equal {yes+=1} else {no+=1}
+                let expected=graphs(i%4,(i/4)%4)==graphs((i/16)%4,i/64)
+                if equal!=expected {wrong+=1}
+            }
+            std.sys.Stdio.write_out("$mode\t$variant\t256\t$yes\t$no\t${256-yes-no}\t$wrong\n")?
+        }
+    }
+    0
+}

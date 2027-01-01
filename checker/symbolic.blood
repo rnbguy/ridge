@@ -128,6 +128,7 @@ fn Encoder.termDomain(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>)->Vec<Al
 fn Encoder.functionTerm(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,fuel:u64)->Alt fails {Problem,NotFound} {
     if fuel==0 || m.symbols.len()>50000 {fail Problem {why:"Function term budget exceeded"}}
     let n=t.nodes[k].clone()
+    if n.op=="Universe" {return m.universeTerm(n.text)?}
     if n.op=="SET_ENUM" {
         let v=m.integerTerm("")
         let term=m.pool.term(v)?
@@ -140,16 +141,11 @@ fn Encoder.functionTerm(mut m:Encoder,t:Task,k:u64,d:u64,env:Map<str,u64>,fuel:u
     }
     if n.op!="FUN_SET" {fail Problem {why:"Unsupported nested function range"}}
     let keys=m.values(t,n.xs[0],d,env)?
-    if keys.len()!=1 || keys[0].g!="true" || m.pool.hasTerm(keys[0].v) {fail Problem {why:"Symbolic function domain"}}
-    let ids=m.pool.cells[keys[0].v].xs.clone()
-    let pairs=Vec.new<u64>()
-    let guard="true"
-    for key in ids {
-        let child=m.functionTerm(t,n.xs[1],d,env,fuel-1)?
-        pairs.push(key);pairs.push(child.v)
-        guard=m.gate("and",guard,child.g)
-    }
-    Alt {v:m.pool.obj("Map",pairs)?,g:guard}
+    if keys.len()!=1 {fail Problem {why:"Multiple nested function domains"}}
+    let active=m.productItems(keys[0].v)?
+    let values=Vec.new<Alt>()
+    for _ in active {values.push(m.functionTerm(t,n.xs[1],d,env,fuel-1)?)}
+    m.productMap(active,values,keys[0].g)?
 }
 
 // Use native arithmetic for small concrete operands only. All signed values

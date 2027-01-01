@@ -35,6 +35,8 @@ diff -u <(LC_ALL=C sort evidence/semantics/numbered.tsv) <(LC_ALL=C sort "$r-num
   cd research/independence
   (cd code && blood build --release -o "$r-models")
   "$r-models" gate "$ROOT" "$bin" "$r-independent" >"$r-independent.tsv"
+  "$r-models" grid "$ROOT" "$bin" "$r-independent-grid" >"$r-independent-grid.tsv"
+  "$r-models" explicit "$ROOT" "$bin" "$r-independent-explicit" >"$r-independent-explicit.tsv"
   "$r-models" replay "$ROOT" "$bin" "$r-independent" >"$r-independent-replay.tsv"
   "$r-models" controls "$ROOT" "$bin" "$r-controls" >"$r-controls.tsv"
 )

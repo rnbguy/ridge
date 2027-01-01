@@ -248,6 +248,7 @@ fn Encoder.collection(mut m:Encoder,op:str,args:Vec<u64>)->Option<Vec<Alt>> fail
         let kind=m.pool.cells[args[0]].op.clone()
         if kind=="Record" || kind=="Map" || kind=="Graph" || kind=="TUPLE" {return .None}
     }
+    if op=="FUN_SET" {return .Some([Alt {v:m.functionProduct(args[0],args[1])?}])}
     if op=="RECORD_SET" {return .Some([Alt {v:m.recordProduct(args)?}])}
     let x=args[0]
     let y=if args.len()>1 {args[1]} else {x}

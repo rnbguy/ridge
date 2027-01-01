@@ -24,7 +24,8 @@ The [independent suite](research/independence/README.md) covers the next five pr
 - [x] **R17** Resolve acyclic constant dependencies across conjuncts and verify both orders in replay. Preserve simultaneous constraints and assumptions.
 - [x] **R18** Choose guarded membership before building large products of statically bounded subsets. Exercise the same quorums with and without irrelevant state updates.
 - [x] **R19–R20** Separate exact deadlock checks from property checks in `--independent`. Cover finite sequence membership, known infinite integer carriers and both tested successor orders.
-- [x] **Regression gate** Pin 66 independent expectations, check 159 Ridge configurations and replay all 77 violations through TLC and sTLA+. Require rejection of malformed and unreachable witnesses.
+- [x] **Regression gate** Pin 83 independent expectations, check 220 Ridge configurations and replay all 102 violations through TLC and sTLA+. Require rejection of malformed and unreachable witnesses.
+- [x] **Function spaces** Keep the [11 reference disagreements](research/independence/code/regressions.blood) in CI. Check empty factors, symbolic aliases and guarded domains. Account for all 256 assignments on a two-element carrier in each encoding and distinguish concrete values under projected views.
 
 See [the follow-up and reference comparisons](research/audit-followup.md). Keep the A01 self-loop and monitor pair as a control for reference disagreements. The [round-trip gate](parity/roundtrip.blood) now checks the [original 94 inputs](evidence/semantics/roundtrip.tsv) against both native and relational results. It also checks seven typed exports from Apalache and four negative controls. Expand the corpus as new structured relations become supported.
 
