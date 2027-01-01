@@ -61,7 +61,9 @@ The table covers the 28 focused properties plus the concrete parameter substitut
 | Apalache 0.63.0 arrays | 13 | 12 | 3 |
 | Apalache 0.63.0 funArrays | 10 | 15 | 3 |
 
-Apalache declines to expand the function spaces in AliasSize, GuardedSize and Keys. Inspect each run's stdout and stderr for diagnostics. The [full matrix](matrix.txt) includes additional symbolic parameters and successor orders outside the focused explicit checks.
+We also ran the original properties against [Apalache 00d67b0](https://github.com/apalache-mc/apalache/commit/00d67b025659179d93d7c5fc244863e7e5c7a06b) from [upstream CI](https://github.com/apalache-mc/apalache/actions/runs/52604050838). Its default encoding agrees on both SignedCalc properties. The other nine original disagreements remain. The solver projection below gave identical counts on that revision and 0.63.0.
+
+Apalache 0.63.0 declines to expand the function spaces in AliasSize, GuardedSize and Keys. Inspect each run's stdout and stderr for diagnostics. The [full matrix](matrix.txt) includes additional symbolic parameters and successor orders outside the focused explicit checks.
 
 ## Function-space equality
 
@@ -77,6 +79,8 @@ Apalache 0.63.0 with `--smt-encoding=arrays` reports no violation for either pro
 [ArrowGrid](specs/ArrowGrid.tla) chooses four independent subsets of {0,1}. The [Blood oracle](code/grid.blood) represents each candidate map as two ternary digits, one per key, denoting absence, image 0 or image 1. It enumerates graphs and compares the resulting collections for all 4⁴ assignments. Of these, 16 have identical factors, 12 additional pairs both contain just the empty map, and 6 additional pairs are both empty. That gives 34 equal and 222 unequal pairs.
 
 For each of `oopsla19`, `arrays` and `funArrays`, the gate requests up to 257 counterexamples for both polarities. It decodes the ITF assignments, rejects duplicates, checks the polarity against graph enumeration, and requires complete coverage. Equal must have 222 counterexamples and Unequal must have 34. TLC and sTLA+ also exhaust all 256 states for both laws.
+
+The gate repeats the complete partition for two initializers. `Init` uses concrete subsets. `SymbolicInit` chooses an integer k in 0..1 and draws each subset from {k,1}. When k = 0, every assignment is available. When k = 1, the keys alias and all visible assignments are duplicates. Projecting away k must give the same 256 distinct assignments. This second check exercises symbolic integer keys even if the first grid can use concrete enumeration.
 
 ### What the solver sees
 

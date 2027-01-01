@@ -31,14 +31,14 @@ fn readSubset(state:std.json.Cursor,name:str)->u64 fails {std.json.Bad} {
 // A polarity check alone cannot detect an encoding that removes *some*
 // legal states. Request one more trace than the size of the whole universe.
 // The disjoint union of both counterexample sets must cover it exactly.
-fn Suite.partition(s:Suite,encoding:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
+fn Suite.partition(s:Suite,encoding:str,init:str)->bool needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
     let seen=Map.new<u64,bool>()
     let bin=s.bin.clone()
     for prop in ["Equal","Unequal"] {
-        let dir="${s.base}/$encoding-$prop"
+        let dir="${s.base}/$encoding-$init-$prop"
         std.sys.Fs.make_dir_all(dir)?
         std.sys.write_text("$dir/ArrowGrid.tla",std.sys.Fs.read_text("specs/ArrowGrid.tla")?)?
-        let out=run(dir,[bin.clone(),"check","--length=0","--no-deadlock","--independent","--inv=$prop",
+        let out=run(dir,[bin.clone(),"check","--length=0","--no-deadlock","--independent","--init=$init","--inv=$prop",
             "--smt-encoding=$encoding","--view=View","--max-error=257","ArrowGrid.tla"],"grid")?
         if out.status!=(.Code {code:12}) {return false}
         let count=0u64
@@ -57,7 +57,7 @@ fn Suite.partition(s:Suite,encoding:str)->bool needs {std.sys.Process,std.sys.Fs
             seen.insert(index,true)
             count+=1
         }
-        std.sys.Stdio.write_out("$encoding\t$prop\t$count\n")?
+        std.sys.Stdio.write_out("$encoding\t$init\t$prop\t$count\n")?
         if !out.stdout.contains("Found $count error(s)") {return false}
     }
     seen.len()==256
@@ -93,14 +93,14 @@ fn Suite.images(s:Suite,encoding:str,view:str)->bool needs {std.sys.Process,std.
         seen.push(key)
     }
     let count=seen.len()
-    std.sys.Stdio.write_out("$encoding\tNever/$view\t$count\n")?
+    std.sys.Stdio.write_out("$encoding\tSymbolicInit\tNever/$view\t$count\n")?
     count==(if view=="View" {3} else {2}) && out.stdout.contains("Found $count error(s)")
 }
 
 fn Suite.grid(s:Suite)->u8 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.json.Bad,std.Malformed} {
-    std.sys.Stdio.write_out("encoding\tinvariant\tcounterexamples\n")?
+    std.sys.Stdio.write_out("encoding\tinitializer\tinvariant\tcounterexamples\n")?
     for encoding in ["oopsla19","arrays","funArrays"] {
-        if !s.partition(encoding)? {return 1}
+        for init in ["Init","SymbolicInit"] {if !s.partition(encoding,init)? {return 1}}
         for view in ["View","Keys"] {if !s.images(encoding,view)? {return 1}}
     }
     0
